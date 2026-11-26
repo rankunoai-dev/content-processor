@@ -1286,3 +1286,12 @@ git worktree add ../content-processor-lane4 -b lane/L4-verify
 - **Tests:** `tests/modules/analyst/test_tool_coverage.py` (4), 2 new stamp tests, decide_role case; MCP tool counts 21/28; page report API test now 200 without research.
 - **Not done:** existing scrapes keep old stamps/labels until their knowledge space is rebuilt; X-Robots-Tag headers not kept; visible (unmarked) FAQ accordions not listed as FAQ questions.
 - **Open contract requests:** none (record change is inside the free-form `summaries`).
+
+## [2026-11-26] Internal link audit from the scrape alone
+
+- **Branch / worktree:** `feat/link-audit` at `../content-processor-linkaudit` (from main `0095cf7`; not merged).
+- **Why (user roadmap, item 2):** orphan pages and Internal PageRank were already computed from the scrape, but the view sat inside the Research tab's page report, which reads as needing search data.
+- **Finding:** the page report and the analyst `get_page_report` tool already run from the scrape alone (their docstrings say so); only the message and placement made it look gated. Item 1 (filtered technical checks) was also already built: `get_technical_checks` pages every finding by check, and `get_seo_issues` pages every page by code. X-Robots-Tag and robots.txt rules are not saved by the scrape, so they stay out.
+- **What landed:** `src/modules/linkaudit/` (`audit.py`: `audit_pages` over `research/links.py`'s graph, indexable only for orphans, near-orphans and no-outgoing; chrome links counted apart; `service.py`: the client website's latest scrape through the analyst's inventory loader; `api.py`: `GET /api/projects/{id}/links`, viewer). Analyst tool `get_internal_links` (`analyst/tools.py`, 30 tools). Web UI: `api/links.ts`, `routes/LinkAuditCard.tsx` (top of the Research tab), `LINKS` strings.
+- **Tests:** `tests/modules/linkaudit/test_link_audit.py` 6; `test_tool_coverage.py` adds the tool test; MCP counts 29 -> 30 and built-tools 22 -> 23; `webui/src/test/linkaudit.test.tsx` 1.
+- **Not done:** broken internal links from the link graph (needs target status, which is saved only for scraped pages).

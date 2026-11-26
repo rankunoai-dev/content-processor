@@ -2624,3 +2624,22 @@ export const CONNECTIONS = {
     ga4: 'Google Analytics 4',
   } as Record<string, string>,
 };
+
+/** Internal link audit card (Research tab): from the scrape alone. */
+export const LINKS = {
+  title: 'Internal links',
+  help: 'How the client website’s pages link to each other, from the scrape alone. No search data is needed.',
+  scope: 'Only links between scraped pages are counted. A page no scraped page links to is listed as an orphan.',
+  pages: 'Pages',
+  bodyLinks: 'Links in the text',
+  orphans: 'Orphan pages',
+  nearOrphans: 'Pages with one link in',
+  noOutgoing: 'Pages linking to nothing',
+  top: 'Most linked pages (PageRank)',
+  page: 'Page',
+  inLinks: 'Links in',
+  menuLinks: 'Menu/footer links in',
+  outLinks: 'Links out',
+  more: 'and {n} more',
+  empty: 'No internal links yet: scrape the client website first.',
+};

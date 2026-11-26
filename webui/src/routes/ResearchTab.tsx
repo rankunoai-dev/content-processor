@@ -39,6 +39,7 @@ import { RESEARCH } from '../vocabulary';
 import { AnalyticsCard } from './AnalyticsCard';
 import { BacklinksCard } from './BacklinksCard';
 import { GscCard, PageReportCard } from './PageReport';
+import { LinkAuditCard } from './LinkAuditCard';
 import { SuggestedCompetitors } from './SuggestedCompetitors';
 
 function websitesOf(project: Project) {
@@ -323,6 +324,7 @@ export function ResearchTab({ project, token }: { project: Project; token: strin
       <PullCard project={project} token={token} />
       <GscCard project={project} token={token} />
       <SuggestedCompetitors projectId={project.project_id} token={token} />
+      <LinkAuditCard projectId={project.project_id} />
       <PageReportCard projectId={project.project_id} />
       <BacklinksCard project={project} token={token} />
       <AnalyticsCard projectId={project.project_id} token={token} />

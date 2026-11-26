@@ -1,6 +1,6 @@
 # Content Processor: A Plain-Language Guide
 
-Last updated: 26 November 2026 · Code version: main with Claude Desktop tools for whole-site questions (every page of an issue, technical checks, structured data, the page report without search data), duplicate pages fixed, Connections (platform accounts saved once and chosen per project), GA4 analytics (what visitors do after the click), monitoring of rankings, links and search-engine facts with an alert digest by email, a Backlinks module (Ahrefs), a keyword cannibalisation plan, a page report, keyword intent and Search Console import in Research, and earlier work listed in the change log
+Last updated: 26 November 2026 · Code version: main with an internal link audit that needs only the scrape, Claude Desktop tools for whole-site questions (every page of an issue, technical checks, structured data, the page report without search data), duplicate pages fixed, Connections (platform accounts saved once and chosen per project), GA4 analytics (what visitors do after the click), monitoring of rankings, links and search-engine facts with an alert digest by email, a Backlinks module (Ahrefs), a keyword cannibalisation plan, a page report, keyword intent and Search Console import in Research, and earlier work listed in the change log
 
 ## 1. What this is, in one paragraph
 
@@ -478,6 +478,17 @@ What it adds across the app:
 
 A stand-in invents GA4 data for trying all of this before GA4 is connected. How to connect is in `docs/app/MODULE_ANALYTICS.md`.
 
+### Internal link audit (from the scrape alone)
+
+The engine reads every link between the pages it has scraped, so it can show how the client's website is wired together before any search data is imported.
+
+- **Orphan pages:** indexable pages that no other scraped page links to from its text. Menu and footer links do not count, because they appear on every page.
+- **Pages with one link in:** pages that only one other page points to, so they are easy to lose.
+- **Pages linking to nothing:** indexable pages whose text links to no other page.
+- **Most linked pages:** the pages with the most internal authority, ranked by PageRank over the links in the text, with links in, links from menus and footers, and links out.
+
+It is shown at the top of the Research tab as "Internal links", and an analyst can ask for it through Claude Desktop without any search data. It is read-only and costs nothing. It only sees links between scraped pages: a page that a page outside the scrape links to will look like an orphan, and the card says so.
+
 ### Step 20: Gaps (what the client is missing, most important first)
 
 The **Gaps** tab brings the other modules together and lists what the client is missing compared with its competitors, ranked by priority:
@@ -667,6 +678,7 @@ On the John Hancock scrape the Review tab opens on four pages out of 306: a PDF 
 
 | Date | Significant change |
 |---|---|
+| 2026-11-26 | Internal link audit that needs only the scrape: orphan pages, pages with one link in, pages linking to nothing and the most linked pages (PageRank). Shown in the Research tab and available to analysts through Claude Desktop, with no search data needed. |
 | 2026-11-26 | Claude Desktop answers whole-site questions: every page of an issue and a filtered, paged page list; technical checks from the stored scrape (errors, soft 404s, redirects, duplicate titles, title = H1, parameters, mixed content, broken internal links, robots tags, hreflang) and answer codes kept from now on; structured data per type with fields and sameAs; the page report without search data; passage roles set from one clear signal; duplicate pages never leave a group with nothing searchable, and pages with the same text but different titles both stay. |
 | 2026-11-26 | Ranking drops: a client keyword that leaves page one, or falls 10 or more places from the top 30, between two search-data snapshots becomes a gap finding and a Monitoring alert (uncertain when the newest keyword list was cut short). New analyst card: Backlink & Link-Intersect Outreach Plan. The content refresh and content brief cards now use the page report, and the executive briefing and head-to-head audit use the backlink data. |
 | 2026-11-26 | Connections: Semrush, Ahrefs, Search Console and Analytics accounts are saved once (administrators, on the Connections page) and chosen per project in its Settings tab, so clients sharing an account do not re-enter its key. Keys stay in the server's settings and are never stored in the app's data; a project whose account has no key stops with a message rather than using another account's key. The monthly spending cap still applies to the whole server. |
