@@ -14,6 +14,8 @@ export interface Connection {
   platform: Platform;
   label: string;
   secret_env: string;
+  /** Where the key lives: encrypted in the app's vault, or in the server's environment. */
+  storage: 'vault' | 'environment';
   key_set: boolean;
   property_ref: string;
   /** This connection's own monthly unit cap; 0 means only the server's cap applies. */
@@ -31,7 +33,10 @@ export interface ConnectionsResponse {
 export interface NewConnection {
   platform: Platform;
   label: string;
+  /** The variable that holds the key (leave empty when pasting the key). */
   secret_env: string;
+  /** A key pasted into the app: encrypted with the vault key, never shown again. */
+  secret?: string;
   property_ref: string;
   monthly_cap_units: number;
 }

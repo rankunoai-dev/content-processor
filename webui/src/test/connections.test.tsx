@@ -14,6 +14,7 @@ const LISTING: ConnectionsResponse = {
       platform: 'semrush',
       label: 'Agency Semrush',
       secret_env: 'SEMRUSH_AGENCY',
+      storage: 'environment',
       key_set: false,
       property_ref: '',
       monthly_cap_units: 2500,

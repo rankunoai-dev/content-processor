@@ -87,8 +87,14 @@ export function ConnectionsPage() {
               {
                 title: 'Key',
                 dataIndex: 'key_set',
-                render: (set: boolean) =>
-                  set ? <Tag color="green">{CONNECTIONS.keySet}</Tag> : <Tag color="red">{CONNECTIONS.keyMissing}</Tag>,
+                render: (set: boolean, c: Connection) => (
+                  <Space size={4}>
+                    {set ? <Tag color="green">{CONNECTIONS.keySet}</Tag> : <Tag color="red">{CONNECTIONS.keyMissing}</Tag>}
+                    <Typography.Text type="secondary">
+                      {c.storage === 'vault' ? CONNECTIONS.storageVault : CONNECTIONS.storageEnv}
+                    </Typography.Text>
+                  </Space>
+                ),
               },
               {
                 title: CONNECTIONS.monthlyCap,
@@ -136,7 +142,12 @@ function AddForm({
       onFinish={(values) => {
         onError(null);
         save.mutate(
-          { ...values, property_ref: values.property_ref ?? '', monthly_cap_units: values.monthly_cap_units ?? 0 },
+          {
+            ...values,
+            property_ref: values.property_ref ?? '',
+            monthly_cap_units: values.monthly_cap_units ?? 0,
+            secret: values.secret || undefined,
+          },
           {
             onSuccess: () => {
               form.resetFields();
@@ -161,9 +172,12 @@ function AddForm({
           name="secret_env"
           label={CONNECTIONS.secretEnv}
           help={CONNECTIONS.secretEnvHelp}
-          rules={[{ required: true, pattern: /^[A-Z][A-Z0-9_]{2,63}$/, message: 'Use upper-case letters, digits and underscores.' }]}
+          rules={[{ pattern: /^([A-Z][A-Z0-9_]{2,63})?$/, message: 'Use upper-case letters, digits and underscores.' }]}
         >
           <Input style={{ width: 260 }} placeholder="SEMRUSH_AGENCY" />
+        </Form.Item>
+        <Form.Item name="secret" label={CONNECTIONS.pasteKey} help={CONNECTIONS.pasteKeyHelp}>
+          <Input.Password style={{ width: 260 }} autoComplete="new-password" maxLength={500} />
         </Form.Item>
         <Form.Item name="property_ref" label={CONNECTIONS.propertyRef} help={CONNECTIONS.propertyHelp}>
           <Input style={{ width: 240 }} maxLength={200} />
