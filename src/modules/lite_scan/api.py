@@ -30,6 +30,10 @@ class LiteIn(StrictModel):
     """Pages a person wants in the sample whatever else is chosen."""
 
     pinned: list[str] = Field(default_factory=list, max_length=200)
+    focus: bool = Field(
+        default=False,
+        description="Scrape only the key pages (ranking, most linked, pinned), not a sample",
+    )
 
 
 class LiteSummary(StrictModel):
@@ -43,6 +47,7 @@ class LiteSummary(StrictModel):
     sampled: int
     max_pages: int
     basis: str
+    focus: bool = False
     sitemap_files: int
     sitemap_note: str
     sections: list[LiteSection]
@@ -60,6 +65,7 @@ def _summary(found: LiteInventory, run: RunState | None) -> LiteSummary:
         sampled=len(found.sample),
         max_pages=found.max_pages,
         basis=found.basis(),
+        focus=found.focus,
         sitemap_files=len(found.sitemap_files),
         sitemap_note=found.sitemap_note,
         sections=found.sections[:200],
@@ -115,6 +121,7 @@ def register_lite_routes(
                 started_by=record.owner_name,
                 pinned=(body or LiteIn()).pinned,
                 http=sitemap_http,
+                focus=(body or LiteIn()).focus,
             )
         except ValueError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from None

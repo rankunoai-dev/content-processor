@@ -41,6 +41,7 @@ import re
 import shutil
 import tempfile
 import threading
+import time
 import zipfile
 from collections.abc import Sequence
 from dataclasses import dataclass, field
@@ -49,6 +50,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from src.core.config import get_settings
+from src.core.eta import Eta, eta_book
 from src.modules.content_processor.analysis.overlap import find_overlaps, r2a_table, r2b_table
 from src.modules.content_processor.analysis.semantic import (
     SemanticConfig,
@@ -94,7 +96,9 @@ __all__ = [
     "ReportSource",
     "BuildStatus",
     "build_project_reports",
+    "build_eta",
     "build_status",
+    "report_units",
     "start_project_reports",
     "project_report_files",
     "project_reports",
@@ -436,6 +440,7 @@ def build_project_reports(
         duplication["project_report"] = _write_project_report(
             tmp / f"{prefix}_project_report.xlsx", clients, records
         )
+        semantic_started = time.monotonic()
         semantic_summary = _build_semantic(
             tmp,
             prefix,
@@ -446,6 +451,10 @@ def build_project_reports(
             enabled=semantic,
             embedder=embedder,
         )
+        if "skipped" not in semantic_summary:
+            eta_book(store.root).record(
+                "semantic_workbook", time.monotonic() - semantic_started, len(records)
+            )
 
         competitor_counts: dict[str, object] = {}
         if include_competitors and competitors:
@@ -553,6 +562,8 @@ class BuildStatus:
     started_at: datetime
     include_competitors: bool
     error: str = ""
+    units: float = 0.0
+    """Pages the build reads (for its time estimate)."""
 
 
 _STATUS: dict[str, BuildStatus] = {}
@@ -562,6 +573,20 @@ def build_status(project_id: str) -> BuildStatus | None:
     """The running build, or the last failed one (None when the last build succeeded)."""
     with _LOCKS_GUARD:
         return _STATUS.get(project_id)
+
+
+def report_units(sources: Sequence[ReportSource], include_competitors: bool) -> int:
+    """Pages a project report would read: the client's, plus the competitors' when asked."""
+    return sum(
+        s.pages
+        for s in sources
+        if s.records is not None and (s.role == "client" or include_competitors)
+    )
+
+
+def build_eta(store: ProjectStore, status: BuildStatus) -> Eta:
+    """How long the whole build of `status` should take (kind `project_reports`, per page)."""
+    return eta_book(store.root).estimate("project_reports", status.units)
 
 
 def start_project_reports(
@@ -581,11 +606,15 @@ def start_project_reports(
     no client website has a finished scrape or a build runs.
     """
     project = store.get(project_id)
-    if not any(s.role == "client" and s.records for s in report_sources(store, project)):
+    sources = report_sources(store, project)
+    if not any(s.role == "client" and s.records for s in sources):
         msg = "None of the client's websites has a finished scrape yet."
         raise ValueError(msg)
     status = BuildStatus(
-        building=True, started_at=datetime.now(UTC), include_competitors=include_competitors
+        building=True,
+        started_at=datetime.now(UTC),
+        include_competitors=include_competitors,
+        units=float(report_units(sources, include_competitors)),
     )
     with _LOCKS_GUARD:
         current = _STATUS.get(project_id)
@@ -601,10 +630,15 @@ def start_project_reports(
         builder = build
 
     def run() -> None:
+        started = time.monotonic()
         try:
             outcome = builder(store.root, project_id, include_competitors, built_by)
             _keep_log(_reports_root(store, project_id), status.started_at, outcome)
             error = "" if outcome.ok else f"The report could not be built: {outcome.reason}"
+            if outcome.ok:
+                eta_book(store.root).record(
+                    "project_reports", time.monotonic() - started, status.units
+                )
         except Exception as exc:  # noqa: BLE001 - shown to the person who asked
             error = f"The report could not be built: {str(exc)[:300]}"
         with _LOCKS_GUARD:

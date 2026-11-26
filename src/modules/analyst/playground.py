@@ -25,6 +25,7 @@ from pathlib import Path
 from src.modules.content_processor.knowledge.federated import space_namespace
 from src.modules.content_processor.knowledge.models import PageStamp
 from src.modules.content_processor.knowledge.vector_store import VectorStore
+from src.modules.content_processor.live import LiveReader
 from src.modules.content_processor.projects.models import RunState
 from src.modules.content_processor.projects.runner import DEFAULT_TENANT
 from src.modules.content_processor.projects.store import ProjectNotFoundError, ProjectStore
@@ -162,6 +163,9 @@ class Playground:
         self.tenant = tenant
         self.evidence_root = evidence_root
         self.ledger = EvidenceLedger()
+        self.live: LiveReader | None = None  # None: the app's shared reader
+        self.live_reads = 0  # pages downloaded live in this run (cache hits do not count)
+        self.allow_live = True  # False on the Claude Desktop bridge: it never contacts websites
         for project_id in project_ids:
             try:
                 store.get(project_id)

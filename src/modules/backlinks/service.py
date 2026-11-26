@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -10,6 +11,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
+from src.core.eta import eta_book
 from src.modules.analyst.playground import Playground
 from src.modules.backlinks.ahrefs import (
     AHREFS_PACER,
@@ -228,8 +230,10 @@ def pull_project(
 
     Websites go in turn, client first; each may use an equal share of what is left, so
     the lists shrink fairly when the pull cap is small. A website that fails keeps its
-    previous data (with a note); the pull fails only when every website did.
+    previous data (with a note); the pull fails only when every website did. Its time
+    is recorded as kind `backlinks_pull`, per website, for the app's estimates.
     """
+    started = time.monotonic()
     log = unit_log(projects)
     budget = AhrefsBudget(
         log,
@@ -306,7 +310,11 @@ def pull_project(
         units_spent=budget.spent,
         notes=[f"Pulled {len(pulled) - failed} website(s) from Ahrefs", *notes],
     )
-    return _save(projects, snapshot)
+    saved = _save(projects, snapshot)
+    eta_book(projects.root).record(
+        "backlinks_pull", time.monotonic() - started, len(projects.get(project_id).sites)
+    )
+    return saved
 
 
 def import_csv(

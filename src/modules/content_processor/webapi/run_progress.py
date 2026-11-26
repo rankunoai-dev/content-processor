@@ -20,6 +20,7 @@ import json
 import re
 import threading
 from collections import Counter
+from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Literal
@@ -31,6 +32,7 @@ from src.core.schemas import StrictModel
 from src.modules.content_processor.enums import AccessTier
 from src.modules.content_processor.projects.models import RUN_ACTIVE, RunState
 from src.modules.content_processor.projects.runner import FINISHED_BADGES, RETRIED_ON_RESUME
+from src.modules.content_processor.projects.scrape_eta import ScrapeEta
 from src.modules.content_processor.projects.store import ProjectNotFoundError, ProjectStore
 from src.modules.content_processor.scheduler.capture_journal import capture_path
 
@@ -109,6 +111,13 @@ class BatchesOut(StrictModel):
     offset: int
     current_batch: int | None
     items: list[BatchOut]
+    eta_seconds: float | None = Field(
+        default=None, description="seconds the scrape still needs (None once it has ended)"
+    )
+    eta_label: str = Field(default="", description="the same in plain words")
+    seconds_per_page: float | None = Field(
+        default=None, description="the rate the estimate uses (this scrape's own, when known)"
+    )
 
 
 class UrlRowOut(StrictModel):
@@ -492,8 +501,16 @@ def _latest_log(folder: Path) -> tuple[int, int] | None:
 # -- routes -----------------------------------------------------------------------
 
 
-def register_run_progress_routes(app: FastAPI, *, store: ProjectStore) -> None:
-    """Add the read-only progress routes of a run to the app."""
+def register_run_progress_routes(
+    app: FastAPI,
+    *,
+    store: ProjectStore,
+    eta: Callable[[RunState], ScrapeEta] | None = None,
+) -> None:
+    """Add the read-only progress routes of a run to the app.
+
+    `eta` (the runner's `run_eta`) gives a queued or running scrape its time left.
+    """
     cache = RecordsCache()
 
     def run_and_folder(project_id: str, site_id: str, run_id: str) -> tuple[RunState, Path]:
@@ -520,6 +537,7 @@ def register_run_progress_routes(app: FastAPI, *, store: ProjectStore) -> None:
             batch_progress(cache, folder, state, n, urls[(n - 1) * size : n * size])
             for n in numbers
         ]
+        left = eta(state) if eta is not None and state.status in RUN_ACTIVE else None
         return BatchesOut(
             run_id=state.run_id,
             status=state.status,
@@ -528,6 +546,9 @@ def register_run_progress_routes(app: FastAPI, *, store: ProjectStore) -> None:
             offset=offset,
             current_batch=state.current_batch if state.status in RUN_ACTIVE else None,
             items=items,
+            eta_seconds=round(left.seconds) if left is not None else None,
+            eta_label=left.label if left is not None else "",
+            seconds_per_page=left.seconds_per_page if left is not None else None,
         )
 
     @app.get("/api/projects/{project_id}/sites/{site_id}/runs/{run_id}/batches/{number}/urls")

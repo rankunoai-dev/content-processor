@@ -135,8 +135,10 @@ def test_one_scrape_at_a_time_in_the_order_queued(env):
     running, waiting, ready = runner.queue()
     assert [e.state.run_id for e in running] == [first.run_id]
     assert [(e.site_name, e.position) for e in waiting] == [("Beta", 1), ("Gamma", 2)]
-    assert waiting[0].wait_s == pytest.approx(30.0), "1 URL left ahead at 30 s per URL"
-    assert waiting[1].wait_s == pytest.approx(60.0)
+    # 1 URL left ahead at 30 s per URL, plus its reports and knowledge space (0.6 s a page)
+    assert waiting[0].wait_s == pytest.approx(30.6, abs=1.0)
+    assert waiting[1].wait_s == pytest.approx(61.2, abs=1.0)
+    assert waiting[0].eta_s == pytest.approx(30.6) and running[0].eta_s <= 30.6
     assert ready == []
 
     batches.release.set()
@@ -391,6 +393,8 @@ def test_the_app_shows_the_shared_queue_without_addresses(tmp_path: Path):
             "waiting": [],
             "ready": [],
             "seconds_per_url": pytest.approx(client.get("/api/queue").json()["seconds_per_url"]),
+            "total_s": 0,
+            "total_label": "",
             "email_sends": False,
             "ready_hours": 72.0,
         }

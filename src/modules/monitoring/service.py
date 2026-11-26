@@ -16,6 +16,7 @@ The watcher wakes up every few minutes and, for every project:
 from __future__ import annotations
 
 import threading
+import time
 from collections.abc import Callable
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
@@ -24,6 +25,7 @@ from typing import Literal
 import httpx
 
 from src.core.config import get_settings
+from src.core.eta import eta_book
 from src.core.logger import get_logger
 from src.modules.analyst.playground import Playground
 from src.modules.content_processor.analysis.semantic import VectorCache
@@ -123,7 +125,11 @@ def run_project_check(
     *,
     trigger: Literal["manual", "auto"] = "manual",
 ) -> tuple[MonitorCheck, dict[str, str]]:
-    """Run a check, save it and its workbook; returns both."""
+    """Run a check, save it and its workbook; returns both.
+
+    Its time is recorded as kind `monitoring_check`, per website, for the app's estimates.
+    """
+    started = time.monotonic()
     store = monitor_store(projects)
     play = Playground(projects, access, [project_id])
     settings = store.watch(project_id)
@@ -152,6 +158,9 @@ def run_project_check(
         check = check.model_copy(update={"alerts": [*check.alerts, *extra]})
     path = store.save(check)
     workbook = write_check_workbook(check, store.workbook(check))
+    eta_book(projects.root).record(
+        "monitoring_check", time.monotonic() - started, len(projects.get(project_id).sites)
+    )
     prefix = "\\\\?\\"  # Windows extended-length path prefix, not shown to people
     return check, {
         k: str(v).removeprefix(prefix) for k, v in {"check": path, "workbook": workbook}.items()

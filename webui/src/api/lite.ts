@@ -9,7 +9,7 @@ import { moduleRequest, orNull } from './research';
 
 export interface LitePick {
   url: string;
-  reason: 'pinned' | 'ranking' | 'core' | 'section';
+  reason: 'pinned' | 'ranking' | 'core' | 'section' | 'linked';
   detail: string;
   section: string;
 }
@@ -31,6 +31,8 @@ export interface LiteSummary {
   max_pages: number;
   /** "based on 150 of about 5,000 pages (lite scan)" */
   basis: string;
+  /** A focused scan: only the key pages (ranking, most linked, pinned). */
+  focus?: boolean;
   sitemap_files: number;
   sitemap_note: string;
   sections: LiteSection[];
@@ -45,8 +47,12 @@ const path = (projectId: string, siteId: string) =>
 export const liteApi = {
   latest: (projectId: string, siteId: string, signal?: AbortSignal) =>
     orNull(moduleRequest<LiteSummary>(path(projectId, siteId), { signal }), 'No lite scan'),
-  start: (projectId: string, siteId: string, token: string | null) =>
-    moduleRequest<LiteSummary>(path(projectId, siteId), { method: 'POST', body: '{}' }, token),
+  start: (projectId: string, siteId: string, token: string | null, focus = false) =>
+    moduleRequest<LiteSummary>(
+      path(projectId, siteId),
+      { method: 'POST', body: JSON.stringify({ focus }) },
+      token,
+    ),
 };
 
 export const liteKey = (projectId: string, siteId: string) => ['lite', projectId, siteId] as const;
@@ -61,7 +67,7 @@ export function useLiteScan(projectId: string, siteId: string) {
 export function useStartLiteScan(projectId: string, siteId: string, token: string | null) {
   const client = useQueryClient();
   return useMutation({
-    mutationFn: () => liteApi.start(projectId, siteId, token),
+    mutationFn: (focus?: boolean) => liteApi.start(projectId, siteId, token, focus ?? false),
     onSettled: async () => {
       await Promise.all([
         client.invalidateQueries({ queryKey: liteKey(projectId, siteId) }),

@@ -13,6 +13,7 @@ import {
   FilePdfOutlined,
   FileWordOutlined,
   PlayCircleOutlined,
+  AimOutlined,
 } from '@ant-design/icons';
 import {
   Alert,
@@ -50,7 +51,8 @@ import {
   type Preflight,
   type RunEvent,
 } from '../api/analyst';
-import type { Project } from '../api/projects';
+import type { Project, Site } from '../api/projects';
+import { useStartLiteScan } from '../api/lite';
 import { exportsApi } from '../api/exports';
 import { QueryState } from '../components/QueryState';
 import { ANALYST, EXPORTS } from '../vocabulary';
@@ -125,9 +127,65 @@ function ParameterField({ param, project }: { param: CardParameter; project: Pro
   );
 }
 
-function PreflightResult({ check }: { check: Preflight }) {
+function siteOfKey(project: Project, key: string): Site | undefined {
+  const bare = key.replace(/^www\./, '').toLowerCase();
+  return project.sites.find((s) =>
+    s.domains.some((d) => d.split('/')[0].replace(/^www\./, '').toLowerCase() === bare),
+  );
+}
+
+function FocusScanButton({ project, site, token }: { project: Project; site: Site; token: string | null }) {
+  const { message } = AntApp.useApp();
+  const start = useStartLiteScan(project.project_id, site.site_id, token);
+  return (
+    <Button
+      size="small"
+      icon={<AimOutlined />}
+      disabled={token === null}
+      loading={start.isPending}
+      onClick={() =>
+        start.mutate(true, {
+          onSuccess: (s) => void message.success(ANALYST.focusQueued(site.name, s.sampled)),
+          onError: (e) => void message.error(e.message),
+        })
+      }
+    >
+      {ANALYST.focusScan}
+    </Button>
+  );
+}
+
+function NotScraped({ project, token, keys }: { project: Project; token: string | null; keys: string[] }) {
+  return (
+    <Alert
+      type="info"
+      showIcon
+      message={ANALYST.notScraped}
+      description={
+        <Space direction="vertical">
+          <Typography.Text type="secondary">{ANALYST.notScrapedHelp}</Typography.Text>
+          {keys.map((key) => {
+            const site = siteOfKey(project, key);
+            return (
+              <Space key={key}>
+                <Tag color="gold">{ANALYST.notScraped}</Tag>
+                <Typography.Text>{site?.name ?? key}</Typography.Text>
+                {site ? <FocusScanButton project={project} site={site} token={token} /> : null}
+              </Space>
+            );
+          })}
+        </Space>
+      }
+    />
+  );
+}
+
+function PreflightResult({ check, project, token }: { check: Preflight; project: Project; token: string | null }) {
   return (
     <Space direction="vertical" style={{ width: '100%' }}>
+      {check.not_scraped && check.not_scraped.length > 0 ? (
+        <NotScraped project={project} token={token} keys={check.not_scraped} />
+      ) : null}
       {check.runnable ? (
         <Alert type="success" showIcon message={ANALYST.ready} />
       ) : (
@@ -244,7 +302,7 @@ function CardDrawer({
                 </Radio.Group>
               </Form.Item>
             </Form>
-            {preflight.data ? <PreflightResult check={preflight.data} /> : null}
+            {preflight.data ? <PreflightResult check={preflight.data} project={project} token={token} /> : null}
             <Space wrap>
               <Button icon={<FileSearchOutlined />} onClick={check} loading={preflight.isPending}>
                 {preflight.isPending ? ANALYST.checking : ANALYST.check}

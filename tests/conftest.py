@@ -40,6 +40,18 @@ def _isolate_url_history(tmp_path, monkeypatch) -> None:
 
 
 @pytest.fixture(autouse=True)
+def _isolate_eta_book(tmp_path) -> Iterator[None]:
+    """Job times are never written to the developer's real estimates book."""
+    from src.core.eta import reset_eta_books, use_root
+
+    use_root(tmp_path / "eta_app_data")
+    reset_eta_books()
+    yield
+    use_root(None)
+    reset_eta_books()
+
+
+@pytest.fixture(autouse=True)
 def _no_cpu_model(monkeypatch) -> None:
     """Tests never load or download the CPU fallback model; tests of it bring a fake."""
     monkeypatch.setenv("CP_FALLBACK_EMBED_MODEL", "")

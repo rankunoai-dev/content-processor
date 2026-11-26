@@ -2,8 +2,10 @@
 
 from __future__ import annotations
 
+import time
 from pathlib import Path
 
+from src.core.eta import eta_book
 from src.core.logger import get_logger
 from src.modules.analyst.playground import Playground
 from src.modules.content_processor.projects.store import ProjectStore
@@ -34,7 +36,11 @@ def build_project_themes(
     *,
     settings: dict[str, float] | None = None,
 ) -> tuple[ThemeMap, dict[str, str]]:
-    """Build the map of a project's websites, save it and its workbook; returns both."""
+    """Build the map of a project's websites, save it and its workbook; returns both.
+
+    Its time is recorded as kind `theme_map`, per website, for the app's estimates.
+    """
+    started = time.monotonic()
     play = Playground(projects, access, [project_id])
     store = theme_store(projects)
     # a theme keeps its id from the previous build when it is the same theme
@@ -60,5 +66,8 @@ def build_project_themes(
             exc_info=True,
         )
     files = {"map": path, "workbook": workbook}
+    eta_book(projects.root).record(
+        "theme_map", time.monotonic() - started, len(projects.get(project_id).sites)
+    )
     long_prefix = "\\\\?\\"  # Windows extended-length path prefix, not shown to people
     return theme_map, {k: str(v).removeprefix(long_prefix) for k, v in files.items()}

@@ -58,13 +58,14 @@ def test_catalog_lists_every_built_tool_read_only_with_a_project() -> None:
         "get_theme_pages",
         "export_theme_pages_csv",
         "get_scrape_queue",
+        "get_eta",
         "present_answer",
         "check_deliverable",
         "save_deliverable",
     ]
     assert len(built) == 20
     for d in defs[1:]:
-        if d.name == "get_scrape_queue":  # the one tool that takes no project
+        if d.name in ("get_scrape_queue", "get_eta"):  # the tools that take no project
             continue
         assert d.input_schema["required"][0] == "project_id"
         assert d.input_schema["additionalProperties"] is False
@@ -146,7 +147,7 @@ def test_mcp_protocol_end_to_end(themed: World, tmp_path: Path) -> None:
         return [t.name for t in tools.tools], json.loads(text), wrong_text, bool(wrong.is_error)
 
     names, theme, wrong_text, wrong_error = anyio.run(scenario)
-    assert names[0] == "list_projects" and "check_deliverable" in names and len(names) == 27
+    assert names[0] == "list_projects" and "check_deliverable" in names and len(names) == 28
     assert {"get_theme_pages", "export_theme_pages_csv", "get_scrape_queue"} <= set(names)
     assert theme["tool"] == "get_theme_map" and theme["data"]
     assert wrong_error and "unknown tool" in wrong_text
@@ -219,6 +220,7 @@ def test_a_scoped_catalog_lists_only_that_module() -> None:
         "get_theme_pages",
         "export_theme_pages_csv",
         "get_scrape_queue",
+        "get_eta",
         "present_answer",
         "check_deliverable",
         "save_deliverable",
@@ -275,6 +277,7 @@ def test_the_app_refuses_other_modules_on_a_scoped_connection(
         "list_projects",
         "get_gap_findings",
         "get_scrape_queue",
+        "get_eta",
         "present_answer",
         "check_deliverable",
         "save_deliverable",
@@ -309,6 +312,7 @@ def test_a_scoped_server_over_the_protocol(themed: World, tmp_path: Path) -> Non
         "get_changes",
         "get_monitoring_alerts",
         "get_scrape_queue",
+        "get_eta",
         "present_answer",
         "check_deliverable",
         "save_deliverable",

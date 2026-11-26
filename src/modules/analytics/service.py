@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import time
 from collections.abc import Callable
 from datetime import UTC, date, datetime, timedelta
 from pathlib import Path
 
+from src.core.eta import eta_book
 from src.modules.analyst.playground import Playground
 from src.modules.analytics.importer import aggregate, read_ga4_csv
 from src.modules.analytics.insights import build_report
@@ -78,8 +80,9 @@ def pull_ga4(
 
     Refused unless switched on, with a service-account key file and the project's GA4
     property set. Each period is a landing page report with channels, plus one with
-    sources for AI referrals.
+    sources for AI referrals. Its time is recorded as kind `ga4_pull` (one unit per pull).
     """
+    started = time.monotonic()
     from src.core.config import get_settings
     from src.modules.analytics.ga4 import Ga4Client, Ga4Error, Ga4Settings, address_refusal
 
@@ -151,6 +154,7 @@ def pull_ga4(
         close = getattr(client, "close", None)
         if callable(close):
             close()
+    eta_book(projects.root).record("ga4_pull", time.monotonic() - started)
     return saved
 
 

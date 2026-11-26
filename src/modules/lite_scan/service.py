@@ -15,12 +15,14 @@ from src.core.config import get_settings
 from src.modules.content_processor.projects.models import RunState, SiteRecord
 from src.modules.content_processor.projects.runner import ScrapeRunner
 from src.modules.content_processor.projects.store import ProjectStore
-from src.modules.lite_scan.models import LiteInventory
+from src.modules.lite_scan.models import LiteInventory, LitePick, PickReason
 from src.modules.lite_scan.sample import Ranking, choose_sample, is_page
 
 __all__ = [
     "LiteStore",
+    "focus_sample",
     "latest_lite_run",
+    "linked_pages_for",
     "lite_store",
     "rankings_for",
     "start_lite_scan",
@@ -113,6 +115,62 @@ def rankings_for(projects: ProjectStore, project_id: str, site: SiteRecord) -> d
     return out
 
 
+def linked_pages_for(projects: ProjectStore, project_id: str, site: SiteRecord) -> dict[str, int]:
+    """The website's most linked pages in the latest backlink data (referring domains)."""
+    from src.modules.backlinks.service import backlinks_store
+
+    snapshot = backlinks_store(projects).latest(project_id)
+    if snapshot is None:
+        return {}
+    out: dict[str, int] = {}
+    for found in snapshot.websites:
+        if _matches(found.website, site.domains):
+            for page in found.top_pages:
+                if page.http_code in (None, 200):
+                    out[page.url] = max(out.get(page.url, 0), page.referring_domains)
+    return out
+
+
+def focus_sample(
+    *,
+    home: str,
+    ranking: dict[str, Ranking],
+    linked: dict[str, int],
+    pinned: Iterable[str],
+    limit: int,
+) -> list[LitePick]:
+    """The pages of a focused scan: pinned, the home page, ranking pages, most linked pages.
+
+    Ranking pages (most search traffic first) take up to two thirds of the room; the
+    most linked pages fill the rest.
+    """
+    from src.modules.content_processor.recrawl.baseline import url_key
+    from src.modules.lite_scan.sample import section_of
+
+    picks: list[LitePick] = []
+    taken: set[str] = set()
+
+    def take(url: str, reason: PickReason, detail: str) -> None:
+        key = url_key(url)
+        if key and key not in taken and len(picks) < limit and is_page(url):
+            taken.add(key)
+            picks.append(LitePick(url=url, reason=reason, detail=detail, section=section_of(url)))
+
+    for url in pinned:
+        take(url, "pinned", "pinned by a person")
+    take(home, "core", "home page")
+    room = len(picks) + max(1, (limit - len(picks)) * 2 // 3)
+    for url, rank in sorted(ranking.items(), key=lambda i: (-i[1].traffic, -i[1].keywords, i[0])):
+        if len(picks) >= room:
+            break
+        take(url, "ranking", f"ranks for {rank.keywords:,} keyword(s)")
+    for url, domains in sorted(linked.items(), key=lambda i: (-i[1], i[0])):
+        take(url, "linked", f"linked from {domains:,} website(s)")
+    for url, rank in sorted(ranking.items(), key=lambda i: (-i[1].traffic, -i[1].keywords, i[0])):
+        take(url, "ranking", f"ranks for {rank.keywords:,} keyword(s)")
+    return picks
+
+
 def latest_lite_run(runs: Iterable[RunState]) -> RunState | None:
     """The newest finished run when it is a lite scan, else None."""
     done = [r for r in runs if r.status == "finished"]
@@ -140,8 +198,13 @@ def start_lite_scan(
     pinned: Iterable[str] = (),
     http: Callable[[], httpx.Client] | None = None,
     now: datetime | None = None,
+    focus: bool = False,
 ) -> tuple[LiteInventory, RunState]:
     """Read the website's sitemaps, choose the sample and queue its scrape.
+
+    `focus` queues a focused scan instead: no sitemap, only the pages that matter now
+    (pinned pages, the home page, its ranking pages and its most linked pages), at most
+    `CP_FOCUS_SCAN_MAX_PAGES`; a minute or two once its turn comes.
 
     Raises `ValueError` (plain words) for a client website, when a scrape of the
     website is already queued, or when no page address is found at all.
@@ -156,6 +219,35 @@ def start_lite_scan(
     website = website_of(site)
     if not website:
         raise ValueError(f"Give {site.name} a web address first.")
+    if focus:
+        picks = focus_sample(
+            home=f"https://{site.domains[0]}",
+            ranking=rankings_for(projects, project_id, site),
+            linked=linked_pages_for(projects, project_id, site),
+            pinned=pinned,
+            limit=settings.cp_focus_scan_max_pages,
+        )
+        result = LiteInventory(
+            project_id=project_id,
+            site_id=site_id,
+            website=website,
+            created_at=now or datetime.now(UTC),
+            sitemap_note="focused scan: the sitemap is not read",
+            sample=picks,
+            max_pages=settings.cp_focus_scan_max_pages,
+            focus=True,
+        )
+        state = runner.submit(
+            project_id,
+            site_id,
+            started_by=started_by,
+            urls=[p.url for p in picks],
+            lite={"inventory": result.pages, "sample": len(picks), "basis": result.basis(),
+                  "focus": True},
+        )  # fmt: skip
+        result = result.model_copy(update={"run_id": state.run_id})
+        lite_store(projects).save(result)
+        return result, state
     from src.modules.monitoring.recrawl import read_sitemaps
 
     with (http or _client)() as client:

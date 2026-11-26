@@ -26,6 +26,7 @@ import json
 import os
 import re
 import threading
+import time
 from dataclasses import asdict
 from pathlib import Path
 from typing import Any
@@ -33,6 +34,7 @@ from typing import Any
 from fastapi import FastAPI, HTTPException, Request
 from pydantic import Field
 
+from src.core.eta import eta_book
 from src.core.logger import get_logger
 from src.core.schemas import StrictModel
 from src.modules.accounts.store import role_at_least
@@ -55,6 +57,7 @@ from src.modules.mcp_server.catalog import (
     scope_label,
     scope_of,
 )
+from src.modules.mcp_server.eta_tool import get_eta, tool_kind
 
 __all__ = ["CallIn", "CallOut", "McpBridge", "register_mcp_routes"]
 
@@ -119,6 +122,7 @@ class McpBridge:
         self.policy = DataPolicy(Path(str(projects.root)) / "analyst", projects)
         self._lock = threading.Lock()
         self._names = {d.name for d in definitions()}
+        self.eta = eta_book(projects.root)
 
     # -- ledger ------------------------------------------------------------------------
 
@@ -204,13 +208,29 @@ class McpBridge:
     def call(
         self, tool: str, arguments: dict[str, Any], scope: list[str] | None = None
     ) -> tuple[str, bool]:
-        """Run one tool within the connection's modules; returns (JSON text, is_error)."""
+        """Run one tool within the connection's modules; returns (JSON text, is_error).
+
+        A call that succeeds is timed into the estimates book as `tool:<name>`, which is
+        what `get_eta` reads.
+        """
+        started = time.monotonic()
+        text, is_error = self._call(tool, arguments, scope)
+        if not is_error and tool in self._names and tool != "get_eta":
+            self.eta.record(tool_kind(tool), time.monotonic() - started)
+        return text, is_error
+
+    def _call(
+        self, tool: str, arguments: dict[str, Any], scope: list[str] | None
+    ) -> tuple[str, bool]:
         try:
             allowed = _scope(scope)
         except ValueError as exc:
             return _error(str(exc))
         if tool not in self._names:
             return _error(f"unknown tool {tool!r}; the tools are: {', '.join(sorted(self._names))}")
+        if tool == "get_eta":
+            answer, failed = get_eta(self.eta, arguments, self._names)
+            return json.dumps(answer, ensure_ascii=False), failed
         module = scope_of(tool)
         if allowed is not None and module is not None and module not in allowed:
             return _error(
@@ -239,6 +259,7 @@ class McpBridge:
             return self.save(project_id, args, allowed)
         try:
             play = Playground(self.projects, self.access, [project_id])
+            play.allow_live = False  # the connection never contacts a website
             text, is_error = run_tool(play, tool, args)
         except ScopeError as exc:
             return _error(str(exc))

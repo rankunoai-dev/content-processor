@@ -372,6 +372,12 @@ def create_app(
 
         register_workspace_routes(app, projects=project_store)
 
+    from src.core.eta import eta_book
+    from src.modules.content_processor.webapi.eta_api import register_eta_routes
+
+    eta_root = Path(str(projects[0].root)) if projects is not None else None
+    register_eta_routes(app, book=lambda: eta_book(eta_root))
+
     @app.get("/api/{rest:path}")
     def api_not_found(rest: str) -> JSONResponse:
         return JSONResponse({"detail": "Unknown API address."}, status_code=404)

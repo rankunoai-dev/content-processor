@@ -11,7 +11,7 @@ from src.core.schemas import StrictModel
 
 __all__ = ["LiteInventory", "LitePick", "LiteSection", "PickReason"]
 
-PickReason = Literal["pinned", "ranking", "core", "section"]
+PickReason = Literal["pinned", "ranking", "core", "section", "linked"]
 
 
 class LitePick(StrictModel):
@@ -47,6 +47,10 @@ class LiteInventory(StrictModel):
     sample: list[LitePick] = Field(default_factory=list)
     run_id: str = Field(default="", description="The scrape queued for the sample")
     max_pages: int = Field(ge=1)
+    focus: bool = Field(
+        default=False,
+        description="A focused scan: only the pages that matter now (no sitemap sample)",
+    )
 
     @property
     def pages(self) -> int:
@@ -55,6 +59,8 @@ class LiteInventory(StrictModel):
 
     def basis(self) -> str:
         """Plain words for what competitor figures are based on."""
+        if self.focus:
+            return f"based on {len(self.sample):,} key pages (focused scan)"
         if not self.inventory:
             return f"based on a sample of {len(self.sample):,} pages (no sitemap was readable)"
         return f"based on {len(self.sample):,} of about {self.pages:,} pages (lite scan)"

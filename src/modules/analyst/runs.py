@@ -34,6 +34,7 @@ from src.modules.analyst.policy import Budget, DataPolicy, FileLock, SpendLog
 from src.modules.analyst.tools import TOOLS, anthropic_tools, run_tool
 from src.modules.analyst.verify import sources_section, verify_deliverable
 from src.modules.content_processor.projects.store import ProjectStore
+from src.modules.content_processor.projects.websites import Website
 from src.modules.content_processor.scope.normalize import normalize_url
 from src.modules.content_processor.webapi.projects_api import KnowledgeAccess
 
@@ -243,6 +244,71 @@ def compile_prompt(card: ActionCard, values: dict[str, Any], tools: list[str]) -
     return system, task
 
 
+_LIVE_PER_SITE = 2
+
+
+def _unscraped(card: ActionCard, values: dict[str, Any], play: Playground) -> list[Website]:
+    """The run's competitor websites without a scrape (only on cards that allow them)."""
+    if card.needs_scrape == "all":
+        return []
+    keys = [
+        str(v) for p in card.parameters if p.kind == "website" for v in _as_list(values.get(p.name))
+    ]
+    out: list[Website] = []
+    for key in dict.fromkeys(keys):
+        try:
+            website = play.website(key)
+        except ScopeError:
+            continue
+        if play.site_data(website) is None and play.role_in_run(website) != "client":
+            out.append(website)
+    return out
+
+
+def _live_candidates(
+    card: ActionCard, values: dict[str, Any], play: Playground, unscraped: list[Website]
+) -> list[str]:
+    """The unscraped competitors' pages worth reading live, best first.
+
+    With a keyword input: each competitor's ranking page for that keyword. Otherwise:
+    its pages with the most search traffic in the latest research. At most two a
+    website and the run's live-read cap in all.
+    """
+    from src.core.config import get_settings
+    from src.modules.research.service import research_store
+
+    cap = (
+        get_settings().cp_live_read_max_pages_per_run if get_settings().cp_live_read_enabled else 0
+    )
+    if cap <= 0 or not play.project_ids:
+        return []
+    snapshot = research_store(play.store).latest(play.project_ids[0])
+    if snapshot is None:
+        return []
+    keyword = next(
+        (str(values[p.name]).casefold() for p in card.parameters
+         if p.kind == "keyword" and values.get(p.name)),
+        None,
+    )  # fmt: skip
+    picked: list[str] = []
+    for website in unscraped:
+        bare = website.key.removeprefix("www.")
+        traffic: dict[str, float] = {}
+        for found in snapshot.websites:
+            host = found.website.removeprefix("www.")
+            if host != bare and not host.endswith("." + bare):
+                continue
+            for row in found.keywords:
+                if not row.url:
+                    continue
+                if keyword is not None and row.keyword.casefold() != keyword:
+                    continue
+                traffic[row.url] = traffic.get(row.url, 0.0) + row.traffic_share + 1e-6
+        best = sorted(traffic, key=lambda u: -traffic[u])[:_LIVE_PER_SITE]
+        picked += best
+    return picked[:cap]
+
+
 def _prefetch_args(args: Any, values: dict[str, Any]) -> Any:
     """Fill slots in prefetch arguments; a slot that is the whole string keeps lists as lists."""
     if isinstance(args, dict):
@@ -418,6 +484,7 @@ class CardRunner:
                         "research yet"
                     )
         warnings: list[str] = []
+        not_scraped: list[str] = []
         tools = [t for t in [*card.required_tools, *card.optional_tools] if TOOLS[t].built]
         if play is not None:
             websites = [
@@ -438,9 +505,17 @@ class CardRunner:
                 website = play.website(key)
                 data = play.site_data(website)
                 if data is None:
+                    if card.needs_scrape == "client" and play.role_in_run(website) != "client":
+                        not_scraped.append(website.key)
+                        continue
                     problems.append(
                         f"{website.name} has no finished scrape with its knowledge space built; "
-                        "scrape it in the project first"
+                        + (
+                            "this card compares pages one by one, so it needs every website "
+                            "scraped: start a focused scan of it in the project"
+                            if card.needs_scrape == "all"
+                            else "scrape it in the project first"
+                        )
                     )
                     continue
                 store = play.open_store(data)
@@ -468,6 +543,12 @@ class CardRunner:
                         "these projects are marked client_confidential and may not be sent to "
                         f"Claude: {', '.join(blocked)} (use the context pack instead)"
                     )
+        if not_scraped and play is not None:
+            names = ", ".join(play.website(k).name for k in not_scraped)
+            warnings.append(
+                f"not scraped: {names}. Only their search, backlink and GA4 data are used, and "
+                "their key pages are read live when needed (start a focused scan for more)"
+            )
         if no_research_warning:
             warnings.append(no_research_warning)
         if missing_optional:
@@ -482,6 +563,7 @@ class CardRunner:
             warnings=warnings,
             tools=tools,
             missing_tools=missing_optional,
+            not_scraped=not_scraped,
         )
         return check, play
 
@@ -523,6 +605,17 @@ class CardRunner:
         record = record.model_copy(update={"status": "running"})
         runs.save(record)
         folder = runs.folder(record.run_id)
+        # The first event of every run says how long it should take (src.core.eta); a
+        # finished run's time is written down for the next estimate of this card.
+        import contextlib
+        import time
+
+        from src.core.eta import eta_book
+
+        eta_kind = f"card:{card.id}:{record.backend}"
+        book = eta_book(self.store.root)
+        runs.event(record.run_id, {"type": "eta", **book.estimate(eta_kind).as_dict()})
+        started = time.monotonic()
         try:
             check, play = self.preflight(card, record.inputs, record.backend)
             if not check.runnable or play is None:
@@ -575,11 +668,33 @@ class CardRunner:
         except Exception as exc:  # noqa: BLE001 - a run failure is reported, never raised
             runs.event(record.run_id, {"type": "error", "message": str(exc)[:500]})
             return self._end(record, "failed", f"stopped on an error: {str(exc)[:300]}")
+        finally:
+            with contextlib.suppress(Exception):  # an estimate never fails a run
+                if runs.get(record.run_id).status == "finished":
+                    book.record(eta_kind, time.monotonic() - started)
 
     def _prefetch(
         self, card: ActionCard, values: dict[str, Any], play: Playground, run_id: str
     ) -> list[tuple[str, Any, str, bool]]:
         out: list[tuple[str, Any, str, bool]] = []
+        unscraped = _unscraped(card, values, play)
+        if unscraped:
+            note = {
+                "not_scraped": [{"website": w.key, "name": w.name} for w in unscraped],
+                "note": "These competitors have no scrape. Use only their search (rankings, "
+                "keywords), backlink and GA4 data, and the pages read live below; mark every "
+                "statement about them 'not scraped' and do not judge their whole site from it.",
+            }
+            out.append(("not_scraped", {}, json.dumps(note, ensure_ascii=False), False))
+            self.runs.event(run_id, {"type": "not_scraped", "websites": [w.key for w in unscraped]})
+            for url in _live_candidates(card, values, play, unscraped):
+                text, is_error = run_tool(play, "get_page", {"url": url})
+                self.runs.event(
+                    run_id,
+                    {"type": "prefetch", "tool": "get_page", "args": {"url": url},
+                     "error": is_error, "live": True},
+                )  # fmt: skip
+                out.append(("get_page", {"url": url}, text, is_error))
         for step in card.prefetch:
             items = _as_list(values.get(step.for_each)) if step.for_each else [None]
             for item in items:
