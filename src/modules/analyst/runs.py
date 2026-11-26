@@ -403,11 +403,24 @@ class CardRunner:
         values, play, problems = resolve_inputs(card, raw, self.playground)
         no_research_warning: str | None = None
         uses = [*card.required_tools, *card.optional_tools]
-        if play is not None and any(TOOLS[t].module == "research" for t in uses):
+
+        # backlinks sit in the research module but read Ahrefs data, not Semrush data
+        def semrush(tool: str) -> bool:
+            return TOOLS[tool].module == "research" and tool != "get_backlinks"
+
+        if play is not None and "get_backlinks" in card.required_tools:
+            from src.modules.backlinks.service import backlinks_store
+
+            if backlinks_store(self.store).latest(play.project_ids[0]) is None:
+                problems.append(
+                    "this card needs backlink data: import an Ahrefs Referring domains export "
+                    "or pull from Ahrefs in the Research tab first"
+                )
+        if play is not None and any(semrush(t) for t in uses):
             from src.modules.research.service import research_store
 
             if research_store(self.store).latest(play.project_ids[0]) is None:
-                if any(TOOLS[t].module == "research" for t in card.required_tools):
+                if any(semrush(t) for t in card.required_tools):
                     problems.append(
                         "this card needs search data: import a Semrush Organic Positions export "
                         "or pull from Semrush in the Research tab first"

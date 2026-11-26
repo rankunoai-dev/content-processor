@@ -618,6 +618,78 @@ pages' engagement and conversion rates before choosing the page that stays.
 ## Limits of this analysis
 """,
     ),
+    ActionCard(
+        id="backlink-authority-plan",
+        version=1,
+        title="Backlink Authority & Link Intersect Plan",
+        module="research",
+        category="Off-page SEO",
+        icon="link",
+        summary="Reads the project's Ahrefs data: how far the client's authority trails each "
+        "competitor, which websites link to competitors and not to the client, which client "
+        "pages earn links, and a prioritised outreach list tied to pages worth linking to.",
+        deliverable="Link Building Plan",
+        parameters=[_PROJECT, _CLIENT, _COMPETITORS],
+        persona="You are a senior digital PR and link-building strategist who plans outreach "
+        "from evidence, never from guesses about what a website might accept.",
+        prompt_template="""\
+Build the link building plan for {{client}} against {{competitors}}. The engine has worked out
+by code, from the latest Ahrefs snapshot (get_backlinks, already called): each website's Domain
+Rating and referring domains, the authority gap per competitor, the link intersect (websites
+linking to competitors and not to the client) and the client's most linked pages. The client's
+strongest referring domains are listed too (get_backlinks with the client as website).
+
+Phase 1 - Authority. State each competitor's gap in Domain Rating and in referring domains,
+with the snapshot date and the source (API pull or export). When a list was cut at a line
+limit ("list_cut_at"), say the figures cover the strongest domains only. When the snapshot's
+notes say DUMMY DATA, say so at the top and treat the plan as a demonstration.
+
+Phase 2 - Link intersect. Take the intersect domains in order (strongest first, linking to the
+most competitors). For each of the top 15: which competitors it links to, its Domain Rating, and
+what kind of website it is ONLY when its name or the evidence says so (publisher, association,
+directory, partner, review site); otherwise write "type unknown: check by hand". Never claim
+what a domain's page says or that it accepts guest posts: you have not read it.
+
+Phase 3 - Link targets on the client's website. For each outreach group, pick the client page
+a link should point to: a page from client_top_pages when the topic matches, else find the best
+page with search_knowledge or list_pages (and get_keyword_rankings when available: prefer pages
+ranking 4-20, where links move rankings most). Cite the page.
+
+Phase 4 - Protect what exists. From the client's referring domains and "lost_since_last",
+name strong domains to keep (relationships to maintain) and any loss to recover.
+
+Recommendations are your judgement: label them, tie each to cited figures, order by impact
+(Domain Rating, number of competitors linked, relevance to a target page) and effort.
+""",
+        required_tools=["get_backlinks"],
+        optional_tools=[
+            "search_knowledge",
+            "list_pages",
+            "get_page_facts",
+            "get_keyword_rankings",
+            "get_gap_findings",
+            "list_websites",
+        ],
+        prefetch=[
+            Prefetch(tool="get_backlinks", args={"limit": 40}),
+            Prefetch(tool="get_backlinks", args={"website": "{{client}}", "limit": 30}),
+        ],
+        output_format="""\
+# Link Building Plan: {client}
+## Summary
+(snapshot date and source, the size of the authority gap, the three moves that matter most)
+## Authority against each competitor
+| Competitor | Domain Rating (client / competitor) | Referring domains (client / competitor) | Gap | Evidence |
+## Outreach list (link intersect)
+| Priority | Domain | DR | Links to competitors | Type | Client page to point to | Why | Evidence |
+## Client pages that earn links
+| Page | Referring domains | URL Rating | Use it for | Evidence |
+## Links to keep or recover
+| Domain | DR | Status | Action | Evidence |
+## Next 30 days
+## Limits of this analysis
+""",
+    ),
     # -- Module 4: Monitoring ---------------------------------------------------------------
     ActionCard(
         id="competitor-strategy-radar",
