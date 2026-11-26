@@ -1295,3 +1295,12 @@ git worktree add ../content-processor-lane4 -b lane/L4-verify
 - **What landed:** `src/modules/linkaudit/` (`audit.py`: `audit_pages` over `research/links.py`'s graph, indexable only for orphans, near-orphans and no-outgoing; chrome links counted apart; `service.py`: the client website's latest scrape through the analyst's inventory loader; `api.py`: `GET /api/projects/{id}/links`, viewer). Analyst tool `get_internal_links` (`analyst/tools.py`, 30 tools). Web UI: `api/links.ts`, `routes/LinkAuditCard.tsx` (top of the Research tab), `LINKS` strings.
 - **Tests:** `tests/modules/linkaudit/test_link_audit.py` 6; `test_tool_coverage.py` adds the tool test; MCP counts 29 -> 30 and built-tools 22 -> 23; `webui/src/test/linkaudit.test.tsx` 1.
 - **Not done:** broken internal links from the link graph (needs target status, which is saved only for scraped pages).
+
+## [2026-11-26] Portfolio view across every project
+
+- **Branch / worktree:** `feat/portfolio-view` at `../content-processor-linkaudit` (on `feat/link-audit`; not merged).
+- **Why (user roadmap, item 3):** directors had to open each project to see gaps and monitoring alerts.
+- **What landed:** `src/modules/portfolio/` (`service.py`: per project the open, urgent, accepted and done gap counts, the high, medium and low alert counts, the three most urgent gaps and alerts, the last scrape from the newest run, and the URL count through the store; projects sorted by urgent gaps, then high alerts, then name; read-only), `api.py` (`GET /api/portfolio`, viewer). Web UI: `api/portfolio.ts`, `routes/PortfolioPage.tsx` (route `/portfolio`, menu item), `PORTFOLIO` strings.
+- **Tests:** `tests/modules/portfolio/test_portfolio.py` 5 (counts, ranking, projects without reports, confidential flag without page text, no writes); `webui/src/test/portfolio.test.tsx` 1.
+- **Full UI suite:** 23 files pass when run with `--no-file-parallelism`. Under the default parallel run, some files time out at the 20-second test limit; each passes alone, so the timeouts are load, not logic.
+- **Not done:** a per-director scope (everyone who can read the app sees every project); ROI trends (no revenue data is captured).

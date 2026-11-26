@@ -7,6 +7,7 @@ import {
   FileSearchOutlined,
   FolderOpenOutlined,
   HomeOutlined,
+  DashboardOutlined,
   HourglassOutlined,
   MoonOutlined,
   SettingOutlined,
@@ -20,7 +21,7 @@ import { Link, Outlet, useLocation, useMatch, useNavigate } from 'react-router-d
 import { useOverview, useRuns } from '../api/queries';
 import { usePreferences } from '../state/preferences';
 import { MODULES } from '../modules';
-import { APP, MODULES_TEXT, PROJECTS, QUEUE, RUNS } from '../vocabulary';
+import { APP, MODULES_TEXT, PORTFOLIO, PROJECTS, QUEUE, RUNS } from '../vocabulary';
 import { ErrorBoundary } from './ErrorBoundary';
 import { RouteFallback } from './RouteFallback';
 import { UserMenu } from './UserMenu';
@@ -134,6 +135,7 @@ export function AppLayout() {
     if (moduleKey) return `module:${moduleKey}`;
     if (location.pathname.startsWith('/projects')) return 'projects';
     if (location.pathname.startsWith('/queue')) return 'queue';
+    if (location.pathname.startsWith('/portfolio')) return 'portfolio';
     if (!runId) return 'runs';
     const section = location.pathname.split('/')[3];
     return section ?? 'overview';
@@ -158,6 +160,7 @@ export function AppLayout() {
       label: <Link to="/projects">{PROJECTS.nav}</Link>,
     },
     { key: 'queue', icon: <HourglassOutlined />, label: <Link to="/queue">{QUEUE.nav}</Link> },
+    { key: 'portfolio', icon: <DashboardOutlined />, label: <Link to="/portfolio">{PORTFOLIO.nav}</Link> },
     { key: 'runs', icon: <AppstoreOutlined />, label: <Link to="/runs">{APP.nav.runs}</Link> },
     ...(runId
       ? [

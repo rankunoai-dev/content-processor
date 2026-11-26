@@ -2643,3 +2643,23 @@ export const LINKS = {
   more: 'and {n} more',
   empty: 'No internal links yet: scrape the client website first.',
 };
+
+/** Portfolio: one read-only view across every project (directors). */
+export const PORTFOLIO = {
+  nav: 'Portfolio',
+  title: 'Portfolio',
+  help: 'Every client project in one place: urgent gaps, high alerts and the last scrape. Open a project for the detail.',
+  urgentGaps: 'Urgent gaps',
+  highAlerts: 'High alerts',
+  projects: 'Projects',
+  client: 'Client',
+  open: 'Open gaps',
+  urgent: 'Urgent',
+  alerts: 'Alerts (high / medium / low)',
+  lastScrape: 'Last scrape',
+  noScrape: 'Not scraped',
+  topGap: 'Most urgent gap',
+  none: '-',
+  confidential: 'Confidential',
+  empty: 'No projects yet.',
+};

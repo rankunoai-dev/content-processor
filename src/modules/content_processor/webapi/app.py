@@ -364,6 +364,9 @@ def create_app(
             from src.modules.analytics.api import register_analytics_routes
 
             register_analytics_routes(app, projects=project_store, access=knowledge, signer=signer)
+            from src.modules.portfolio.api import register_portfolio_routes
+
+            register_portfolio_routes(app, projects=project_store)
             from src.modules.linkaudit.api import register_link_routes
 
             register_link_routes(app, projects=project_store, access=knowledge)

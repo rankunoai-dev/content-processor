@@ -1,6 +1,6 @@
 # Content Processor: A Plain-Language Guide
 
-Last updated: 26 November 2026 · Code version: main with an internal link audit that needs only the scrape, Claude Desktop tools for whole-site questions (every page of an issue, technical checks, structured data, the page report without search data), duplicate pages fixed, Connections (platform accounts saved once and chosen per project), GA4 analytics (what visitors do after the click), monitoring of rankings, links and search-engine facts with an alert digest by email, a Backlinks module (Ahrefs), a keyword cannibalisation plan, a page report, keyword intent and Search Console import in Research, and earlier work listed in the change log
+Last updated: 26 November 2026 · Code version: main with a portfolio view across all projects, an internal link audit that needs only the scrape, Claude Desktop tools for whole-site questions (every page of an issue, technical checks, structured data, the page report without search data), duplicate pages fixed, Connections (platform accounts saved once and chosen per project), GA4 analytics (what visitors do after the click), monitoring of rankings, links and search-engine facts with an alert digest by email, a Backlinks module (Ahrefs), a keyword cannibalisation plan, a page report, keyword intent and Search Console import in Research, and earlier work listed in the change log
 
 ## 1. What this is, in one paragraph
 
@@ -489,6 +489,17 @@ The engine reads every link between the pages it has scraped, so it can show how
 
 It is shown at the top of the Research tab as "Internal links", and an analyst can ask for it through Claude Desktop without any search data. It is read-only and costs nothing. It only sees links between scraped pages: a page that a page outside the scrape links to will look like an orphan, and the card says so.
 
+### Portfolio: every client on one screen
+
+Directors do not want to open each client project to find out where attention is needed. The **Portfolio** page (in the left menu) lists every project on one screen, the most urgent first:
+
+- how many gap findings are open, and how many of those are urgent (priority 70 or more out of 100);
+- the alerts from the latest monitoring check, counted as high, medium and low;
+- when the project was last scraped, and whether that scrape finished;
+- the most urgent open gap, with the next step.
+
+It only reads what each project already holds and builds nothing, so it costs nothing and changes nothing. A confidential project appears with its flag and only its counts and titles; no page text is shown.
+
 ### Step 20: Gaps (what the client is missing, most important first)
 
 The **Gaps** tab brings the other modules together and lists what the client is missing compared with its competitors, ranked by priority:
@@ -678,6 +689,7 @@ On the John Hancock scrape the Review tab opens on four pages out of 306: a PDF 
 
 | Date | Significant change |
 |---|---|
+| 2026-11-26 | Portfolio page: every project's urgent gaps, open gaps, high, medium and low alerts, last scrape and most urgent gap, most urgent first. Read-only; confidential projects show counts and titles only. |
 | 2026-11-26 | Internal link audit that needs only the scrape: orphan pages, pages with one link in, pages linking to nothing and the most linked pages (PageRank). Shown in the Research tab and available to analysts through Claude Desktop, with no search data needed. |
 | 2026-11-26 | Claude Desktop answers whole-site questions: every page of an issue and a filtered, paged page list; technical checks from the stored scrape (errors, soft 404s, redirects, duplicate titles, title = H1, parameters, mixed content, broken internal links, robots tags, hreflang) and answer codes kept from now on; structured data per type with fields and sameAs; the page report without search data; passage roles set from one clear signal; duplicate pages never leave a group with nothing searchable, and pages with the same text but different titles both stay. |
 | 2026-11-26 | Ranking drops: a client keyword that leaves page one, or falls 10 or more places from the top 30, between two search-data snapshots becomes a gap finding and a Monitoring alert (uncertain when the newest keyword list was cut short). New analyst card: Backlink & Link-Intersect Outreach Plan. The content refresh and content brief cards now use the page report, and the executive briefing and head-to-head audit use the backlink data. |
