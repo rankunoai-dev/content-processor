@@ -51,6 +51,8 @@ FindingKind = Literal[
     "leaky_page",
     "traffic_decay",
     "cta_no_conversions",
+    "ranking_drop",
+    "seo_regression",
 ]
 FindingStatus = Literal["open", "accepted", "done", "dismissed"]
 

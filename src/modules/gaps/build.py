@@ -14,7 +14,11 @@ Inputs (each optional except the theme map, which is built when missing):
 - **offering catalogs** (Content Extractor): competitor offerings with no client
   offering of a similar name;
 - **backlink snapshot** (Backlinks, Ahrefs): websites linking to competitors and not to
-  the client (link intersect), and competitors with much stronger links (authority gap).
+  the client (link intersect), and competitors with much stronger links (authority gap);
+- **open monitoring issues** (Monitoring, `monitoring/open_issues.py`): client ranking
+  drops still down in the newest research snapshot, one finding per ranking page, and
+  client pages still worse for search engines in the latest scrape (noindex, canonical
+  moved, structured data removed or broken), one finding per page.
 
 Priority (0-100) grows with competitor coverage and search demand; each finding
 lists its evidence (pages, pillars, keywords, counts) and a recommended next step.
@@ -32,7 +36,8 @@ from dataclasses import dataclass
 from src.modules.analytics.models import AnalyticsReport
 from src.modules.backlinks.models import BacklinkSnapshot
 from src.modules.gaps.models import EvidenceItem, Finding, FindingKind, GapSettings
-from src.modules.monitoring.models import MonitorCheck
+from src.modules.monitoring.models import MonitorCheck, RankSignal
+from src.modules.monitoring.open_issues import OpenIssues, PageRegression
 from src.modules.research.competitors import CompetitorSuggestion, is_client_domain
 from src.modules.research.models import ResearchSnapshot, WebsiteResearch
 from src.modules.research.page_models import ConsolidationPlan, LinkSuggestion, PageReport
@@ -63,7 +68,12 @@ _BASE: dict[FindingKind, int] = {
     "leaky_page": 45,
     "traffic_decay": 45,
     "cta_no_conversions": 40,
+    "ranking_drop": 45,
+    "seo_regression": 40,
 }
+_SEVERE_SEO = 30  # noindex or a canonical moved away: the page can drop out of search
+_PILLAR_SEO = 10
+_MAX_MONITOR_FINDINGS = 25
 _CONVERTING_THEME = 1.5  # a theme converting 1.5x the site average: its findings rank higher
 _ROI_BONUS = 6
 _COMMERCIAL_SHARE = 0.5  # buyer intent is the bigger part: priority up
@@ -554,6 +564,106 @@ def _momentum_findings(
             )
         )
     return out
+
+
+def _place(n: int | None) -> str:
+    return f"#{n}" if n is not None else "out of the list"
+
+
+def _drop_findings(drops: Sequence[RankSignal]) -> list[Finding]:
+    """One finding per client page that lost rankings (keywords without a page: per keyword)."""
+    by_page: dict[str, list[RankSignal]] = defaultdict(list)
+    for d in drops:
+        by_page[d.url_before or f"keyword:{d.keyword.casefold()}"].append(d)
+    out: list[Finding] = []
+    for key, rows in by_page.items():
+        rows.sort(key=lambda r: -r.volume)
+        page = rows[0].url_before
+        demand = sum(r.volume for r in rows)
+        buyer = sum(r.volume for r in rows if r.intent in ("commercial", "transactional"))
+        bonus = 8 if demand and buyer / demand >= _COMMERCIAL_SHARE else 0
+        top3 = any((r.before or 99) <= 3 and not r.uncertain for r in rows)
+        causes = sorted({r.page_change for r in rows if r.page_change})
+        lead = rows[0]
+        out.append(
+            _finding(
+                "ranking_drop",
+                key,
+                title=(
+                    f"{page or lead.keyword} lost rankings: “{lead.keyword}” "
+                    f"{_place(lead.before)} → {_place(lead.after)}"
+                    + (f" (+{len(rows) - 1} more keyword(s))" if len(rows) > 1 else "")
+                ),
+                detail=(
+                    "; ".join(
+                        f"“{r.keyword}” {_place(r.before)} → {_place(r.after)}, {r.volume:,}/mo"
+                        + (" (list cut: may rank lower)" if r.uncertain else "")
+                        for r in rows[:8]
+                    )
+                    + "."
+                    + (
+                        " Seen on the page in the same weeks: "
+                        + "; ".join(causes)
+                        + " (a lead to check, not proof of the cause)."
+                        if causes
+                        else ""
+                    )
+                    + (
+                        f" Google now ranks {lead.url_after} instead."
+                        if lead.url_after and page and lead.url_after != page
+                        else ""
+                    )
+                ),
+                action=(
+                    "Compare the page with its earlier version (Monitoring tab) and restore what "
+                    "was cut or rewritten, then check the next search data."
+                    if causes
+                    else "Check the search results for these keywords: what now ranks above the "
+                    "page, and what it offers that this page does not."
+                ),
+                demand=demand,
+                intent_bonus=bonus + (8 if top3 else 0),
+                evidence=[
+                    EvidenceItem(
+                        kind="keyword",
+                        label=f"{r.keyword} ({_place(r.before)} → {_place(r.after)}, {r.volume:,}/mo)",
+                        website=r.website,
+                        url=r.url_before,
+                        value=r.volume,
+                    )
+                    for r in rows
+                ],
+            )
+        )
+    out.sort(key=lambda f: -f.priority)
+    return out[:_MAX_MONITOR_FINDINGS]
+
+
+def _seo_findings(regressions: Sequence[PageRegression]) -> list[Finding]:
+    """One finding per client page still worse for search engines than it was."""
+    out = [
+        _finding(
+            "seo_regression",
+            r.url,
+            title=f"{r.title or r.url}: " + "; ".join(r.regressions),
+            detail="The latest scrape still shows this, first seen by monitoring check "
+            f"{r.seen_in}" + (" on a pillar page." if r.is_pillar else "."),
+            action=(
+                "Remove the noindex or point the canonical back at the page itself, unless the "
+                "change was meant; then confirm the page is indexed again."
+                if r.severe
+                else "Restore the structured data (or the images' alt text) the page had before."
+            ),
+            intent_bonus=(_SEVERE_SEO if r.severe else 0) + (_PILLAR_SEO if r.is_pillar else 0),
+            evidence=[
+                EvidenceItem(kind="change", label=text, website=r.website, url=r.url)
+                for text in r.regressions
+            ],
+        )
+        for r in regressions
+    ]
+    out.sort(key=lambda f: -f.priority)
+    return out[:_MAX_MONITOR_FINDINGS]
 
 
 def _words(text: str) -> set[str]:
@@ -1078,6 +1188,7 @@ def build_findings(
     pages: PageReport | None = None,
     backlinks: BacklinkSnapshot | None = None,
     analytics: AnalyticsReport | None = None,
+    monitoring: OpenIssues | None = None,
 ) -> list[Finding]:
     """Every finding, highest priority first.
 
@@ -1098,6 +1209,9 @@ def build_findings(
         findings += _page_findings(pages)
     if backlinks is not None:
         findings += _backlink_findings(backlinks)
+    if monitoring is not None:
+        findings += _drop_findings(monitoring.drops)
+        findings += _seo_findings(monitoring.regressions)
     if analytics is not None:
         findings += _analytics_findings(analytics)
         findings = _roi_weighted(findings, analytics)
