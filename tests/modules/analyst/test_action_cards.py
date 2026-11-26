@@ -751,7 +751,7 @@ def test_the_backlink_card_needs_backlink_data_not_search_data(world: World) -> 
     from src.modules.backlinks.service import backlinks_store
 
     runner = world.runner(enabled=False)
-    blcard = card("backlink-authority-plan")
+    blcard = card("backlink-outreach")
     check, _play = runner.preflight(blcard, {"project": world.project_id})
     assert not check.runnable
     assert check.problems == [
@@ -792,7 +792,6 @@ def test_the_backlink_card_needs_backlink_data_not_search_data(world: World) -> 
     assert check.runnable, check.problems
     record = runner.start(blcard, {"project": world.project_id}, "pack")
     done = runner.execute(blcard, record)
-    assert done.status == "finished" and done.tool_calls == 2
+    assert done.status == "finished" and done.tool_calls == 1
     pack = (runner.runs.folder(done.run_id) / done.files["context_pack"]).read_text("utf-8")
     assert '<tool_result tool="get_backlinks"' in pack and "news.example.org" in pack
-    assert '"referring_domains"' in pack, "the client's own domains were fetched too"

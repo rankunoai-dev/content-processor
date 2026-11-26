@@ -28,15 +28,18 @@ A card is data (`library.py`): id, version, module, persona, phases, inputs, req
 | 8 | Research | Search Intent & SERP Feature Opportunity | SERP Win Opportunity Score | needs Research (Semrush) |
 | 9 | Research | High-Value Keyword Treemap | Revenue Potential Matrix | needs Research |
 | 10 | Research | Keyword-to-Page Mapping *(added)* | Keyword Map | needs Research |
-| 11 | Research | Keyword Cannibalisation & Consolidation Plan *(added)* | Cannibalisation Plan | needs Research (page report) |
-| 12 | Research | Backlink Authority & Link Intersect Plan *(added)* | Link Building Plan | needs backlink data (Ahrefs export or pull); no Semrush data needed |
-| 13 | Monitoring | Competitor Strategy Radar & Drift Detector | Alert: New Pages & Pivots | yes, once a competitor has two scrapes |
-| 14 | Monitoring | Content Decay & Refresh Queue | Priority Content Update List | yes (rankings once Research exists) |
-| 15 | Gap Analysis | Head-to-Head Competitor Gap Audit | Feature & Content Comparison | yes |
-| 16 | Gap Analysis | Winning Content Brief Generator | Rank-Ready H1/H2/FAQ Brief | yes (SERP data once Research exists) |
-| 17 | Playground | Executive Competitive Briefing *(added)* | Executive Briefing | yes |
+| 11 | Monitoring | Competitor Strategy Radar & Drift Detector | Alert: New Pages & Pivots | yes, once a competitor has two scrapes |
+| 12 | Monitoring | Content Decay & Refresh Queue | Priority Content Update List | yes (rankings once Research exists) |
+| 13 | Gap Analysis | Head-to-Head Competitor Gap Audit | Feature & Content Comparison | yes |
+| 14 | Gap Analysis | Winning Content Brief Generator | Rank-Ready H1/H2/FAQ Brief | yes (SERP data once Research exists) |
+| 15 | Playground | Executive Competitive Briefing *(added)* | Executive Briefing | yes |
+| 16 | Research | Keyword Cannibalisation & Consolidation Plan *(added 26 Nov)* | Cannibalisation Plan | needs Research or Search Console |
+| 17 | Research | Backlink & Link-Intersect Outreach Plan *(added 26 Nov)* | Link Outreach Plan | needs backlink data (Ahrefs export or pull) |
 
-The added cards fill gaps in the proposed eleven: GEO readiness (how quotable the site is by AI answer engines), the offering matrix across all competitors (the theming question asked most often), keyword-to-page mapping (the first Research card to build), and a cross-module executive view. Later: the cannibalisation plan (Research page report) and the backlink plan (`get_backlinks`: authority gap, link intersect as an outreach list tied to client pages worth linking to, links to keep or recover). Preflight asks the backlink card for backlink data only: `get_backlinks` sits in the research module but never needs a Semrush snapshot.
+Since 26 November the content refresh queue and the content brief also read the page report (stuck pages, low-CTR pages, internal links, competing pages), the executive briefing and the head-to-head audit read the backlink data, and four cards read GA4 when the project has it.
+Cards whose parameters include competitors refuse while a competitor has no finished scrape, even when only its search or backlink data is needed (see the offline smoke test in the lane log of 26 November).
+
+The added cards fill gaps in the proposed eleven: GEO readiness (how quotable the site is by AI answer engines), the offering matrix across all competitors (the theming question asked most often), keyword-to-page mapping (the first Research card to build), and a cross-module executive view. Preflight asks a card that requires `get_backlinks` (the outreach plan) for backlink data, and never for a Semrush snapshot: `get_backlinks` sits in the research module but reads Ahrefs data.
 
 ## 3. Tools (the inter-module bridge)
 

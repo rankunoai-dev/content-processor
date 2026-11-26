@@ -64,6 +64,7 @@ AlertKind = Literal[
     "competitor_intent_shift",
     "client_traffic_decay",
     "client_conversion_drop",
+    "client_ranking_drop",  # no longer raised (ranking_drop replaced it); old checks still load
 ]
 DigestLevel = Literal["off", "high", "medium"]
 
