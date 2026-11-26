@@ -44,6 +44,9 @@ class ConnectionIn(StrictModel):
     property_ref: str = Field(
         default="", max_length=200, description="GA4 property id or Search Console site, if any"
     )
+    monthly_cap_units: int = Field(
+        default=0, ge=0, le=100_000_000, description="this account's own monthly unit cap (0: none)"
+    )
 
 
 class ProjectConnectionsIn(StrictModel):
@@ -61,6 +64,7 @@ def _view(store: ConnectionStore, projects: ProjectStore, item: Connection) -> d
         "secret_env": item.secret_env,
         "key_set": store.key_set(item),
         "property_ref": item.property_ref,
+        "monthly_cap_units": item.monthly_cap_units,
         "created_by": item.created_by,
         "created_at": item.created_at.isoformat(),
         "used_by": used,
@@ -97,6 +101,7 @@ def register_connection_routes(
                 label=body.label,
                 secret_env=body.secret_env,
                 property_ref=body.property_ref,
+                monthly_cap_units=body.monthly_cap_units,
                 created_by=ACTING.get() or "administrator",
             )
         except SavedConnectionError as exc:

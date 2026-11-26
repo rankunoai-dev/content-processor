@@ -16,6 +16,8 @@ export interface Connection {
   secret_env: string;
   key_set: boolean;
   property_ref: string;
+  /** This connection's own monthly unit cap; 0 means only the server's cap applies. */
+  monthly_cap_units: number;
   created_by: string;
   created_at: string;
   used_by: string[];
@@ -31,6 +33,7 @@ export interface NewConnection {
   label: string;
   secret_env: string;
   property_ref: string;
+  monthly_cap_units: number;
 }
 
 const KEY = ['connections'] as const;

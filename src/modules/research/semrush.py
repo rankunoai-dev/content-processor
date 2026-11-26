@@ -190,8 +190,8 @@ class UnitLog:
         tmp.write_text(json.dumps(data, indent=1), encoding="utf-8")
         tmp.replace(self.reserved_path)
 
-    def used(self, since: datetime) -> int:
-        """Units used since a moment."""
+    def used(self, since: datetime, *, projects: frozenset[str] | None = None) -> int:
+        """Units used since a moment (by every project, or only by `projects`)."""
         if not self.path.exists():
             return 0
         total = 0
@@ -199,8 +199,11 @@ class UnitLog:
             for line in handle:
                 if line.strip():
                     entry = UnitEntry.model_validate(json.loads(line))
-                    if entry.at >= since:
-                        total += entry.units
+                    if entry.at < since:
+                        continue
+                    if projects is not None and entry.project_id not in projects:
+                        continue
+                    total += entry.units
         return total
 
 
@@ -220,21 +223,50 @@ class UnitBudget:
         monthly_units: int,
         pull_units: int,
         now: datetime | None = None,
+        scope_units: int = 0,
+        scope_projects: frozenset[str] | None = None,
     ) -> None:
-        """Read this month's use once, at the start of the pull."""
+        """Read this month's use once, at the start of the pull.
+
+        `scope_units` / `scope_projects`: a connection's own monthly cap, counting only the
+        calls of `scope_projects` (the projects that use that connection). 0 means no cap.
+        """
         moment = now or datetime.now(UTC)
         self._month = moment.replace(day=1, hour=0, minute=0, second=0, microsecond=0)
         self.log = log
         self.key = f"{os.getpid()}-{uuid.uuid4().hex[:8]}"
         self.enabled = enabled
         self.monthly_units = monthly_units
+        self.scope_units = scope_units
+        self.scope_projects = scope_projects
         self.month_left = 0
-        if monthly_units:
+        if monthly_units or self._scoped():
             with log.lock():
-                self.month_left = max(0, monthly_units - log.used(self._month) - log.reserved())
+                room = self._month_room(0)
+                self.month_left = max(0, room) if room is not None else 0
         self.pull_units = pull_units
         self.spent = 0
         self._pending: list[int] = []
+
+    def _scoped(self) -> bool:
+        """True when this pull's connection has its own monthly cap."""
+        return bool(self.scope_units) and self.scope_projects is not None
+
+    def _month_room(self, pending: int) -> int | None:
+        """The month's room under the server cap and under the connection's cap (None: neither).
+
+        Other pulls' outstanding reservations count against both, so two pulls running at
+        once cannot both pass a cap.
+        """
+        rooms: list[int] = []
+        if self.monthly_units:
+            used = self.log.used(self._month) + self.log.reserved(except_key=self.key)
+            rooms.append(self.monthly_units - used - pending)
+        if self._scoped():
+            used = self.log.used(self._month, projects=self.scope_projects)
+            used += self.log.reserved(except_key=self.key)
+            rooms.append(self.scope_units - used - pending)
+        return min(rooms) if rooms else None
 
     @property
     def left(self) -> int:
@@ -247,10 +279,13 @@ class UnitBudget:
             return (
                 "Semrush is switched off: set CP_SEMRUSH_ENABLED=true and SEMRUSH_API_KEY in .env"
             )
-        if not self.monthly_units:
+        if not self.monthly_units and not self._scoped():
             return "no monthly Semrush unit cap is set (CP_SEMRUSH_MONTHLY_UNITS=0 means unset)"
         if self.left <= 0:
-            return "the Semrush unit cap for this month is used up"
+            return (
+                "the Semrush unit cap for this month is used up (the server's cap or this "
+                "connection's cap)"
+            )
         return None
 
     def reserve(self, report: str, lines: int) -> int:
@@ -264,15 +299,15 @@ class UnitBudget:
         with self.log.lock():
             pending = sum(self._pending)
             room = self.pull_units - self.spent - pending
-            if self.monthly_units:
-                used = self.log.used(self._month) + self.log.reserved(except_key=self.key)
-                room = min(room, self.monthly_units - used - pending)
+            month = self._month_room(pending)
+            if month is not None:
+                room = min(room, month)
             room = max(0, room)
             if worst > room:
                 msg = (
                     f"{report} for up to {lines} lines could use {worst} units; only {room} "
-                    "are left for this pull (pull cap or monthly cap, counting pulls running "
-                    "at the same time)"
+                    "are left for this pull (pull cap, monthly cap or connection cap, counting "
+                    "pulls running at the same time)"
                 )
                 raise SemrushError(msg)
             self._pending.append(worst)

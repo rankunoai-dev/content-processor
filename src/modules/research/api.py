@@ -29,7 +29,11 @@ from pydantic import Field
 
 from src.core.schemas import StrictModel
 from src.modules.analyst.playground import Playground
-from src.modules.connections.store import ConnectionStore, SavedConnectionError, bound_key
+from src.modules.connections.store import (
+    ConnectionStore,
+    SavedConnectionError,
+    bound_budget,
+)
 from src.modules.content_processor.projects.security import TokenSigner
 from src.modules.content_processor.projects.store import (
     ProjectNotFoundError,
@@ -202,9 +206,14 @@ def register_research_routes(
         try:
             base = settings()
             if connections is not None:
-                key = bound_key(connections, projects.get(project_id).connections, "semrush")
-                if key is not None:
-                    base = replace(base, api_key=key)
+                bound = bound_budget(
+                    connections,
+                    projects.projects(),
+                    projects.get(project_id).connections,
+                    "semrush",
+                )
+                if bound:
+                    base = replace(base, **bound)
             snapshot, _files = pull_project(
                 projects,
                 access,

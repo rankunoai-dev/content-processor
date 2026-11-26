@@ -24,7 +24,7 @@ import threading
 from collections.abc import Callable
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Final, Literal
+from typing import Any, Final, Literal
 
 from pydantic import Field
 
@@ -88,6 +88,12 @@ class Connection(StrictModel):
         max_length=200,
         description="GA4 property id or Search Console site; empty when the platform needs none",
     )
+    monthly_cap_units: int = Field(
+        default=0,
+        ge=0,
+        le=100_000_000,
+        description="This connection's own monthly unit cap (0: only the server's cap applies)",
+    )
     created_at: datetime
     created_by: str = Field(min_length=1, max_length=120)
 
@@ -141,8 +147,11 @@ class ConnectionStore:
         secret_env: str,
         created_by: str,
         property_ref: str = "",
+        monthly_cap_units: int = 0,
     ) -> Connection:
         """Save a connection. Refused when a field is malformed or the same key is saved twice."""
+        if monthly_cap_units < 0:
+            raise SavedConnectionError("the monthly unit cap cannot be negative (0 means none)")
         if platform not in PLATFORMS:
             raise SavedConnectionError(f"platform must be one of {', '.join(PLATFORMS)}")
         if not SECRET_ENV.match(secret_env):
@@ -171,6 +180,7 @@ class ConnectionStore:
                 label=label.strip(),
                 secret_env=secret_env,
                 property_ref=property_ref.strip(),
+                monthly_cap_units=monthly_cap_units,
                 created_at=datetime.now(UTC),
                 created_by=created_by,
             )
@@ -223,3 +233,27 @@ def bound_key(
     if not cid:
         return None
     return store.secret(store.get(cid))
+
+
+def bound_budget(
+    store: ConnectionStore,
+    all_projects: list[Any],
+    project_connections: dict[str, str],
+    platform: str,
+) -> dict[str, Any]:
+    """The settings a pull needs for the connection a project chose ({} when it chose none).
+
+    `api_key` is the chosen account's key; `scope_units` / `scope_projects` are its own
+    monthly cap and the projects that share it, so its calls are counted together.
+    """
+    cid = project_connections.get(platform)
+    if not cid:
+        return {}
+    item = store.get(cid)
+    capped = item.monthly_cap_units > 0
+    users = frozenset(p.project_id for p in all_projects if cid in p.connections.values())
+    return {
+        "api_key": store.secret(item),
+        "scope_units": item.monthly_cap_units,
+        "scope_projects": users if capped else None,
+    }
