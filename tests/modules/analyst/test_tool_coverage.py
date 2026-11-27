@@ -233,3 +233,12 @@ def test_a_paged_answer_cut_to_fit_says_where_to_continue() -> None:
     out = json.loads(_fit(payload))
     shown = len(out["data"]["pages"])
     assert shown < 60 and out["data"]["next_offset"] == 100 + shown
+
+
+def test_internal_link_audit_runs_from_the_scrape_alone(world: World) -> None:
+    _with_records_and_inventory(world)
+    play = world.runner().playground([world.project_id])
+    audit = call(play, "get_internal_links", {"website": CLIENT.removeprefix("https://")})
+    assert audit["pages_inventoried"] >= 1
+    assert "orphans" in audit and "near_orphans" in audit and "no_outgoing" in audit
+    assert audit["ref"] and "scraped pages only" in audit["scope"]

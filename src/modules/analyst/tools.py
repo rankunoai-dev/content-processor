@@ -133,6 +133,21 @@ class IssuesInput(StrictModel):
     limit: int = Field(default=100, ge=1, le=300, description="Pages to return (with code)")
 
 
+class LinkAuditInput(StrictModel):
+    """A website's internal link audit (from its scrape; no search data needed)."""
+
+    website: str = Field(min_length=3, max_length=300, description="Domain, e.g. example.com")
+    limit: int = Field(default=25, ge=1, le=100, description="Pages to list by PageRank")
+
+
+class VitalsInput(StrictModel):
+    """The project's latest Core Web Vitals run (measured in the app)."""
+
+    poor_only: bool = Field(default=False, description="Only pages with a poor metric")
+    offset: int = Field(default=0, ge=0)
+    limit: int = Field(default=50, ge=1, le=200)
+
+
 class ListPagesInput(StrictModel):
     """A website's captured pages, filtered and paged."""
 
@@ -1211,6 +1226,57 @@ def _structured_data(play: Playground, args: SchemaInput) -> dict[str, Any]:
     }
 
 
+def _link_audit(play: Playground, args: LinkAuditInput) -> dict[str, Any]:
+    from src.modules.linkaudit.audit import audit_pages
+
+    data = _data(play, args.website)
+    audit = audit_pages(_inventory(play, data), data.website.key, top=args.limit)
+    ref = play.ledger.fact(
+        f"links{data.website.key}{audit.built_at.isoformat()}",
+        kind="link_audit",
+        website=data.website.key,
+        title="Internal link audit",
+        text=(
+            f"{len(audit.orphans)} orphans, {len(audit.near_orphans)} near-orphans, "
+            f"{audit.body_links} body links between {audit.pages_inventoried} pages"
+        ),
+    )
+    return {"ref": ref, **audit.model_dump(mode="json")}
+
+
+def _core_web_vitals(play: Playground, args: VitalsInput) -> dict[str, Any]:
+    from src.modules.vitals.service import vitals_store
+
+    run = vitals_store(play.store).latest(play.project_ids[0])
+    if run is None:
+        msg = (
+            "no Core Web Vitals measured for this project yet: switch PageSpeed on "
+            "(CP_PSI_ENABLED, PAGESPEED_API_KEY) and press Measure in the app"
+        )
+        raise ToolError(msg)
+    rows = [p for p in run.pages if not args.poor_only or "poor" in p.ratings.values()]
+    window = rows[args.offset : args.offset + args.limit]
+    ref = play.ledger.fact(
+        f"vitals\x1f{run.run_id}",
+        kind="core_web_vitals",
+        website=run.website,
+        title=f"Core Web Vitals ({run.strategy})",
+        text=f"{run.measured} of {run.requested} pages measured on {run.built_at:%Y-%m-%d}",
+    )
+    after = args.offset + len(window)
+    return {
+        "ref": ref,
+        "website": run.website,
+        "strategy": run.strategy,
+        "measured_at": run.built_at.isoformat(),
+        "source": run.source,
+        "pages_total": len(rows),
+        "next_offset": after if after < len(rows) else None,
+        "notes": run.notes,
+        "pages": [p.model_dump(mode="json") for p in window],
+    }
+
+
 def _similar_pages(play: Playground, args: SimilarInput) -> dict[str, Any]:
     data = _data(play, args.website)
     store = play.open_store(data)
@@ -2073,6 +2139,26 @@ TOOLS: dict[str, ToolSpec] = {
             "return links. Summary first; pass a check name for every finding (paged).",
             TechnicalInput,
             _technical,
+        ),
+        ToolSpec(
+            "get_core_web_vitals",
+            "content",
+            "Core Web Vitals of the client website's most linked pages, from the latest "
+            "PageSpeed run: real-visitor (field) LCP, INP and CLS when Google has them, lab "
+            "figures (performance score, LCP, CLS, blocking time, page weight, image savings, "
+            "mobile viewport), and Google's good / needs improvement / poor rating per metric.",
+            VitalsInput,
+            _core_web_vitals,
+        ),
+        ToolSpec(
+            "get_internal_links",
+            "content",
+            "Internal link audit of a website from its scrape alone: orphan pages (no scraped "
+            "page links to them), near-orphans (one link in), pages that link out to nothing, "
+            "and the pages with the most internal authority (PageRank over body links, menus "
+            "and footers counted apart). No search data needed.",
+            LinkAuditInput,
+            _link_audit,
         ),
         ToolSpec(
             "get_structured_data",

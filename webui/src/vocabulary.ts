@@ -2650,3 +2650,42 @@ export const ETA = {
   reportsUsually: (label: string) => `A new build usually takes ${label}`,
 };
 
+
+/** Internal link audit card (Research tab): from the scrape alone. */
+export const LINKS = {
+  title: 'Internal links',
+  help: 'How the client website’s pages link to each other, from the scrape alone. No search data is needed.',
+  scope: 'Only links between scraped pages are counted. A page no scraped page links to is listed as an orphan.',
+  pages: 'Pages',
+  bodyLinks: 'Links in the text',
+  orphans: 'Orphan pages',
+  nearOrphans: 'Pages with one link in',
+  noOutgoing: 'Pages linking to nothing',
+  top: 'Most linked pages (PageRank)',
+  page: 'Page',
+  inLinks: 'Links in',
+  menuLinks: 'Menu/footer links in',
+  outLinks: 'Links out',
+  more: 'and {n} more',
+  empty: 'No internal links yet: scrape the client website first.',
+};
+
+/** Portfolio: one read-only view across every project (directors). */
+export const PORTFOLIO = {
+  nav: 'Portfolio',
+  title: 'Portfolio',
+  help: 'Every client project in one place: urgent gaps, high alerts and the last scrape. Open a project for the detail.',
+  urgentGaps: 'Urgent gaps',
+  highAlerts: 'High alerts',
+  projects: 'Projects',
+  client: 'Client',
+  open: 'Open gaps',
+  urgent: 'Urgent',
+  alerts: 'Alerts (high / medium / low)',
+  lastScrape: 'Last scrape',
+  noScrape: 'Not scraped',
+  topGap: 'Most urgent gap',
+  none: '-',
+  confidential: 'Confidential',
+  empty: 'No projects yet.',
+};

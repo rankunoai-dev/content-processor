@@ -1,6 +1,6 @@
 # Content Processor: A Plain-Language Guide
 
-Last updated: 26 November 2026 · Code version: main with contradictions that read dates, revisions, rounding and units (with an audit note on every row), an SEO and cannibalisation verdict on every similar-content pair, time estimates (ETAs) for every longer job and for Claude Desktop's answers, analyst cards that run with competitors not yet scraped (live page reads and focused scans), a Backlinks module (Ahrefs: Domain Rating, referring domains, link intersect and authority gap, by export or a capped pull, with a stand-in), a Semrush stand-in (dummy data for trying the Research module), confidential projects closed to Claude Desktop, background warming of search, sign-in that fails closed and a record of sign-ins and downloads, passages handed over with their surrounding section, one search for every scope, relevance checking and better search results (reranking, "not found", dates, diversity), bge-m3 multilingual embeddings, competitor lite scan, in-app verdict reviews, team accounts, and topic drift, Claude Desktop tools for whole-site questions (every page of an issue, technical checks, structured data, the page report without search data), duplicate pages fixed, Connections (platform accounts saved once and chosen per project), GA4 analytics (what visitors do after the click), monitoring of rankings, links and search-engine facts with an alert digest by email, a Backlinks module (Ahrefs), a keyword cannibalisation plan, a page report, keyword intent and Search Console import in Research, and earlier work listed in the change log
+Last updated: 26 November 2026 · Code version: main with a portfolio view across all projects, an internal link audit that needs only the scrape, contradictions that read dates, revisions, rounding and units (with an audit note on every row), an SEO and cannibalisation verdict on every similar-content pair, time estimates (ETAs) for every longer job and for Claude Desktop's answers, analyst cards that run with competitors not yet scraped (live page reads and focused scans), a Backlinks module (Ahrefs: Domain Rating, referring domains, link intersect and authority gap, by export or a capped pull, with a stand-in), a Semrush stand-in (dummy data for trying the Research module), confidential projects closed to Claude Desktop, background warming of search, sign-in that fails closed and a record of sign-ins and downloads, passages handed over with their surrounding section, one search for every scope, relevance checking and better search results (reranking, "not found", dates, diversity), bge-m3 multilingual embeddings, competitor lite scan, in-app verdict reviews, team accounts, and topic drift, Claude Desktop tools for whole-site questions (every page of an issue, technical checks, structured data, the page report without search data), duplicate pages fixed, Connections (platform accounts saved once and chosen per project), GA4 analytics (what visitors do after the click), monitoring of rankings, links and search-engine facts with an alert digest by email, a Backlinks module (Ahrefs), a keyword cannibalisation plan, a page report, keyword intent and Search Console import in Research, and earlier work listed in the change log
 
 ## 1. What this is, in one paragraph
 
@@ -483,6 +483,28 @@ What it adds across the app:
 
 A stand-in invents GA4 data for trying all of this before GA4 is connected. How to connect is in `docs/app/MODULE_ANALYTICS.md`.
 
+### Internal link audit (from the scrape alone)
+
+The engine reads every link between the pages it has scraped, so it can show how the client's website is wired together before any search data is imported.
+
+- **Orphan pages:** indexable pages that no other scraped page links to from its text. Menu and footer links do not count, because they appear on every page.
+- **Pages with one link in:** pages that only one other page points to, so they are easy to lose.
+- **Pages linking to nothing:** indexable pages whose text links to no other page.
+- **Most linked pages:** the pages with the most internal authority, ranked by PageRank over the links in the text, with links in, links from menus and footers, and links out.
+
+It is shown at the top of the Research tab as "Internal links", and an analyst can ask for it through Claude Desktop without any search data. It is read-only and costs nothing. It only sees links between scraped pages: a page that a page outside the scrape links to will look like an orphan, and the card says so.
+
+### Portfolio: every client on one screen
+
+Directors do not want to open each client project to find out where attention is needed. The **Portfolio** page (in the left menu) lists every project on one screen, the most urgent first:
+
+- how many gap findings are open, and how many of those are urgent (priority 70 or more out of 100);
+- the alerts from the latest monitoring check, counted as high, medium and low;
+- when the project was last scraped, and whether that scrape finished;
+- the most urgent open gap, with the next step.
+
+It only reads what each project already holds and builds nothing, so it costs nothing and changes nothing. A confidential project appears with its flag and only its counts and titles; no page text is shown.
+
 ### Step 20: Gaps (what the client is missing, most important first)
 
 The **Gaps** tab brings the other modules together and lists what the client is missing compared with its competitors, ranked by priority:
@@ -684,6 +706,8 @@ In Claude Desktop, Claude first asks the app how long the lookups it plans shoul
 
 | Date | Significant change |
 |---|---|
+| 2026-11-26 | Portfolio page: every project's urgent gaps, open gaps, high, medium and low alerts, last scrape and most urgent gap, most urgent first. Read-only; confidential projects show counts and titles only. |
+| 2026-11-26 | Internal link audit that needs only the scrape: orphan pages, pages with one link in, pages linking to nothing and the most linked pages (PageRank). Shown in the Research tab and available to analysts through Claude Desktop, with no search data needed. |
 | 2026-11-26 | Claude Desktop answers whole-site questions: every page of an issue and a filtered, paged page list; technical checks from the stored scrape (errors, soft 404s, redirects, duplicate titles, title = H1, parameters, mixed content, broken internal links, robots tags, hreflang) and answer codes kept from now on; structured data per type with fields and sameAs; the page report without search data; passage roles set from one clear signal; duplicate pages never leave a group with nothing searchable, and pages with the same text but different titles both stay. |
 | 2026-11-27 | Report fixes from a cross-checked audit of John Hancock's reports: similar pages that are different items on one template (different funds, different forms) are no longer offered a redirect; copies of one page share one survivor, never a letter-by-letter or garbled address; a correction is recognised as a re-issued release; related pages are never told to redirect; two values on the same page (a price and a monthly payment, two phone lines) are no longer listed as figures of different times; a chat widget's title is no longer taken as a page's main heading. |
 | 2026-11-27 | Duplication below 80%: a Partial overlap (50-80%) sheet and a Contained pages sheet (a short page 80%+ inside a longer one), content pairs listed before press releases sharing a template. |

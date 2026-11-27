@@ -7,6 +7,7 @@ import { AppLayout } from './components/AppLayout';
 import { AuthGate } from './components/AuthGate';
 import { AccountsPage } from './routes/AccountsPage';
 import { ConnectionsPage } from './routes/ConnectionsPage';
+import { PortfolioPage } from './routes/PortfolioPage';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { usePreferences } from './state/preferences';
 
@@ -65,6 +66,7 @@ export function AppRoutes() {
         <Route path="queue" element={<QueuePage />} />
         <Route path="accounts" element={<AccountsPage />} />
         <Route path="connections" element={<ConnectionsPage />} />
+        <Route path="portfolio" element={<PortfolioPage />} />
         <Route path="runs/:runId" element={<OverviewPage />} />
         <Route path="runs/:runId/pages" element={<PagesPage />} />
         <Route path="runs/:runId/pages/:pageKey" element={<PageDetailPage />} />
