@@ -201,7 +201,7 @@ def semantic_tables(result: SemanticResult) -> list[Table]:
             }
         )
     duplicates = Table(
-        name="Duplicates",
+        name="Similar content",
         columns=list(dup_rows[0]) if dup_rows else ["Tier", "URL A", "URL B"],
         rows=dup_rows,
         widths={"URL A": 55, "URL B": 55, "Title A": 40, "Title B": 40, "Why": 50},

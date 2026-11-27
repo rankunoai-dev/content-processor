@@ -354,7 +354,7 @@ def test_summary_and_tables(result, tmp_path: Path):
     assert [t.name for t in tables] == [
         "Summary",
         "All pages",
-        "Duplicates",
+        "Similar content",
         "Topic hubs",
         "Recurring series",
         "Repeated blocks",
@@ -469,7 +469,7 @@ def test_the_project_report_includes_the_semantic_workbook(tmp_path: Path, monke
     assert _sheets(files["Acme_audit_semantic_similarity.xlsx"])[:3] == [
         "Summary",
         "All pages",
-        "Duplicates",
+        "Similar content",
     ]
     semantic = report.manifest["semantic"]
     assert semantic["model"] == "cpu:fake-concepts"
