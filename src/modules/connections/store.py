@@ -283,7 +283,8 @@ class ConnectionStore:
                     "vault, but CP_VAULT_KEY is not set (or is not a valid key)"
                 )
             try:
-                return cipher.decrypt(connection.secret_cipher.encode("ascii")).decode("utf-8")
+                key: str = cipher.decrypt(connection.secret_cipher.encode("ascii")).decode("utf-8")
+                return key
             except (InvalidToken, UnicodeError):
                 raise SavedConnectionError(
                     f"the {connection.platform} connection {connection.label!r} could not be "
