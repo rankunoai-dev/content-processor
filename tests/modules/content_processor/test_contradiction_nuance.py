@@ -3,6 +3,9 @@
 from __future__ import annotations
 
 from datetime import UTC, datetime
+from pathlib import Path
+
+import pytest
 
 from src.modules.content_processor.analysis.topics import (
     dates_in,
@@ -125,3 +128,32 @@ def test_two_values_stated_together_on_the_same_pages_are_not_a_contradiction() 
     assert not result.on("contradiction"), [t.label for t in result.topics]
     together = [t for t in result.on("condition") if t.condition.startswith("Stated together")]
     assert together and "two different things" in together[0].condition
+
+
+def test_a_topic_on_hundreds_of_pages_spills_into_extra_columns_not_an_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """John Hancock, 27 Nov: 'Other versions' of the fund notices held 76,956 characters."""
+    from src.modules.content_processor.analysis import topics
+    from src.modules.content_processor.export.tabular import write_xlsx
+
+    long_row = dict.fromkeys(topics.TOPIC_COLUMNS, "")
+    long_row.update(
+        {"Topic": "Fund distribution", "Other versions": "$0.0825 on 40 pages; " * 3700}
+    )
+
+    class OneTopic:
+        def on(self, sheet: str) -> list[object]:
+            return [object()] if sheet == "time_bound" else []
+
+    monkeypatch.setattr(topics, "topic_rows", lambda found: [dict(long_row)] if found else [])
+    sheets = topics.topic_tables(OneTopic())  # type: ignore[arg-type]
+    write_xlsx(tmp_path / "topics.xlsx", sheets)  # raised "cell exceeds 32767 characters" before
+    bound = next(s for s in sheets if s.name == "Time-bound figures")
+    assert "Other versions_part_2" in bound.columns and "Other versions_part_3" in bound.columns
+    row = bound.rows[0]
+    joined = "".join(
+        str(row.get(c, ""))
+        for c in ("Other versions", "Other versions_part_2", "Other versions_part_3")
+    )
+    assert joined == long_row["Other versions"], "the parts join back exactly"

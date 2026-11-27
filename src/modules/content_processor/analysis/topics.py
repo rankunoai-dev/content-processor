@@ -50,7 +50,13 @@ from src.modules.content_processor.analysis.claims import (
 )
 from src.modules.content_processor.contracts import ContentBlock, UrlRecord
 from src.modules.content_processor.export.content import DEFAULT_LAYERS, drop_duplicates
-from src.modules.content_processor.export.tabular import Cell, Table
+from src.modules.content_processor.export.tabular import (
+    XLSX_CELL_LIMIT,
+    Cell,
+    Table,
+    expand_split_column,
+    utf16_len,
+)
 
 __all__ = [
     "TOPIC_COLUMNS",
@@ -1386,10 +1392,20 @@ def topic_tables(result: TopicResult, *, name_prefix: str = "") -> list[Table]:
     """Sheets: Contradictions, Differs by condition, Time-bound figures, How to read."""
 
     def table(name: str, topics: Sequence[Topic]) -> Table:
+        rows = topic_rows(topics)
+        columns = list(TOPIC_COLUMNS)
+        # a topic stated on hundreds of pages (a fund's monthly notices) can list more text
+        # than one Excel cell holds: such a column continues in `<column>_part_2`...
+        for column in list(TOPIC_COLUMNS):
+            if any(
+                isinstance(row.get(column), str) and utf16_len(str(row[column])) > XLSX_CELL_LIMIT
+                for row in rows
+            ):
+                columns = expand_split_column(rows, columns, column)
         return Table(
             name=f"{name_prefix}{name}",
-            columns=list(TOPIC_COLUMNS),
-            rows=topic_rows(topics),
+            columns=columns,
+            rows=rows,
             wrap_columns=_WRAP,
             widths=_WIDTHS,
         )
