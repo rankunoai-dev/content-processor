@@ -44,6 +44,13 @@ Contradictions, Probable (check), Outdated but still live, Superseded by date, D
 
 2,764 statements, 4 s with cached vectors (the first run embeds every sentence on the CPU), 3 to 19 pairs read by the model. The real test is the scrape of 27 Nov with the help-center and life-insurance pages (see the lane log).
 
+## Measured on John Hancock's full scrape (27 Nov, 670 web pages, 15,976 statements)
+
+First run: 23 contradictions, 7 probable, 61 outdated but still live. Read by hand:
+- **Real:** the issuing company's address in the legal footer, "200 Berkeley Street" on some pages and "197 Clarendon Street" on others (the old headquarters); the Longevity Preparedness Index sample, "1,307 Americans" on some pages and "1,340" on the index page; the disclosures' web address, "JohnHancockInsurance.com" against "JohnHancock.com"; contact hours that differ between Contact us and the life-insurance help center.
+- **Noise, now ruled out:** typography ("Grail’s" / "Grail's", "FDIC- insured"), spelling or grammar ("corresponds" / "correspond"; most of the 61 outdated rows), synonyms the model confirmed ("submit for processing" / "for review", "rider" / "policy"), and phone numbers of different departments listed as contradictions.
+- **Rules added:** statements equal in letters and digits are agreement; a one-word swap within two letters is spelling (never for anything with a digit); a negating prefix (in-, un-, non-, dis-, im-, ir-, il-) is an opposite; a swapped ordinary word ("different wording") or a different phone or email ("different contact details") is at most Probable; a swapped number or capitalised name stays a contradiction; a figure, contact or negation signal wins over the subject rule, which needs a known verb.
+
 ## Not done yet
 
 - Languages other than English for the judge (the model is English-only; pairs still come from the multilingual embeddings, rule signals still work).

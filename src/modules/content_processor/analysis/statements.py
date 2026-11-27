@@ -452,6 +452,37 @@ def _neighbours(
     return ordered[: config.max_pairs]
 
 
+def _letters(text: str) -> str:
+    """Letters and digits only: curly quotes, hyphen spacing and punctuation never count."""
+    return re.sub(r"[^0-9a-z]", "", text.replace("\u2019", "'").lower())
+
+
+_NEGATING = ("in", "un", "non", "dis", "im", "ir", "il")
+
+
+def _distance(x: str, y: str) -> int:
+    """Edit distance (small words only)."""
+    prev = list(range(len(y) + 1))
+    for i, cx in enumerate(x, 1):
+        cur = [i]
+        for j, cy in enumerate(y, 1):
+            cur.append(min(prev[j] + 1, cur[j - 1] + 1, prev[j - 1] + (cx != cy)))
+        prev = cur
+    return prev[-1]
+
+
+def _strong(words: Sequence[str], original: str) -> bool:
+    """A swapped word that carries a fact: a number, or a name written with a capital."""
+    for w in words:
+        if any(c.isdigit() for c in w):
+            return True
+        if re.search(rf"\b{re.escape(w)}", original, re.IGNORECASE):
+            m = re.search(rf"\b{re.escape(w)}", original, re.IGNORECASE)
+            if m and original[m.start()].isupper() and m.start() > 0:
+                return True
+    return False
+
+
 def _content(tokens: Iterable[str]) -> list[str]:
     return [t for t in tokens if t not in _STOP]
 
@@ -459,7 +490,7 @@ def _content(tokens: Iterable[str]) -> list[str]:
 def signals_of(a: Statement, b: Statement) -> tuple[list[str], str]:
     """Rule signals of disagreement, and a breaking point that rules the pair out ("" if none)."""
     ta, tb = _content(a.tokens), _content(b.tokens)
-    if ta == tb:
+    if ta == tb or _letters(a.text) == _letters(b.text):
         return [], "the same statement in other words (agreement)"
     signals: list[str] = []
     fa, fb = facts_in_sentence(a.text), facts_in_sentence(b.text)
@@ -478,7 +509,10 @@ def signals_of(a: Statement, b: Statement) -> tuple[list[str], str]:
             )
         ):
             return [], "a range and a figure inside it (compatible)"
-        signals.append(f"different figures: {va.text} vs {vb.text}")
+        if kind in ("phone", "email"):
+            signals.append(f"different contact details: {va.text} vs {vb.text}")
+        else:
+            signals.append(f"different figures: {va.text} vs {vb.text}")
     if a.negated != b.negated:
         signals.append("one says not, the other does not")
     words_a, words_b = set(a.tokens), set(b.tokens)
@@ -502,17 +536,29 @@ def signals_of(a: Statement, b: Statement) -> tuple[list[str], str]:
         changed = [op for op in match.get_opcodes() if op[0] != "equal"]
         if len(changed) == 1 and changed[0][0] == "replace":
             _tag, i1, i2, j1, j2 = changed[0]
-            # the swap sits before the main verb: two different things, not two answers
-            if i2 <= _verb_at(raw_a) and j2 <= _verb_at(raw_b):
-                return [], "different subject (the sentences are about different things)"
             old = _content(raw_a[i1:i2])
             new = _content(raw_b[j1:j2])
+            x, y = " ".join(old), " ".join(new)
+            short, long_ = sorted((x, y), key=len)
+            if old and new and any(long_ == p + short for p in _NEGATING):
+                signals.append(f"opposite words: {x} / {y}")
+                return signals, ""
+            if signals:
+                return signals, ""  # a figure, contact detail, negation or opposite already says it
+            digits = any(c.isdigit() for c in x + y)
+            if len(old) == len(new) == 1 and not digits and _distance(x, y) <= 2:
+                return [], "the same word spelled or inflected differently"
+            verb_a, verb_b = _verb_at(raw_a), _verb_at(raw_b)
+            # the swap sits before the main verb: two different things, not two answers
+            if verb_a >= 0 and verb_b >= 0 and i2 <= verb_a and j2 <= verb_b:
+                return [], "different subject (the sentences are about different things)"
             if _own(old, a) and _own(new, b):
                 return [], "names each page's own subject (a page-specific detail)"
-            if 0 < len(old) <= 4 and 0 < len(new) <= 4 and not signals:
-                signals.append(
-                    f"different answer in the same sentence: {' '.join(old)} / {' '.join(new)}"
-                )
+            if 0 < len(old) <= 4 and 0 < len(new) <= 4:
+                if _strong(old, a.text) or _strong(new, b.text):
+                    signals.append(f"different answer in the same sentence: {x} / {y}")
+                else:
+                    signals.append(f"different wording in the same sentence: {x} / {y}")
     return signals, ""
 
 
@@ -587,8 +633,8 @@ _VERBS = frozenset(
 
 
 def _verb_at(tokens: Sequence[str]) -> int:
-    """Index of the first main-verb-like word (the subject ends there); 2 when none is known."""
-    return next((i for i, t in enumerate(tokens) if t in _VERBS and i > 0), 2)
+    """Index of the first main-verb-like word (the subject ends there); -1 when none is known."""
+    return next((i for i, t in enumerate(tokens) if t in _VERBS and i > 0), -1)
 
 
 _POSTAL = frozenset(
@@ -788,9 +834,17 @@ def audit_statements(
         disagree = bool(signals) or (contra is not None and contra >= cfg.model_threshold)
         if not disagree:
             continue
+        weak = bool(signals) and all(
+            x.startswith(("different wording", "different contact details")) for x in signals
+        )
         if verdict is None:
             if signals and (contra is None or contra >= 0.5):
-                verdict = "contradiction" if contra is not None else "probable"
+                verdict = "contradiction" if contra is not None and not weak else "probable"
+                if weak:
+                    why = (
+                        "only a different ordinary word or contact detail: often two "
+                        "departments or a synonym, so check before acting"
+                    )
                 if judge is not None and contra is None:
                     why = "rule signal (beyond the model's pair limit)"
                 why = why or "rule signal" + (

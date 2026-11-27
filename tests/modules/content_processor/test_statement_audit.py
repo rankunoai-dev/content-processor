@@ -305,3 +305,40 @@ def test_dates_win_over_conditions_and_state_abbreviations_are_not_codes(tmp_pat
     c = _st("The MA plan pays out in 10 days.", codes=frozenset({"MA"}))
     d = _st("The plan pays out in 30 days.", url=HOST + "/d", codes=frozenset({"TX"}))
     assert _context_break(c, d, AuditConfig()) == (None, ""), "postal codes are places, not codes"
+
+
+def test_typography_spelling_and_weak_swaps_found_on_john_hancock_27_nov(tmp_path: Path) -> None:
+    def sig(x: str, y: str) -> tuple[list[str], str]:
+        return signals_of(_st(x), _st(y, url=HOST + "/b"))
+
+    grail = (
+        "Test eligibility is also subject to Grail{} clinically informed criteria for ages 40-49."
+    )
+    assert sig(grail.format("’s"), grail.format("'s"))[1].startswith("the same statement")
+    fdic = "Assets are swept into interest-bearing {} deposit accounts as described below."
+    assert sig(fdic.format("FDIC-insured"), fdic.format("FDIC- insured"))[1].startswith("the same")
+    benefit = "The amount of benefits {} with the premium you pay each year."
+    assert sig(benefit.format("corresponds"), benefit.format("correspond"))[1].startswith(
+        "the same word"
+    )
+    ltc = "Most policies define eligibility in terms of your {} to perform daily activities."
+    assert sig(ltc.format("inability"), ltc.format("ability"))[0] == [
+        "opposite words: inability / ability"
+    ]
+    street = "Products are issued by John Hancock Life Insurance Company, {} Street, Boston."
+    assert sig(street.format("200 Berkeley"), street.format("197 Clarendon"))[0][0].startswith(
+        "different answer"
+    )
+    forms = "Provide copies of the MEDICARE UB04 forms and submit those for {}."
+    assert sig(forms.format("processing"), forms.format("review"))[0][0].startswith(
+        "different wording"
+    )
+    phone = "Call {}, Monday through Friday, Eastern Time Business Hours."
+    assert sig(phone.format("888-887-2739"), phone.format("800-732-5543"))[0][0].startswith(
+        "different contact details"
+    )
+    records = [page("/a", forms.format("processing")), page("/b", forms.format("review"))]
+    result = run(records, tmp_path, judge=judge_by({"medicare": (0.94, 0.01)}))
+    assert [p.verdict for p in result.pairs] == ["probable"], (
+        "a synonym alone is never a contradiction"
+    )
