@@ -51,7 +51,13 @@ from typing import TYPE_CHECKING, Any
 
 from src.core.config import get_settings
 from src.core.eta import Eta, eta_book
-from src.modules.content_processor.analysis.overlap import find_overlaps, r2a_table, r2b_table
+from src.modules.content_processor.analysis.overlap import (
+    OverlapConfig,
+    OverlapPair,
+    find_overlaps,
+    r2a_table,
+    r2b_table,
+)
 from src.modules.content_processor.analysis.semantic import (
     SemanticConfig,
     SemanticResult,
@@ -70,6 +76,7 @@ from src.modules.content_processor.analysis.topics import (
     TopicResult,
     facts_from_records,
     find_topics,
+    is_time_bound_url,
     topic_rows,
     topic_tables,
 )
@@ -123,6 +130,24 @@ _DUP_NOTES: tuple[tuple[str, str], ...] = (
         "client's websites (for example the main site and a brand).",
     ),
     ("Duplicate groups (80%+)", "Pages that are all near-copies of one another."),
+    (
+        "Partial overlap (50-80%)",
+        "Page pairs whose text is 50% to 80% the same (same measure as above): a section or "
+        "a large part reused, with each page also saying things of its own. Not duplicates: "
+        "check whether the shared part should live on one page and be linked from the other. "
+        "Pairs already on the 80%+ sheet are not repeated here. pair_kind: 'content' pairs "
+        "come first; 'press releases (shared template)' are two news or press pages sharing "
+        "their standard wording (for example monthly distribution notices), listed after them.",
+    ),
+    (
+        "Contained pages (80%+ inside)",
+        "A shorter page whose text is 80% or more inside a longer page (containment), while "
+        "the two pages share less than 50% overall, so neither sheet above lists them. "
+        "'inside' says which page is contained, and how much of it. Often a summary or teaser "
+        "page repeating part of a full page: keep one, or give the short page its own content. "
+        "Limit: a very short page inside a very long one (overall overlap under 20%) can be "
+        "missed.",
+    ),
     (
         "Matching content, page by page",
         "In the project report workbook (<project>_project_report.xlsx): every page with its "
@@ -433,6 +458,39 @@ def _duplication_tables(
     across = sum(1 for r in pairs.rows if r["across_websites"] == "yes")
     summary = {**overlap.summary(), "pairs_across_websites": across}
     summary.pop("skipped", None)
+
+    # 50-80%: the same measure one band lower, without the pairs already listed above.
+    wide = find_overlaps(records, OverlapConfig(threshold=PARTIAL_LOW))
+    wide.pairs = [p for p in wide.pairs if p.jaccard < STRICT_DUPLICATE]
+    partial = _with_websites(r2b_table(wide), websites, pairs=True)
+    for row in partial.rows:
+        row["shared_spans"] = _preview(str(row.get("shared_spans") or ""))
+    partial.name = "Partial overlap (50-80%)"
+    _mark_kinds(partial)
+
+    # A short page inside a longer one: containment 80%+, overall overlap under 50%.
+    inside = find_overlaps(records, OverlapConfig(metric="containment", threshold=CONTAINED_MIN))
+    inside.pairs = [p for p in inside.pairs if p.jaccard < PARTIAL_LOW]
+    contained = _with_websites(r2b_table(inside), websites, pairs=True)
+    for row, pair in zip(contained.rows, _sorted_like(contained.rows, inside.pairs), strict=True):
+        row["shared_spans"] = _preview(str(row.get("shared_spans") or ""))
+        row["inside"] = _inside_words(pair)
+    contained.columns = ["inside", *contained.columns]
+    contained.rows.sort(
+        key=lambda r: (
+            -max(
+                float(str(r.get("containment_a_in_b_pct") or 0)),
+                float(str(r.get("containment_b_in_a_pct") or 0)),
+            )
+        )
+    )
+    contained.name = "Contained pages (80%+ inside)"
+    _mark_kinds(contained)
+    summary["partial_pairs_50_80"] = len(partial.rows)
+    summary["partial_pairs_press_template"] = sum(
+        1 for r in partial.rows if r["pair_kind"] == PRESS_PAIR
+    )
+    summary["contained_pairs"] = len(contained.rows)
     notes = Table(
         name="How to read",
         columns=["Item", "Meaning"],
@@ -440,7 +498,46 @@ def _duplication_tables(
         wrap_columns=frozenset({"Meaning"}),
         widths={"Item": 30, "Meaning": 110},
     )
-    return [pairs, groups, notes], summary
+    return [pairs, groups, partial, contained, notes], summary
+
+
+PRESS_PAIR = "press releases (shared template)"
+CONTENT_PAIR = "content"
+
+
+def _mark_kinds(table: Table) -> None:
+    """A first column telling content pairs from press releases sharing a template.
+
+    Two news or press pages (announcements, distribution notices) share boilerplate by
+    design; they are listed after the content pairs, never left out.
+    """
+    for row in table.rows:
+        both_press = is_time_bound_url(str(row.get("url_a", ""))) and is_time_bound_url(
+            str(row.get("url_b", ""))
+        )
+        row["pair_kind"] = PRESS_PAIR if both_press else CONTENT_PAIR
+    table.rows.sort(key=lambda r: r["pair_kind"] == PRESS_PAIR)  # stable: order kept within
+    table.columns = ["pair_kind", *[c for c in table.columns if c != "pair_kind"]]
+
+
+STRICT_DUPLICATE = 0.8
+PARTIAL_LOW = 0.5
+CONTAINED_MIN = 0.8
+
+
+def _sorted_like(
+    rows: Sequence[dict[str, Cell]], pairs: Sequence[OverlapPair]
+) -> list[OverlapPair]:
+    """The pairs in the order `_with_websites` left the rows."""
+    by_urls = {(p.a.url, p.b.url): p for p in pairs}
+    return [by_urls[(str(r["url_a"]), str(r["url_b"]))] for r in rows]
+
+
+def _inside_words(pair: OverlapPair) -> str:
+    """'A inside B (92% of A)': which page is contained, and how much of it."""
+    if pair.containment_a_in_b >= pair.containment_b_in_a:
+        return f"A inside B ({pair.containment_a_in_b * 100:.0f}% of A)"
+    return f"B inside A ({pair.containment_b_in_a * 100:.0f}% of B)"
 
 
 def _preview(text: str) -> str:

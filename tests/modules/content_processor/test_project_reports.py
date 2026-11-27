@@ -166,7 +166,7 @@ def test_the_death_claim_example_comes_out_as_one_row():
         "Recommended action",
         "Audit note",
     ]
-    assert row["Audit note"].startswith("No nuance found")
+    assert str(row["Audit note"]).startswith("No nuance found")
     assert row["Approved answer (ML to fill)"] == ""
     assert row["Recommended action"] == (
         "Agree one approved timeline and state it the same way on all 3 pages, with its "
@@ -354,9 +354,11 @@ def test_project_bundle_reads_the_client_websites_only(tmp_path: Path):
         "How to read",
         "Websites used",
     ]
-    assert _sheets(files["Insurer_audit_duplication.xlsx"])[:3] == [
+    assert _sheets(files["Insurer_audit_duplication.xlsx"])[:5] == [
         "Duplicate pages (80%+)",
         "Duplicate groups (80%+)",
+        "Partial overlap (50-80%)",
+        "Contained pages (80%+ inside)",
         "How to read",
     ]
     assert _sheets(files["Insurer_audit_project_report.xlsx"]) == [
