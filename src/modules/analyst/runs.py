@@ -388,7 +388,7 @@ class RunStore:
         if not path.exists():
             return []
         with self._lock:
-            lines = path.read_text(encoding="utf-8").splitlines()
+            lines = path.read_text(encoding="utf-8").split("\n")
         return [json.loads(x) for x in lines[after:] if x.strip()]
 
 

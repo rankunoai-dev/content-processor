@@ -422,7 +422,7 @@ class UrlHistory:
         if not self._legacy_index.exists():
             return 0
         added = 0
-        for line in self._legacy_index.read_text(encoding="utf-8").splitlines():
+        for line in self._legacy_index.read_text(encoding="utf-8").split("\n"):
             if not line.strip():
                 continue
             try:

@@ -225,10 +225,15 @@ def subprocess_command(scope: Path, out: Path, cancel: threading.Event) -> int:
 
 
 def _records(path: Path) -> dict[str, dict[str, object]]:
-    """A batch attempt's records by URL; a damaged line counts as a page not done."""
+    """A batch attempt's records by URL; a damaged line counts as a page not done.
+
+    Records are split on line feeds only: `splitlines()` also breaks at U+2028 and other
+    Unicode separators, which page text may contain, and lost such pages (John Hancock,
+    27 Nov 2026: four pages with a U+2028 dropped from the run's records).
+    """
     out: dict[str, dict[str, object]] = {}
     if path.is_file():
-        for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+        for line in path.read_text(encoding="utf-8", errors="replace").split("\n"):
             if not line.strip():
                 continue
             try:

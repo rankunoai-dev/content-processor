@@ -82,7 +82,7 @@ class Baseline:
         """Load a `.records.jsonl` written by a previous run."""
         records = [
             UrlRecord.model_validate(json.loads(line))
-            for line in path.read_text(encoding="utf-8").splitlines()
+            for line in path.read_text(encoding="utf-8").split("\n")
             if line.strip()
         ]
         return cls(records)

@@ -91,6 +91,6 @@ class ActionLog:
             return []
         return [
             json.loads(line)
-            for line in self.path.read_text(encoding="utf-8").splitlines()
+            for line in self.path.read_text(encoding="utf-8").split("\n")
             if line.strip()
         ]

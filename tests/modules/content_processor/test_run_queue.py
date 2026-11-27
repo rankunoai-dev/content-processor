@@ -400,3 +400,20 @@ def test_the_app_shows_the_shared_queue_without_addresses(tmp_path: Path):
         }
     finally:
         batches.release.set()
+
+
+def test_a_record_whose_text_holds_a_unicode_line_separator_is_kept(tmp_path: Path) -> None:
+    """John Hancock, 27 Nov 2026: four pages with U+2028 in their text were dropped."""
+    import json
+
+    from src.modules.content_processor.projects.runner import _records
+
+    record = {
+        "requested_url": "https://x.example/a",
+        "badge": "VERIFIED_WITHIN_SCOPE",
+        "text": "one\u2028two\u0085three",
+    }
+    path = tmp_path / "b1_a1.records.jsonl"
+    path.write_text(json.dumps(record, ensure_ascii=False) + "\n", encoding="utf-8")
+    assert "\u2028" in path.read_text(encoding="utf-8"), "written raw, as the engine does"
+    assert list(_records(path)) == ["https://x.example/a"]

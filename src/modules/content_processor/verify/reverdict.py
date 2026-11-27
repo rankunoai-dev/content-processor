@@ -193,7 +193,7 @@ def reverdict_file(
     before = out.badges_before if out.badges_before is not None else {}
     after = out.badges_after if out.badges_after is not None else {}
     out.badges_before, out.badges_after = before, after
-    lines = path.read_text(encoding="utf-8").splitlines()
+    lines = path.read_text(encoding="utf-8").split("\n")
     rewritten: list[str] = []
     touched = False
     for line in lines:
