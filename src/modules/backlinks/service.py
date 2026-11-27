@@ -72,6 +72,9 @@ class BacklinksSettings:
     pages_limit: int = 100
     min_interval_ms: int = 500
     base_url: str = "https://api.ahrefs.com/v3/"
+    scope_units: int = 0
+    """A connection's own monthly cap (0: none); counts only `scope_projects`' calls."""
+    scope_projects: frozenset[str] | None = None
 
     @classmethod
     def from_env(cls) -> BacklinksSettings:
@@ -240,6 +243,8 @@ def pull_project(
         enabled=settings.enabled and bool(settings.api_key),
         monthly_units=settings.monthly_units,
         pull_units=settings.pull_units,
+        scope_units=settings.scope_units,
+        scope_projects=settings.scope_projects,
     )
     refusal = budget.refusal() or address_refusal(settings.base_url)
     if refusal or not settings.api_key:

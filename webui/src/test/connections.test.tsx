@@ -14,8 +14,10 @@ const LISTING: ConnectionsResponse = {
       platform: 'semrush',
       label: 'Agency Semrush',
       secret_env: 'SEMRUSH_AGENCY',
+      storage: 'environment',
       key_set: false,
       property_ref: '',
+      monthly_cap_units: 2500,
       created_by: 'gaurav',
       created_at: '2026-11-26T09:00:00Z',
       used_by: ['Life cover'],
@@ -46,6 +48,7 @@ describe('Connections page', () => {
     expect(screen.getByText('SEMRUSH_AGENCY')).toBeTruthy();
     expect(screen.getByText('Key not set')).toBeTruthy();
     expect(screen.getByText('Life cover')).toBeTruthy();
+    expect(screen.getByText('2,500')).toBeTruthy();
   });
 
   it('never shows a key value (the listing carries none)', async () => {

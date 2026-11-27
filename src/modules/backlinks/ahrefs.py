@@ -128,10 +128,13 @@ class AhrefsBudget(UnitBudget):
         """Why a pull may not start, or None."""
         if not self.enabled:
             return "Ahrefs is switched off: set CP_AHREFS_ENABLED=true and AHREFS_API_KEY in .env"
-        if not self.monthly_units:
+        if not self.monthly_units and not self._scoped():
             return "no monthly Ahrefs unit cap is set (CP_AHREFS_MONTHLY_UNITS=0 means unset)"
         if self.left <= 0:
-            return "the Ahrefs unit cap for this month is used up"
+            return (
+                "the Ahrefs unit cap for this month is used up (the server's cap or this "
+                "connection's cap)"
+            )
         return None
 
     def reserve(self, report: str, lines: int) -> int:
@@ -144,15 +147,15 @@ class AhrefsBudget(UnitBudget):
         with self.log.lock():
             pending = sum(self._pending)
             room = self.pull_units - self.spent - pending
-            if self.monthly_units:
-                used = self.log.used(self._month) + self.log.reserved(except_key=self.key)
-                room = min(room, self.monthly_units - used - pending)
+            month = self._month_room(pending)
+            if month is not None:
+                room = min(room, month)
             room = max(0, room)
             if worst > room:
                 msg = (
                     f"{report} for up to {lines} rows could use {worst} units; only {room} "
-                    "are left for this pull (pull cap or monthly cap, counting pulls running "
-                    "at the same time)"
+                    "are left for this pull (pull cap, monthly cap or connection cap, counting "
+                    "pulls running at the same time)"
                 )
                 raise AhrefsError(msg)
             self._pending.append(worst)

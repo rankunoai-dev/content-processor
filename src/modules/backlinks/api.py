@@ -34,7 +34,11 @@ from src.modules.backlinks.service import (
     pull_project,
     unit_log,
 )
-from src.modules.connections.store import ConnectionStore, SavedConnectionError, bound_key
+from src.modules.connections.store import (
+    ConnectionStore,
+    SavedConnectionError,
+    bound_budget,
+)
 from src.modules.content_processor.projects.security import TokenSigner
 from src.modules.content_processor.projects.store import ProjectNotFoundError, ProjectStore
 from src.modules.content_processor.webapi.projects_api import KnowledgeAccess
@@ -135,9 +139,14 @@ def register_backlinks_routes(
         try:
             base = settings()
             if connections is not None:
-                key = bound_key(connections, projects.get(project_id).connections, "ahrefs")
-                if key is not None:
-                    base = replace(base, api_key=key)
+                bound = bound_budget(
+                    connections,
+                    projects.projects(),
+                    projects.get(project_id).connections,
+                    "ahrefs",
+                )
+                if bound:
+                    base = replace(base, **bound)
             snapshot, _files = pull_project(projects, access, project_id, base)
         except (AhrefsError, SavedConnectionError) as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from None

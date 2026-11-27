@@ -1,5 +1,18 @@
 import { PlusOutlined } from '@ant-design/icons';
-import { Alert, App as AntApp, Button, Card, Form, Input, Select, Space, Table, Tag, Typography } from 'antd';
+import {
+  Alert,
+  App as AntApp,
+  Button,
+  Card,
+  Form,
+  Input,
+  InputNumber,
+  Select,
+  Space,
+  Table,
+  Tag,
+  Typography,
+} from 'antd';
 import { useState } from 'react';
 import { ApiError } from '../api/client';
 import {
@@ -74,8 +87,20 @@ export function ConnectionsPage() {
               {
                 title: 'Key',
                 dataIndex: 'key_set',
-                render: (set: boolean) =>
-                  set ? <Tag color="green">{CONNECTIONS.keySet}</Tag> : <Tag color="red">{CONNECTIONS.keyMissing}</Tag>,
+                render: (set: boolean, c: Connection) => (
+                  <Space size={4}>
+                    {set ? <Tag color="green">{CONNECTIONS.keySet}</Tag> : <Tag color="red">{CONNECTIONS.keyMissing}</Tag>}
+                    <Typography.Text type="secondary">
+                      {c.storage === 'vault' ? CONNECTIONS.storageVault : CONNECTIONS.storageEnv}
+                    </Typography.Text>
+                  </Space>
+                ),
+              },
+              {
+                title: CONNECTIONS.monthlyCap,
+                dataIndex: 'monthly_cap_units',
+                render: (cap: number) =>
+                  cap > 0 ? cap.toLocaleString() : <Typography.Text type="secondary">{CONNECTIONS.noCap}</Typography.Text>,
               },
               {
                 title: CONNECTIONS.usedBy,
@@ -117,7 +142,12 @@ function AddForm({
       onFinish={(values) => {
         onError(null);
         save.mutate(
-          { ...values, property_ref: values.property_ref ?? '' },
+          {
+            ...values,
+            property_ref: values.property_ref ?? '',
+            monthly_cap_units: values.monthly_cap_units ?? 0,
+            secret: values.secret || undefined,
+          },
           {
             onSuccess: () => {
               form.resetFields();
@@ -142,12 +172,18 @@ function AddForm({
           name="secret_env"
           label={CONNECTIONS.secretEnv}
           help={CONNECTIONS.secretEnvHelp}
-          rules={[{ required: true, pattern: /^[A-Z][A-Z0-9_]{2,63}$/, message: 'Use upper-case letters, digits and underscores.' }]}
+          rules={[{ pattern: /^([A-Z][A-Z0-9_]{2,63})?$/, message: 'Use upper-case letters, digits and underscores.' }]}
         >
           <Input style={{ width: 260 }} placeholder="SEMRUSH_AGENCY" />
         </Form.Item>
+        <Form.Item name="secret" label={CONNECTIONS.pasteKey} help={CONNECTIONS.pasteKeyHelp}>
+          <Input.Password style={{ width: 260 }} autoComplete="new-password" maxLength={500} />
+        </Form.Item>
         <Form.Item name="property_ref" label={CONNECTIONS.propertyRef} help={CONNECTIONS.propertyHelp}>
           <Input style={{ width: 240 }} maxLength={200} />
+        </Form.Item>
+        <Form.Item name="monthly_cap_units" label={CONNECTIONS.monthlyCap} help={CONNECTIONS.monthlyCapHelp} initialValue={0}>
+          <InputNumber min={0} max={100000000} style={{ width: 200 }} />
         </Form.Item>
       </Space>
       <Button type="primary" htmlType="submit" loading={save.isPending}>

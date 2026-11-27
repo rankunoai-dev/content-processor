@@ -81,6 +81,9 @@ class ResearchSettings:
     min_interval_ms: int = 500
     fresh_days: int = 14
     base_url: str = "https://api.semrush.com/"
+    scope_units: int = 0
+    """A connection's own monthly cap (0: none); counts only `scope_projects`' calls."""
+    scope_projects: frozenset[str] | None = None
 
     @classmethod
     def from_env(cls) -> ResearchSettings:
@@ -320,6 +323,8 @@ def pull_project(
         enabled=settings.enabled and bool(settings.api_key),
         monthly_units=settings.monthly_units,
         pull_units=settings.pull_units,
+        scope_units=settings.scope_units,
+        scope_projects=settings.scope_projects,
     )
     refusal = budget.refusal() or address_refusal(settings.base_url)
     if refusal or not settings.api_key:

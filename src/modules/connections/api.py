@@ -37,12 +37,22 @@ class ConnectionIn(StrictModel):
     platform: str
     label: str = Field(min_length=1, max_length=80)
     secret_env: str = Field(
-        min_length=3,
+        default="",
         max_length=64,
         description="the NAME of the environment variable that holds the key, e.g. SEMRUSH_AGENCY",
     )
+    secret: str | None = Field(
+        default=None,
+        min_length=8,
+        max_length=500,
+        repr=False,
+        description="a key pasted into the app (encrypted with CP_VAULT_KEY; never returned)",
+    )
     property_ref: str = Field(
         default="", max_length=200, description="GA4 property id or Search Console site, if any"
+    )
+    monthly_cap_units: int = Field(
+        default=0, ge=0, le=100_000_000, description="this account's own monthly unit cap (0: none)"
     )
 
 
@@ -59,8 +69,10 @@ def _view(store: ConnectionStore, projects: ProjectStore, item: Connection) -> d
         "platform": item.platform,
         "label": item.label,
         "secret_env": item.secret_env,
+        "storage": store.storage(item),
         "key_set": store.key_set(item),
         "property_ref": item.property_ref,
+        "monthly_cap_units": item.monthly_cap_units,
         "created_by": item.created_by,
         "created_at": item.created_at.isoformat(),
         "used_by": used,
@@ -97,6 +109,8 @@ def register_connection_routes(
                 label=body.label,
                 secret_env=body.secret_env,
                 property_ref=body.property_ref,
+                monthly_cap_units=body.monthly_cap_units,
+                secret=body.secret,
                 created_by=ACTING.get() or "administrator",
             )
         except SavedConnectionError as exc:

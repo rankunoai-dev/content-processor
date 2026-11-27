@@ -1330,3 +1330,20 @@ git worktree add ../content-processor-lane4 -b lane/L4-verify
 - **Tests:** `tests/modules/portfolio/test_portfolio.py` 5 (counts, ranking, projects without reports, confidential flag without page text, no writes); `webui/src/test/portfolio.test.tsx` 1.
 - **Full UI suite:** 23 files pass when run with `--no-file-parallelism`. Under the default parallel run, some files time out at the 20-second test limit; each passes alone, so the timeouts are load, not logic.
 - **Not done:** a per-director scope (everyone who can read the app sees every project); ROI trends (no revenue data is captured).
+## [2026-11-26] Per-account API caps (Semrush, Ahrefs)
+
+- **Branch / worktree:** `feat/connection-caps` at `../content-processor-caps` (on `feat/connections-registry`; not merged).
+- **Why (user roadmap, item 4):** spending and row limits were set once for the whole server; each connected account needs its own cap.
+- **What landed:** `UnitLog.used(since, projects=...)` counts only the given projects' calls. `UnitBudget` (Semrush, and `AhrefsBudget` through the same `_month_room`) takes `scope_units` and `scope_projects` and refuses when the connection's cap or the server cap would be passed; reservations of all running pulls count against both. `ResearchSettings` and `BacklinksSettings` carry the scope; `bound_budget` (connections/store.py) resolves a project's chosen connection into key, cap and sharing projects; the pull routes use it. `Connection.monthly_cap_units` (default 0 = none; older files read as 0); `ConnectionIn.monthly_cap_units`. Web UI: a cap field in the add form, a cap column on the Connections page.
+- **Fix found by tests:** the budget refused every pull when the server cap was unset, even with a connection cap. Both refusals now accept a connection cap.
+- **Tests:** `tests/modules/connections/test_caps.py` 9 (log filter, connection cap ignores other clients, refusal at the cap, server cap still counts everyone, used-up message, unchanged behaviour without caps, saved and negative caps, old files, `bound_budget`); research and backlinks suites unchanged and passing; `webui/src/test/connections.test.tsx` 2.
+- **Not done:** a live check of a connection cap against Semrush or Ahrefs (no key). The connection view does not yet show how many units it has used this month.
+
+## [2026-11-26] Encrypted key vault for connections
+
+- **Branch / worktree:** `feat/key-vault` at `../content-processor-vault` (on `feat/connection-caps`; not merged).
+- **Why (user roadmap, item 8):** account connections could hold only the name of an environment variable; the roadmap asked for in-app encrypted keys for multi-client deployments.
+- **Decisions taken:** Fernet from `cryptography` (already installed; now declared in `pyproject.toml` as `cryptography>=42`); the master key is `CP_VAULT_KEY` in the environment or `.env`, never in the app's data; without it a pasted key is refused.
+- **What landed:** `connections/store.py`: `Connection.secret_cipher` (never returned, `repr=False`), `secret_env` optional, `vault_key()`, `_cipher`, `ConnectionStore.add(secret=...)` encrypts before writing, `storage()`, `key_set` / `secret` read the vault first and report wrong or missing keys without the key value. `api.py`: `ConnectionIn.secret` (write-only), `storage` in the view. Web UI: a "Or paste the key" field, a storage label on each row. `.env.example` documents `CP_VAULT_KEY`.
+- **Tests:** `tests/modules/connections/test_vault.py` 8 (encrypted on disk, opens with the vault key, refused without it, invalid key treated as missing, wrong key does not leak the secret, environment connections unaffected, a connection needs a name or a key, the API stores and never returns a pasted key). `webui/src/test/connections.test.tsx` 2.
+- **Not done:** key rotation (re-encrypting under a new vault key); the vault key is one key for the whole server.
