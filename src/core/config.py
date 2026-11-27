@@ -121,6 +121,17 @@ class Settings(BaseSettings):
     # 150 pages is about 3 minutes of polite requests and a few MB; safe in a container.
     cp_lite_scan_max_pages: int = Field(default=150, ge=10, le=1000)
     cp_lite_scan_per_section: int = Field(default=3, ge=1, le=50)
+    # A focused scan scrapes only a competitor's pages that matter now (its ranking pages,
+    # its most linked pages, pages a person picks): a minute or two, not a full scrape.
+    cp_focus_scan_max_pages: int = Field(default=20, ge=1, le=200)
+    # Live reads: one page of an unscraped website read in real time when a card needs it
+    # (public hosts only, robots.txt respected). A few pages per card run, 3 MB and 15 s a
+    # page at most, cached for 3 days: light enough for a 1 GB container.
+    cp_live_read_enabled: bool = True
+    cp_live_read_max_pages_per_run: int = Field(default=6, ge=0, le=50)
+    cp_live_read_timeout_s: float = Field(default=15.0, ge=2.0, le=60.0)
+    cp_live_read_max_bytes: int = Field(default=3_000_000, ge=100_000, le=20_000_000)
+    cp_live_read_cache_hours: float = Field(default=72.0, ge=0.0, le=720.0)
     # The browser scrapes render with: "chrome" is the installed Google Chrome (falls back
     # to Playwright's bundled Chromium when Chrome is absent); "chromium" is the bundled
     # Chromium straight away (containers: no Chrome is installed there).

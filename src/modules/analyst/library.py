@@ -140,6 +140,7 @@ client only makes a claim, or gives nothing (check absence per rule 3).
                 },
             ),
         ],
+        needs_scrape="all",
         output_format="""\
 # Trust & Credibility Matrix: {client} vs competitors
 ## Verdict (3-5 sentences)
@@ -419,6 +420,7 @@ cite the search), or offered differently (name the difference).
                 tool="get_offering_catalog", args={"website": "{{item}}"}, for_each="competitors"
             ),
         ],
+        needs_scrape="all",
         output_format="""\
 # Offering Coverage Matrix: {client} vs competitors
 ## Headline differences (5 bullets)
@@ -706,6 +708,7 @@ Phase 3 - Executive threat assessment: what the competitor is trying to achieve,
         required_tools=["get_changes", "get_page"],
         optional_tools=["search_knowledge", "get_page_facts", "get_monitoring_alerts"],
         prefetch=[Prefetch(tool="get_changes", args={"website": "{{competitor}}"})],
+        needs_scrape="all",
         output_format="""\
 # Alert: New Pages & Pivots ({competitor})
 ## Threat level (low / medium / high) and why, in 3 sentences
@@ -808,6 +811,7 @@ the client that cover this topic.
             Prefetch(tool="get_page", args={"url": "{{client_url}}"}),
             Prefetch(tool="get_page", args={"url": "{{competitor_url}}"}),
         ],
+        needs_scrape="all",
         output_format="""\
 # Feature & Content Comparison: {topic}
 ## Why the competitor page is stronger (or not), in 5 bullets

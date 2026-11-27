@@ -7,7 +7,8 @@ import { Link } from 'react-router-dom';
 import { useSharedQueue, type QueueItem } from '../api/projects';
 import { QueryState } from '../components/QueryState';
 import { PageHeading } from '../components/bits';
-import { QUEUE, formatDate, roughDuration } from '../vocabulary';
+import { QUEUE, formatDate, roughDuration, ETA } from '../vocabulary';
+import { Countdown, EtaLine } from '../components/Eta';
 
 function projectLink(item: QueueItem) {
   const r = item.run;
@@ -56,10 +57,12 @@ export default function QueuePage() {
                     <Typography.Text type="secondary">
                       {QUEUE.progress(item.run.pages_done, item.run.url_count)} · {item.run.message}
                     </Typography.Text>
+                    {item.eta_s !== undefined ? <Countdown key={item.eta_s} seconds={item.eta_s} /> : null}
                   </Space>
                 ))
               )}
             </Card>
+            {data.total_label ? <EtaLine plain label={ETA.queueTotal(data.total_label)} /> : null}
             <Card title={`${QUEUE.waiting} (${data.waiting.length})`}>
               <Table
                 rowKey={(i: QueueItem) => i.run.run_id}
@@ -74,7 +77,8 @@ export default function QueuePage() {
                   { title: QUEUE.project, render: (_, i: QueueItem) => projectLink(i) },
                   { title: QUEUE.startedBy, render: (_, i: QueueItem) => i.run.started_by, responsive: ['md'] },
                   { title: QUEUE.addresses, render: (_, i: QueueItem) => i.run.url_count.toLocaleString() },
-                  { title: QUEUE.wait, render: (_, i: QueueItem) => roughDuration(i.wait_s) },
+                  { title: QUEUE.wait, render: (_, i: QueueItem) => i.wait_label || roughDuration(i.wait_s) },
+                  { title: ETA.timeLeft, render: (_, i: QueueItem) => i.eta_label ?? '', responsive: ['md'] },
                   { title: QUEUE.whenTurn, render: (_, i: QueueItem) => whenTurn(i) },
                 ]}
               />

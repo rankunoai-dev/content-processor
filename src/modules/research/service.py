@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import time
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
@@ -9,6 +10,7 @@ from pathlib import Path
 
 import httpx
 
+from src.core.eta import eta_book
 from src.modules.analyst.playground import Playground
 from src.modules.analytics.models import Ga4Snapshot
 from src.modules.content_processor.projects.store import ProjectStore
@@ -117,6 +119,11 @@ def address_refusal(base_url: str) -> str | None:
         f"CP_SEMRUSH_BASE_URL {base_url!r} is refused: the API key is sent only to "
         "https://api.semrush.com/ or to the stand-in on this computer (http://127.0.0.1:...)"
     )
+
+
+def _record(projects: ProjectStore, kind: str, started: float, units: float = 1) -> None:
+    """Write a finished job's time into the app's estimates book (`src.core.eta`)."""
+    eta_book(projects.root).record(kind, time.monotonic() - started, units)
 
 
 def research_store(projects: ProjectStore) -> ResearchStore:
@@ -306,6 +313,7 @@ def pull_project(
     """
     from src.modules.research.semrush import SHARED_PACER, SemrushError
 
+    started = time.monotonic()
     log = unit_log(projects)
     budget = UnitBudget(
         log,
@@ -373,7 +381,9 @@ def pull_project(
             snapshot = snapshot.model_copy(update={"notes": [*snapshot.notes, note]})
     finally:
         client.close()
-    return _save(projects, finish_snapshot(snapshot, _theme_map(projects, access, project_id)))
+    saved = _save(projects, finish_snapshot(snapshot, _theme_map(projects, access, project_id)))
+    _record(projects, "research_pull", started, len(projects.get(project_id).sites))
+    return saved
 
 
 def _fresh(
@@ -412,11 +422,14 @@ def import_csv(
     database: str = "us",
 ) -> tuple[ResearchSnapshot, dict[str, str]]:
     """Import one website's Semrush Organic Positions export ($0)."""
+    started = time.monotonic()
     rows = read_positions_csv(data)
     play = Playground(projects, access, [project_id])
     previous = research_store(projects).latest(project_id)
     snapshot = import_website(play, website, rows, previous, database=database)
-    return _save(projects, finish_snapshot(snapshot, _theme_map(projects, access, project_id)))
+    saved = _save(projects, finish_snapshot(snapshot, _theme_map(projects, access, project_id)))
+    _record(projects, "research_import", started)
+    return saved
 
 
 def import_gsc(projects: ProjectStore, project_id: str, website: str, data: bytes) -> GscSnapshot:
@@ -457,7 +470,11 @@ def _ga4_for(projects: ProjectStore, project_id: str, website: str) -> Ga4Snapsh
 def build_project_pages(
     projects: ProjectStore, access: KnowledgeAccess, project_id: str
 ) -> tuple[PageReport, dict[str, str]]:
-    """The client website's page report from what the app holds; saved with its workbook."""
+    """The client website's page report from what the app holds; saved with its workbook.
+
+    Its time is recorded as kind `page_report` (one unit per report).
+    """
+    started = time.monotonic()
     from src.modules.content_processor.knowledge.inventory_models import PageInventory
     from src.modules.research.pages import build_page_report
     from src.modules.research.store import write_page_workbook
@@ -504,6 +521,7 @@ def build_project_pages(
     )
     path = store.save_pages(report)
     workbook = write_page_workbook(report, store.pages_workbook(project_id))
+    _record(projects, "page_report", started)
     return report, {"report": str(path), "workbook": str(workbook)}
 
 

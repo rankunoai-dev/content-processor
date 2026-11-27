@@ -61,6 +61,8 @@ export interface Preflight {
   warnings: string[];
   tools: string[];
   missing_tools: string[];
+  /** Competitors without a scrape the run goes ahead without (website keys). */
+  not_scraped?: string[];
 }
 
 export interface Verification {

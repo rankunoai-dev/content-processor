@@ -2,10 +2,12 @@
 
 from __future__ import annotations
 
+import time
 from collections import Counter
 from datetime import UTC, datetime
 from pathlib import Path
 
+from src.core.eta import eta_book
 from src.modules.analyst.playground import Playground
 from src.modules.analytics.models import AnalyticsReport
 from src.modules.backlinks.service import backlinks_store
@@ -54,7 +56,11 @@ def _analytics(
 def build_project_gaps(
     projects: ProjectStore, access: KnowledgeAccess, project_id: str
 ) -> tuple[GapReport, dict[str, str]]:
-    """Build the report (theme map built when missing or stale), apply statuses, save it."""
+    """Build the report (theme map built when missing or stale), apply statuses, save it.
+
+    Its time is recorded as kind `gaps`, per website, for the app's estimates.
+    """
+    started = time.monotonic()
     play = Playground(projects, access, [project_id])
     roles = {w.key: play.role_in_run(w) for w in play.websites()}
     theme_map, _rebuilt = theme_map_for(projects, access, project_id)
@@ -128,4 +134,7 @@ def build_project_gaps(
     path = store.save(report)
     workbook = write_gap_workbook(report, store.workbook(report))
     files = {"report": path, "workbook": workbook}
+    eta_book(projects.root).record(
+        "gaps", time.monotonic() - started, len(projects.get(project_id).sites)
+    )
     return report, {k: str(v).removeprefix(_LONG_PREFIX) for k, v in files.items()}

@@ -2,7 +2,7 @@
  * A competitor website's "Lite scan" card: scrape a capped sample instead of the whole
  * website, and show what the latest lite scan covered.
  */
-import { ThunderboltOutlined } from '@ant-design/icons';
+import { AimOutlined, ThunderboltOutlined } from '@ant-design/icons';
 import { App as AntApp, Button, Card, Space, Table, Tag, Typography } from 'antd';
 import { useLiteScan, useStartLiteScan, type LiteSection } from '../api/lite';
 import type { Project, Site } from '../api/projects';
@@ -42,6 +42,20 @@ export function LiteScanCard({
         >
           {LITE.start}
         </Button>
+        <Button
+          icon={<AimOutlined />}
+          disabled={token === null || busy}
+          loading={start.isPending}
+          onClick={() =>
+            start.mutate(true, {
+              onSuccess: (s) => void message.success(LITE.focusQueued(s.sampled)),
+              onError: (e) => void message.error(e.message),
+            })
+          }
+        >
+          {LITE.focus}
+        </Button>
+        <Typography.Text type="secondary">{LITE.focusHelp}</Typography.Text>
         {token === null ? <Typography.Text type="secondary">{LITE.needsUnlock}</Typography.Text> : null}
         {found ? (
           <Space direction="vertical" style={{ width: '100%' }}>

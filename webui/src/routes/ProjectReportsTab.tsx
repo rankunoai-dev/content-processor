@@ -34,7 +34,8 @@ import {
   type ReportSource,
 } from '../api/projects';
 import { QueryState } from '../components/QueryState';
-import { PROJECTS, PROJECT_REPORTS, formatDate, projectReportKind } from '../vocabulary';
+import { PROJECTS, PROJECT_REPORTS, formatDate, projectReportKind, ETA } from '../vocabulary';
+import { Countdown, EtaLine } from '../components/Eta';
 
 function bytes(n: number): string {
   if (n < 1024) return `${n} B`;
@@ -218,6 +219,8 @@ export function ProjectReportsTab({ project, token }: { project: Project; token:
             {running ? PROJECT_REPORTS.building : PROJECT_REPORTS.build}
           </Button>
         );
+        const usually =
+          !running && data.estimate_label ? <EtaLine plain label={ETA.reportsUsually(data.estimate_label)} /> : null;
         return (
           <Space direction="vertical" size={16} style={{ width: '100%' }}>
             <Card title={PROJECT_REPORTS.title}>
@@ -233,7 +236,12 @@ export function ProjectReportsTab({ project, token }: { project: Project; token:
                     type="info"
                     showIcon
                     message={PROJECT_REPORTS.building}
-                    description={PROJECT_REPORTS.buildingNote(formatDate(data.building_since, true))}
+                    description={
+                      <Space direction="vertical" size={2}>
+                        {PROJECT_REPORTS.buildingNote(formatDate(data.building_since, true))}
+                        {data.eta_seconds != null ? <Countdown key={data.eta_seconds} seconds={data.eta_seconds} /> : null}
+                      </Space>
+                    }
                   />
                 ) : null}
                 {!data.building && data.last_error ? (
@@ -254,6 +262,7 @@ export function ProjectReportsTab({ project, token }: { project: Project; token:
                   ) : (
                     button
                   )}
+                  {usually}
                 </Space>
               </Space>
             </Card>

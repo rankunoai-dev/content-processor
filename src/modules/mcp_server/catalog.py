@@ -1,12 +1,13 @@
 """The tools Claude Desktop sees: the analyst tools plus the project list and answer tools.
 
-Besides the analyst tools: `list_projects`, `check_deliverable`, `present_answer` and
-`save_deliverable`. Every analyst tool gets a required `project_id`; none of them spends
-money or contacts a website (scrapes, Semrush pulls and decisions stay in the app, behind
-its unlock). Some build missing local results on first use (theme map, gap report,
-monitoring check, SEO inventory): that runs on this computer at no cost, inside the web
-app. The one tool that writes, `save_deliverable`, only adds the checked answer to the
-project's analyst run history on this computer (`ToolDef.writes`).
+Besides the analyst tools: `list_projects`, `get_eta` (how long the planned calls should
+take, from the app's estimates book; no project needed), `check_deliverable`,
+`present_answer` and `save_deliverable`. Every analyst tool gets a required `project_id`;
+none of them spends money or contacts a website (scrapes, live page reads, Semrush pulls and
+decisions stay in the app, behind its unlock). Some build missing local results on first use
+(theme map, gap report, monitoring check, SEO inventory): that runs on this computer at no
+cost, inside the web app. The one tool that writes, `save_deliverable`, only adds the
+checked answer to the project's analyst run history on this computer (`ToolDef.writes`).
 
 **Module scope.** A connection can be limited to some modules (`--modules themes`): it then
 lists only those modules' tools (other modules' tools never reach Claude's context), its
@@ -53,7 +54,13 @@ __all__ = [
 ]
 
 MAX_DELIVERABLE_CHARS: Final = 200_000
-EXTRA_TOOLS: Final = ("list_projects", "check_deliverable", "present_answer", "save_deliverable")
+EXTRA_TOOLS: Final = (
+    "list_projects",
+    "get_eta",
+    "check_deliverable",
+    "present_answer",
+    "save_deliverable",
+)
 MAX_TITLE_CHARS: Final = 200
 
 # The tools whose answers can carry verbatim page text. Decided per tool from what each
@@ -158,6 +165,17 @@ How to work:
    hidden), and every tool refuses them. When the user asks about one, say plainly that it
    can only be worked on in the app itself; never guess its contents.
 
+ETA first (so the user never wonders whether anything is stuck):
+- Before doing work that needs tools, plan the calls and call get_eta with them (one entry
+  per planned call, or the card_id when you answer an action card). The very first line of
+  your reply must be the line it returns, for example "ETA: about 30 seconds (4 lookups)".
+  Nothing comes before it. This line does not count against the one short sentence allowed
+  around present_answer's rendered_markdown.
+- When a step takes longer than its estimate, say so in one short line ("This is taking
+  longer than usual: still reading the gap report.") and carry on; if the plan grows, give
+  the new ETA the same way.
+- A reply that needs no tools needs no ETA line.
+
 How to present answers to the user (readability comes first):
 - Give every answer with facts through present_answer: choose its type (answer, overview,
   findings, comparison, page_review, changes, keywords), a short title, a 1-3 sentence summary,
@@ -213,6 +231,35 @@ def _with_project(schema: dict[str, object]) -> dict[str, object]:
     ]
     out["additionalProperties"] = False
     return out
+
+
+_ETA_SCHEMA: Final[dict[str, object]] = {
+    "type": "object",
+    "properties": {
+        "tools": {
+            "type": "array",
+            "items": {"type": "string", "minLength": 1, "maxLength": 80},
+            "maxItems": 50,
+            "description": "The tools you plan to call, once per planned call",
+        },
+        "card_id": {
+            "type": "string",
+            "maxLength": 80,
+            "description": "Optional: an action card's id, to estimate every tool it uses",
+        },
+        "kind": {
+            "type": "string",
+            "maxLength": 120,
+            "description": "Optional: an app job kind, such as theme_map or scrape",
+        },
+        "units": {
+            "type": "number",
+            "minimum": 0,
+            "description": "Optional: units of work for kind (websites, pages ...), default 1",
+        },
+    },
+    "additionalProperties": False,
+}
 
 
 def _title(name: str) -> str:
@@ -314,6 +361,19 @@ def definitions(scope: Scope = None) -> list[ToolDef]:
             "(batches done, pages, the current message) and the estimated wait. Takes no "
             "arguments. Read-only: it does not start or change anything.",
             {"type": "object", "properties": {}, "additionalProperties": False},
+        )
+    )
+    out.append(
+        ToolDef(
+            "get_eta",
+            "Get ETA",
+            "How long the work you plan should take, from how long these tools took on this "
+            "app before. Give the tools you plan to call (one entry per call), or an action "
+            "card's id, or one of the app's job kinds (theme_map, gaps, monitoring_check, "
+            "scrape with units = pages ...). Returns seconds, plain words and the ready line "
+            '"ETA: about 30 seconds (4 lookups)" to start your reply with. Takes no project; '
+            "read-only and instant.",
+            copy.deepcopy(_ETA_SCHEMA),
         )
     )
     from src.modules.mcp_server.templates import TYPES, PresentInput

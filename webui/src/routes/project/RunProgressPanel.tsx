@@ -26,6 +26,7 @@ import {
 import { StatusBar } from '../../components/StatusBar';
 import { HelpTip, StatusTag } from '../../components/bits';
 import { PROJECTS, describeLogMessage, describeStageReason, formatDate } from '../../vocabulary';
+import { Countdown } from '../../components/Eta';
 
 const TEXT = PROJECTS.progressView;
 
@@ -357,6 +358,9 @@ export function RunProgress({ project, site, run, active }: { project: Project; 
   return (
     <Space direction="vertical" size={12} style={{ width: '100%' }}>
       {batches.error ? <Alert type="warning" showIcon message={batches.error.message} /> : null}
+      {active && batches.data?.eta_seconds != null ? (
+        <Countdown key={batches.data.eta_seconds} seconds={batches.data.eta_seconds} />
+      ) : null}
       <Table<BatchProgress>
         rowKey="number"
         size="small"

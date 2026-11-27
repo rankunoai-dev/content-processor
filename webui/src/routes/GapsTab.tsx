@@ -24,6 +24,7 @@ import { DownloadMenu } from '../components/DownloadMenu';
 import { GapSettingsCard } from './GapSettingsCard';
 import { QueryState } from '../components/QueryState';
 import { GAP_SETTINGS, GAPS } from '../vocabulary';
+import { ActionEta } from '../components/Eta';
 
 const STATUSES: FindingStatus[] = ['open', 'accepted', 'done', 'dismissed'];
 
@@ -171,6 +172,7 @@ export function GapsTab({ project, token }: { project: Project; token: string | 
                   {build.isPending ? GAPS.building : r === null ? GAPS.build : GAPS.rebuild}
                 </Button>
               </Tooltip>
+              <ActionEta kind="gaps" units={project.sites.length} pending={build.isPending} />
               {r !== null ? (
                 <DownloadMenu projectId={project.project_id} reportKey="gaps" />
               ) : null}

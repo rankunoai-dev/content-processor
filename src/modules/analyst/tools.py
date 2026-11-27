@@ -677,7 +677,92 @@ def _surrounding(
     }
 
 
+def _live_page(play: Playground, url: str, *, facts_only: bool = False) -> dict[str, Any] | None:
+    """A live read of the page when its website is an unscraped competitor, else None.
+
+    Raises `ToolError` when the page may not or could not be read (plain words). Pages
+    downloaded count against the run's live-read cap; cached pages do not.
+    """
+    from src.core.config import get_settings
+    from src.modules.content_processor.live import LiveRefusal, live_reader
+
+    try:
+        website = play.website_of_url(url)
+    except ScopeError as exc:
+        raise ToolError(str(exc)) from exc
+    if play.site_data(website) is not None:
+        return None
+    if play.role_in_run(website) == "client":
+        msg = f"{website.name} has no finished scrape with its knowledge space built yet"
+        raise ToolError(msg)
+    settings = get_settings()
+    if not play.allow_live:
+        msg = (
+            f"{website.name} is not scraped, and this connection never contacts websites: "
+            "start a focused scan of it in the app"
+        )
+        raise ToolError(msg)
+    if not settings.cp_live_read_enabled:
+        msg = (
+            f"{website.name} is not scraped and live reads are switched off (CP_LIVE_READ_ENABLED)"
+        )
+        raise ToolError(msg)
+    reader = play.live or live_reader()
+    page = reader.cached(url)
+    if page is None:
+        cap = settings.cp_live_read_max_pages_per_run
+        if play.live_reads >= cap:
+            msg = (
+                f"{website.name} is not scraped and this run already read {cap} pages live; "
+                "start a focused scan of it for more"
+            )
+            raise ToolError(msg)
+        play.live_reads += 1
+        try:
+            page = reader.read(url, use_cache=False)
+        except LiveRefusal as exc:
+            raise ToolError(f"{website.name} is not scraped and {exc}") from exc
+    ref = play.ledger.fact(
+        page.final_url,
+        kind="live_page",
+        website=website.key,
+        title=page.title or page.final_url,
+        url=page.final_url,
+        text=page.text[:4_000],
+    )
+    when = page.fetched_at.strftime("%d %b %Y %H:%M UTC")
+    out: dict[str, Any] = {
+        "website": website.key,
+        "not_scraped": True,
+        "source": "live read (not scraped)",
+        "ref": ref,
+        "facts": {
+            "url": page.final_url,
+            "status": page.status,
+            "title": page.title,
+            "meta_description": page.meta_description,
+            "h1": page.h1,
+            "headings": page.headings,
+            "word_count": page.word_count,
+            "schema_types": page.schema_types,
+            "ctas": [c.model_dump() for c in page.ctas[:12]],
+        },
+        "notes": [
+            f"{website.name} is not scraped: this page was read live on {when}"
+            + (" (from the live cache)" if page.from_cache else "")
+            + "; the text is its main text only, with no scrape history, page facts or "
+            "change tracking. Say 'not scraped' when you cite it."
+        ],
+    }
+    if not facts_only:
+        out["text"] = _clip(page.text, 8_000)
+    return out
+
+
 def _get_page(play: Playground, args: UrlInput) -> dict[str, Any]:
+    live = _live_page(play, args.url)
+    if live is not None:
+        return live
     data = _page_data(play, args.url)
     store = play.open_store(data)
     try:
@@ -722,6 +807,9 @@ def _get_page(play: Playground, args: UrlInput) -> dict[str, Any]:
 
 
 def _page_facts(play: Playground, args: UrlInput) -> dict[str, Any]:
+    live = _live_page(play, args.url, facts_only=True)
+    if live is not None:
+        return live
     data = _page_data(play, args.url)
     stamp = _stamp_for(play, data, args.url)
     if stamp is None:
@@ -1933,7 +2021,9 @@ TOOLS: dict[str, ToolSpec] = {
             "get_page",
             "content",
             "Every captured section of one page in reading order (each with a `ref`), plus the "
-            "page's facts: title, description, headings, structured data, CTAs, dates.",
+            "page's facts: title, description, headings, structured data, CTAs, dates. For a "
+            "competitor that is not scraped, the page is read live (main text and facts, "
+            "marked `not_scraped`; a few pages per run).",
             UrlInput,
             _get_page,
         ),

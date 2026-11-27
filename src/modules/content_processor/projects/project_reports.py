@@ -41,6 +41,7 @@ import re
 import shutil
 import tempfile
 import threading
+import time
 import zipfile
 from collections.abc import Sequence
 from dataclasses import dataclass, field
@@ -49,7 +50,14 @@ from pathlib import Path
 from typing import TYPE_CHECKING, Any
 
 from src.core.config import get_settings
-from src.modules.content_processor.analysis.overlap import find_overlaps, r2a_table, r2b_table
+from src.core.eta import Eta, eta_book
+from src.modules.content_processor.analysis.overlap import (
+    OverlapConfig,
+    OverlapPair,
+    find_overlaps,
+    r2a_table,
+    r2b_table,
+)
 from src.modules.content_processor.analysis.semantic import (
     SemanticConfig,
     SemanticResult,
@@ -57,11 +65,23 @@ from src.modules.content_processor.analysis.semantic import (
     analyse_semantic,
     load_stamps,
 )
-from src.modules.content_processor.analysis.semantic_report import semantic_tables, write_tables
+from src.modules.content_processor.analysis.semantic_report import (
+    ALL_PAGES_COMMENTS,
+    DUPLICATION_GROUPS_COMMENTS,
+    DUPLICATION_PAGES_COMMENTS,
+    SIMILAR_CONTENT_COMMENTS,
+    PageSeo,
+    SeoContext,
+    add_header_comments,
+    join_key,
+    semantic_tables,
+    write_tables,
+)
 from src.modules.content_processor.analysis.topics import (
     TopicResult,
     facts_from_records,
     find_topics,
+    is_time_bound_url,
     topic_rows,
     topic_tables,
 )
@@ -94,7 +114,9 @@ __all__ = [
     "ReportSource",
     "BuildStatus",
     "build_project_reports",
+    "build_eta",
     "build_status",
+    "report_units",
     "start_project_reports",
     "project_report_files",
     "project_reports",
@@ -113,6 +135,24 @@ _DUP_NOTES: tuple[tuple[str, str], ...] = (
         "client's websites (for example the main site and a brand).",
     ),
     ("Duplicate groups (80%+)", "Pages that are all near-copies of one another."),
+    (
+        "Partial overlap (50-80%)",
+        "Page pairs whose text is 50% to 80% the same (same measure as above): a section or "
+        "a large part reused, with each page also saying things of its own. Not duplicates: "
+        "check whether the shared part should live on one page and be linked from the other. "
+        "Pairs already on the 80%+ sheet are not repeated here. pair_kind: 'content' pairs "
+        "come first; 'press releases (shared template)' are two news or press pages sharing "
+        "their standard wording (for example monthly distribution notices), listed after them.",
+    ),
+    (
+        "Contained pages (80%+ inside)",
+        "A shorter page whose text is 80% or more inside a longer page (containment), while "
+        "the two pages share less than 50% overall, so neither sheet above lists them. "
+        "'inside' says which page is contained, and how much of it. Often a summary or teaser "
+        "page repeating part of a full page: keep one, or give the short page its own content. "
+        "Limit: a very short page inside a very long one (overall overlap under 20%) can be "
+        "missed.",
+    ),
     (
         "Matching content, page by page",
         "In the project report workbook (<project>_project_report.xlsx): every page with its "
@@ -320,6 +360,53 @@ def _semantic_config() -> SemanticConfig:
     )
 
 
+def seo_context(store: ProjectStore, project_id: str) -> SeoContext | None:
+    """Each page's buying stage (theme map) and search, GA4 and link figures (page report).
+
+    None when the project has neither; a part that cannot be read is left out.
+    """
+    funnel: dict[str, str] = {}
+    pages: dict[str, PageSeo] = {}
+    sources: list[str] = []
+    try:
+        from src.modules.theming.service import theme_store
+
+        theme_map = theme_store(store).latest(project_id)
+    except Exception:  # noqa: BLE001 - an optional input; the workbook builds without it
+        theme_map = None
+    if theme_map is not None:
+        funnel = {join_key(p.url): p.funnel_stage for p in theme_map.pages}
+        sources.append(f"buying stages from the theme map of {theme_map.built_at:%d %b %Y}")
+    try:
+        from src.modules.research.service import research_store
+
+        report = research_store(store).latest_pages(project_id)
+    except Exception:  # noqa: BLE001 - an optional input
+        report = None
+    if report is not None:
+        for row in report.pages:
+            pages[join_key(row.url)] = PageSeo(
+                keywords=row.keywords,
+                best_position=row.best_position,
+                visits=round(row.visits, 1),
+                gsc_clicks=row.gsc_clicks,
+                gsc_impressions=row.gsc_impressions,
+                ga_conversions=row.ga_conversions,
+                ga_sessions=row.ga_sessions,
+                inbound_links=row.inbound_body_links,
+                pagerank=row.pagerank,
+            )
+        parts = ["search data"]
+        if report.gsc_period:
+            parts.append("Search Console")
+        if report.ga4_snapshot_id:
+            parts.append("GA4")
+        sources.append(f"{', '.join(parts)} from the page report of {report.built_at:%d %b %Y}")
+    if not funnel and not pages:
+        return None
+    return SeoContext(pages=pages, funnel=funnel, source="; ".join(sources))
+
+
 def _build_semantic(
     folder: Path,
     prefix: str,
@@ -330,6 +417,7 @@ def _build_semantic(
     *,
     enabled: bool | None,
     embedder: Embedder | None,
+    seo: SeoContext | None = None,
 ) -> dict[str, Any]:
     """Write the semantic workbook; on any failure the bundle still builds, with a note."""
     if enabled is None:
@@ -350,9 +438,15 @@ def _build_semantic(
             )
         finally:
             cache.close()
-        tables = semantic_tables(result)
-        write_xlsx(
-            folder / f"{prefix}_semantic_similarity.xlsx", [*tables, _sources_table(clients)]
+        tables = semantic_tables(result, seo)
+        xlsx_path = folder / f"{prefix}_semantic_similarity.xlsx"
+        write_xlsx(xlsx_path, [*tables, _sources_table(clients)])
+        add_header_comments(
+            xlsx_path,
+            {
+                "Similar content": SIMILAR_CONTENT_COMMENTS,
+                "All pages": ALL_PAGES_COMMENTS,
+            },
         )
         write_tables(folder / f"{prefix}_semantic_similarity.json", tables)
     except Exception as exc:  # noqa: BLE001 - the rest of the bundle is still useful
@@ -375,6 +469,39 @@ def _duplication_tables(
     across = sum(1 for r in pairs.rows if r["across_websites"] == "yes")
     summary = {**overlap.summary(), "pairs_across_websites": across}
     summary.pop("skipped", None)
+
+    # 50-80%: the same measure one band lower, without the pairs already listed above.
+    wide = find_overlaps(records, OverlapConfig(threshold=PARTIAL_LOW))
+    wide.pairs = [p for p in wide.pairs if p.jaccard < STRICT_DUPLICATE]
+    partial = _with_websites(r2b_table(wide), websites, pairs=True)
+    for row in partial.rows:
+        row["shared_spans"] = _preview(str(row.get("shared_spans") or ""))
+    partial.name = "Partial overlap (50-80%)"
+    _mark_kinds(partial)
+
+    # A short page inside a longer one: containment 80%+, overall overlap under 50%.
+    inside = find_overlaps(records, OverlapConfig(metric="containment", threshold=CONTAINED_MIN))
+    inside.pairs = [p for p in inside.pairs if p.jaccard < PARTIAL_LOW]
+    contained = _with_websites(r2b_table(inside), websites, pairs=True)
+    for row, pair in zip(contained.rows, _sorted_like(contained.rows, inside.pairs), strict=True):
+        row["shared_spans"] = _preview(str(row.get("shared_spans") or ""))
+        row["inside"] = _inside_words(pair)
+    contained.columns = ["inside", *contained.columns]
+    contained.rows.sort(
+        key=lambda r: (
+            -max(
+                float(str(r.get("containment_a_in_b_pct") or 0)),
+                float(str(r.get("containment_b_in_a_pct") or 0)),
+            )
+        )
+    )
+    contained.name = "Contained pages (80%+ inside)"
+    _mark_kinds(contained)
+    summary["partial_pairs_50_80"] = len(partial.rows)
+    summary["partial_pairs_press_template"] = sum(
+        1 for r in partial.rows if r["pair_kind"] == PRESS_PAIR
+    )
+    summary["contained_pairs"] = len(contained.rows)
     notes = Table(
         name="How to read",
         columns=["Item", "Meaning"],
@@ -382,7 +509,46 @@ def _duplication_tables(
         wrap_columns=frozenset({"Meaning"}),
         widths={"Item": 30, "Meaning": 110},
     )
-    return [pairs, groups, notes], summary
+    return [pairs, groups, partial, contained, notes], summary
+
+
+PRESS_PAIR = "press releases (shared template)"
+CONTENT_PAIR = "content"
+
+
+def _mark_kinds(table: Table) -> None:
+    """A first column telling content pairs from press releases sharing a template.
+
+    Two news or press pages (announcements, distribution notices) share boilerplate by
+    design; they are listed after the content pairs, never left out.
+    """
+    for row in table.rows:
+        both_press = is_time_bound_url(str(row.get("url_a", ""))) and is_time_bound_url(
+            str(row.get("url_b", ""))
+        )
+        row["pair_kind"] = PRESS_PAIR if both_press else CONTENT_PAIR
+    table.rows.sort(key=lambda r: r["pair_kind"] == PRESS_PAIR)  # stable: order kept within
+    table.columns = ["pair_kind", *[c for c in table.columns if c != "pair_kind"]]
+
+
+STRICT_DUPLICATE = 0.8
+PARTIAL_LOW = 0.5
+CONTAINED_MIN = 0.8
+
+
+def _sorted_like(
+    rows: Sequence[dict[str, Cell]], pairs: Sequence[OverlapPair]
+) -> list[OverlapPair]:
+    """The pairs in the order `_with_websites` left the rows."""
+    by_urls = {(p.a.url, p.b.url): p for p in pairs}
+    return [by_urls[(str(r["url_a"]), str(r["url_b"]))] for r in rows]
+
+
+def _inside_words(pair: OverlapPair) -> str:
+    """'A inside B (92% of A)': which page is contained, and how much of it."""
+    if pair.containment_a_in_b >= pair.containment_b_in_a:
+        return f"A inside B ({pair.containment_a_in_b * 100:.0f}% of A)"
+    return f"B inside A ({pair.containment_b_in_a * 100:.0f}% of B)"
 
 
 def _preview(text: str) -> str:
@@ -432,10 +598,19 @@ def build_project_reports(
         topics = find_topics(facts_from_records(records, websites))
         _write_topics(tmp, prefix, topics, used)
         dup_sheets, duplication = _duplication_tables(records, websites)
-        write_xlsx(tmp / f"{prefix}_duplication.xlsx", [*dup_sheets, _sources_table(used)])
+        dup_xlsx = tmp / f"{prefix}_duplication.xlsx"
+        write_xlsx(dup_xlsx, [*dup_sheets, _sources_table(used)])
+        add_header_comments(
+            dup_xlsx,
+            {
+                "Duplicate pages (80%+)": DUPLICATION_PAGES_COMMENTS,
+                "Duplicate groups (80%+)": DUPLICATION_GROUPS_COMMENTS,
+            },
+        )
         duplication["project_report"] = _write_project_report(
             tmp / f"{prefix}_project_report.xlsx", clients, records
         )
+        semantic_started = time.monotonic()
         semantic_summary = _build_semantic(
             tmp,
             prefix,
@@ -445,7 +620,12 @@ def build_project_reports(
             websites,
             enabled=semantic,
             embedder=embedder,
+            seo=seo_context(store, project_id),
         )
+        if "skipped" not in semantic_summary:
+            eta_book(store.root).record(
+                "semantic_workbook", time.monotonic() - semantic_started, len(records)
+            )
 
         competitor_counts: dict[str, object] = {}
         if include_competitors and competitors:
@@ -553,6 +733,8 @@ class BuildStatus:
     started_at: datetime
     include_competitors: bool
     error: str = ""
+    units: float = 0.0
+    """Pages the build reads (for its time estimate)."""
 
 
 _STATUS: dict[str, BuildStatus] = {}
@@ -562,6 +744,20 @@ def build_status(project_id: str) -> BuildStatus | None:
     """The running build, or the last failed one (None when the last build succeeded)."""
     with _LOCKS_GUARD:
         return _STATUS.get(project_id)
+
+
+def report_units(sources: Sequence[ReportSource], include_competitors: bool) -> int:
+    """Pages a project report would read: the client's, plus the competitors' when asked."""
+    return sum(
+        s.pages
+        for s in sources
+        if s.records is not None and (s.role == "client" or include_competitors)
+    )
+
+
+def build_eta(store: ProjectStore, status: BuildStatus) -> Eta:
+    """How long the whole build of `status` should take (kind `project_reports`, per page)."""
+    return eta_book(store.root).estimate("project_reports", status.units)
 
 
 def start_project_reports(
@@ -581,11 +777,15 @@ def start_project_reports(
     no client website has a finished scrape or a build runs.
     """
     project = store.get(project_id)
-    if not any(s.role == "client" and s.records for s in report_sources(store, project)):
+    sources = report_sources(store, project)
+    if not any(s.role == "client" and s.records for s in sources):
         msg = "None of the client's websites has a finished scrape yet."
         raise ValueError(msg)
     status = BuildStatus(
-        building=True, started_at=datetime.now(UTC), include_competitors=include_competitors
+        building=True,
+        started_at=datetime.now(UTC),
+        include_competitors=include_competitors,
+        units=float(report_units(sources, include_competitors)),
     )
     with _LOCKS_GUARD:
         current = _STATUS.get(project_id)
@@ -601,10 +801,15 @@ def start_project_reports(
         builder = build
 
     def run() -> None:
+        started = time.monotonic()
         try:
             outcome = builder(store.root, project_id, include_competitors, built_by)
             _keep_log(_reports_root(store, project_id), status.started_at, outcome)
             error = "" if outcome.ok else f"The report could not be built: {outcome.reason}"
+            if outcome.ok:
+                eta_book(store.root).record(
+                    "project_reports", time.monotonic() - started, status.units
+                )
         except Exception as exc:  # noqa: BLE001 - shown to the person who asked
             error = f"The report could not be built: {str(exc)[:300]}"
         with _LOCKS_GUARD:

@@ -33,6 +33,7 @@ from fastapi import FastAPI, Header, HTTPException, Query, Request
 from fastapi.responses import FileResponse
 from pydantic import Field, ValidationError
 
+from src.core.eta import eta_book, eta_label
 from src.core.logger import get_logger
 from src.core.schemas import StrictModel
 from src.modules.content_processor.knowledge.embedders import Embedder
@@ -55,10 +56,12 @@ from src.modules.content_processor.projects.models import (
 )
 from src.modules.content_processor.projects.project_reports import (
     ProjectReport,
+    build_eta,
     build_status,
     project_report_files,
     project_reports,
     report_sources,
+    report_units,
     start_project_reports,
     zip_project_report,
 )
@@ -124,6 +127,11 @@ class SiteOut(StrictModel):
     url_count: int
     last_run: RunState | None = None
     namespace: str
+    eta_seconds: float | None = Field(
+        default=None,
+        description="seconds the latest scrape still needs when it is queued or running",
+    )
+    eta_label: str = Field(default="", description="the same in plain words")
 
 
 class ProjectOut(StrictModel):
@@ -223,6 +231,12 @@ class QueueItem(StrictModel):
     site_name: str
     position: int = Field(description="place in the waiting line (1 runs next); 0 otherwise")
     wait_s: float = Field(description="rough wait before it starts, in seconds")
+    wait_label: str = Field(default="", description="the wait in plain words")
+    eta_s: float = Field(
+        default=0.0,
+        description="seconds the scrape itself needs once it runs (running: the time left now)",
+    )
+    eta_label: str = Field(default="", description="the same in plain words")
 
 
 class QueueOut(StrictModel):
@@ -232,6 +246,10 @@ class QueueOut(StrictModel):
     waiting: list[QueueItem]
     ready: list[QueueItem]
     seconds_per_url: float
+    total_s: float = Field(
+        default=0.0, description="seconds until the running and every waiting scrape are done"
+    )
+    total_label: str = Field(default="", description="the same in plain words")
     email_sends: bool = Field(description="False: emails are saved to the outbox, not sent")
     ready_hours: float = Field(description="a scrape whose turn came is cancelled after this")
 
@@ -390,6 +408,14 @@ class ProjectReportsOut(StrictModel):
     building: bool = False
     building_since: datetime | None = None
     last_error: str = ""
+    eta_seconds: float | None = Field(
+        default=None, description="seconds the running build should still take (None: idle)"
+    )
+    eta_label: str = Field(default="", description="the same in plain words ('' when idle)")
+    estimate_seconds: float | None = Field(
+        default=None, description="how long a new build of the client's websites usually takes"
+    )
+    estimate_label: str = ""
 
 
 def _report_out(report: ProjectReport, files: dict[str, Path]) -> ProjectReportOut:
@@ -518,7 +544,8 @@ def register_project_routes(
 ) -> None:
     """Add the project and knowledge routes to the app (before its catch-all routes)."""
     attempts = limiter or AttemptLimiter()
-    register_run_progress_routes(app, store=store)  # live batches, pages and log of a run
+    # live batches, pages, log and time left of a run
+    register_run_progress_routes(app, store=store, eta=runner.run_eta)
 
     def project(project_id: str) -> ProjectRecord:
         try:
@@ -538,7 +565,11 @@ def register_project_routes(
     def site_out(record: ProjectRecord, s: SiteRecord) -> SiteOut:
         runs = store.runs(record.project_id, s.site_id)
         main = record.main_site()
+        latest = runs[0] if runs else None
+        eta = runner.run_eta(latest) if latest is not None and latest.status in RUN_ACTIVE else None
         return SiteOut(
+            eta_seconds=round(eta.seconds) if eta is not None else None,
+            eta_label=eta.label if eta is not None else "",
             site_id=s.site_id,
             name=s.name,
             role=s.role,
@@ -854,13 +885,19 @@ def register_project_routes(
                 site_name=e.site_name,
                 position=e.position,
                 wait_s=round(e.wait_s),
+                wait_label=eta_label(e.wait_s) if e.position else "",
+                eta_s=round(e.eta_s),
+                eta_label=eta_label(e.eta_s),
             )
 
+        total = sum(e.eta_s for e in running) + sum(e.eta_s for e in waiting)
         return QueueOut(
             running=[item(e) for e in running],
             waiting=[item(e) for e in waiting],
             ready=[item(e) for e in ready],
             seconds_per_url=round(rate_memo.get(), 1),
+            total_s=round(total),
+            total_label=eta_label(total) if running or waiting else "",
             email_sends=runner.email_sends,
             ready_hours=runner.ready_hours,
         )
@@ -1016,13 +1053,22 @@ def register_project_routes(
     def reports_out(project_id: str) -> ProjectReportsOut:
         record = project(project_id)
         status = build_status(project_id)
+        sources = report_sources(store, record)
+        building = status is not None and status.building
+        left: float | None = None
+        if status is not None and building:
+            elapsed = (datetime.now(UTC) - status.started_at).total_seconds()
+            left = round(build_eta(store, status).left(elapsed))
+        estimate = eta_book(store.root).estimate("project_reports", report_units(sources, False))
         return ProjectReportsOut(
-            building=bool(status and status.building),
-            building_since=status.started_at if status and status.building else None,
+            building=building,
+            building_since=status.started_at if status is not None and building else None,
             last_error=status.error if status else "",
-            sources=[
-                ReportSourceOut.model_validate(s.as_dict()) for s in report_sources(store, record)
-            ],
+            eta_seconds=left,
+            eta_label=eta_label(left) if left is not None else "",
+            estimate_seconds=round(estimate.seconds),
+            estimate_label=estimate.label,
+            sources=[ReportSourceOut.model_validate(s.as_dict()) for s in sources],
             reports=[
                 _report_out(r, project_report_files(store, project_id, r.stamp))
                 for r in project_reports(store, project_id)

@@ -39,6 +39,10 @@ export interface BatchesPage {
   offset: number;
   current_batch: number | null;
   items: BatchProgress[];
+  /** Time the scrape still needs while queued or running (null otherwise). */
+  eta_seconds?: number | null;
+  eta_label?: string;
+  seconds_per_page?: number;
 }
 
 export interface UrlRow {

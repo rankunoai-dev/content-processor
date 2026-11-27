@@ -40,6 +40,7 @@ import { AnalyticsCard } from './AnalyticsCard';
 import { BacklinksCard } from './BacklinksCard';
 import { GscCard, PageReportCard } from './PageReport';
 import { SuggestedCompetitors } from './SuggestedCompetitors';
+import { ActionEta } from '../components/Eta';
 
 function websitesOf(project: Project) {
   return project.sites
@@ -156,6 +157,7 @@ function PullCard({ project, token }: { project: Project; token: string | null }
               >
                 {pull.isPending ? RESEARCH.pulling : RESEARCH.pull}
               </Button>
+              <ActionEta kind="research_pull" units={project.sites.length} pending={pull.isPending} />
             </Space>
           )
         }

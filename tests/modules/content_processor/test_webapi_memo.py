@@ -50,6 +50,6 @@ def test_queue_route_reads_the_rate_once_per_window(tmp_path: Path) -> None:
     )
     for _ in range(5):
         assert client.get("/api/queue").status_code == 200
-    # `runner.queue()` reads the rate itself once per request (the runner is not ours to
-    # change); the route's own read happens once for all five polls instead of five times.
-    assert reads[0] == 5 + 1
+    # `runner.queue()` keeps its own 30 s copy of the rate (`history_rate`) and the route
+    # memoises its read: five polls read it twice in all, not once per poll.
+    assert reads[0] == 2

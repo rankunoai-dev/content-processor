@@ -51,6 +51,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from src.core.config import REPO_ROOT
+from src.core.eta import eta_book
 from src.core.logger import get_logger
 from src.modules.content_processor.knowledge.federated import space_namespace
 from src.modules.content_processor.projects.models import (
@@ -61,6 +62,7 @@ from src.modules.content_processor.projects.models import (
     RunState,
 )
 from src.modules.content_processor.projects.notify import Notifier, check_email, hide_email
+from src.modules.content_processor.projects.scrape_eta import ScrapeEta, queue_etas, run_eta
 from src.modules.content_processor.projects.store import ProjectNotFoundError, ProjectStore
 from src.modules.content_processor.projects.verdicts import rescrape_urls
 from src.modules.content_processor.scheduler.capture_journal import saved_capture_count
@@ -124,11 +126,14 @@ def build_scope(
     *,
     tenant_id: str = DEFAULT_TENANT,
     lite: bool = False,
+    focus: bool = False,
 ) -> dict[str, object]:
     """The run scope for a batch: public pages of the URLs' sites, free tiers only, $0.
 
     A lite scan (`lite`) downloads the listed pages only: no linked files or images
-    are followed and no browser is used (plain and Chrome-like downloads, T1-T2).
+    are followed and no browser is used (plain and Chrome-like downloads, T1-T2). A
+    focused scan (`lite` and `focus`: a few key pages) may also open them in the
+    browser, so pages built by scripts are read in full.
     """
     hosts = sorted({_site(u) for u in urls if _site(u)})
     return {
@@ -144,7 +149,9 @@ def build_scope(
             "approved_at": datetime.now(UTC).isoformat(),
             "hosts": hosts,
         },
-        "access_tier_ceiling": "T2_IMPERSONATED_HTTP" if lite else "T3_FIDELITY_BROWSER",
+        "access_tier_ceiling": (
+            "T2_IMPERSONATED_HTTP" if lite and not focus else "T3_FIDELITY_BROWSER"
+        ),
         "locale": "en-US",
         "timezone": "America/New_York",
         "geography": "US",
@@ -155,6 +162,16 @@ def build_scope(
 SKIP_FILE = "skip_fetch.json"
 LITE_FILE = "lite.json"
 """Marks a lite scan's run folder: batches skip the browser and the documents."""
+
+
+def is_focus_scan(folder: Path) -> bool:
+    """True when the run folder's lite scan is a focused scan (it may use the browser)."""
+    try:
+        return bool(json.loads((folder / LITE_FILE).read_text(encoding="utf-8")).get("focus"))
+    except (OSError, ValueError, AttributeError):
+        return False
+
+
 FORCE_FILE = "force_fetch.json"
 CAPTURES_DIR = "captures"
 """The run's saved responses (see `scheduler.capture_journal`); removed when it finishes."""
@@ -171,7 +188,7 @@ def subprocess_command(scope: Path, out: Path, cancel: threading.Event) -> int:
     skip = scope.parent / SKIP_FILE
     extra = ["--skip-fetch", str(skip)] if skip.is_file() else []
     if (scope.parent / LITE_FILE).is_file():
-        extra += ["--no-render", "--no-docs"]
+        extra += ["--no-docs"] if is_focus_scan(scope.parent) else ["--no-render", "--no-docs"]
     force = scope.parent / FORCE_FILE  # pages a reviewer sent back: fetched in full
     extra += ["--force-fetch", str(force)] if force.is_file() else []
     extra += ["--capture-journal", str(scope.parent / CAPTURES_DIR), "--exit-with-parent"]
@@ -247,13 +264,18 @@ def _rank(badge: object) -> int:
 
 @dataclass(frozen=True)
 class QueueEntry:
-    """One scrape in the shared queue: the run, its names, place in line, estimated wait."""
+    """One scrape in the shared queue: the run, its names, place in line, estimated wait.
+
+    `eta_s` is the time the scrape itself still needs once it runs (for the running one,
+    the time left now); it is done in about `wait_s + eta_s`.
+    """
 
     state: RunState
     project_name: str
     site_name: str
     position: int
     wait_s: float
+    eta_s: float = 0.0
 
 
 class ScrapeRunner:
@@ -302,6 +324,7 @@ class ScrapeRunner:
         self._lock = threading.RLock()
         self._badge_cache: dict[Path, tuple[tuple[int, int], dict[str, object]]] = {}
         self._last_created = datetime.min.replace(tzinfo=UTC)
+        self._rate_cache: tuple[float, float] | None = None  # (monotonic time, seconds per URL)
 
     def _default_report(self, records: Path, out_dir: Path) -> int:
         return _report_subprocess(records, out_dir, cancel=self._run_cancel)
@@ -584,13 +607,41 @@ class ScrapeRunner:
             key=lambda s: (not s.jump, s.turn_at or s.created_at, s.created_at),
         )
 
+    def history_rate(self, ttl_s: float = 30.0) -> float:
+        """`seconds_per_url`, re-read at most every `ttl_s` seconds (it reads every run)."""
+        now = time.monotonic()
+        cached = self._rate_cache
+        if cached is not None and now - cached[0] < ttl_s:
+            return cached[1]
+        rate = self.seconds_per_url()
+        self._rate_cache = (now, rate)
+        return rate
+
+    def run_eta(self, state: RunState, *, rate: float | None = None) -> ScrapeEta:
+        """Time left for this scrape: its pages at the measured rate, then reports and space."""
+        book = eta_book(self._store.root)
+        tail = (
+            book.estimate("scrape_reports", state.url_count).seconds
+            + book.estimate("knowledge_index", state.url_count).seconds
+        )
+        running_for = 0.0
+        since = self._active_since
+        if state.status == "running" and since is not None:
+            running_for = (datetime.now(UTC) - since).total_seconds()
+        return run_eta(
+            state,
+            history_rate=self.history_rate() if rate is None else rate,
+            running_for=running_for,
+            tail_seconds=tail,
+        )
+
     def queue(self) -> tuple[list[QueueEntry], list[QueueEntry], list[QueueEntry]]:
         """(running, waiting in order with estimated waits, turn came and not started)."""
         states = [s for s in self._store.all_runs() if s.status in RUN_ACTIVE]
-        rate = self.seconds_per_url()
+        rate = self.history_rate()
         names: dict[tuple[str, str], tuple[str, str]] = {}
 
-        def entry(state: RunState, position: int, wait_s: float) -> QueueEntry:
+        def entry(state: RunState, position: int, wait_s: float, eta_s: float) -> QueueEntry:
             key = (state.project_id, state.site_id)
             if key not in names:
                 try:
@@ -599,16 +650,24 @@ class ScrapeRunner:
                     names[key] = (project.name, site or state.site_id)
                 except ProjectNotFoundError:
                     names[key] = (state.project_id, state.site_id)
-            return QueueEntry(state, *names[key], position=position, wait_s=wait_s)
+            return QueueEntry(state, *names[key], position=position, wait_s=wait_s, eta_s=eta_s)
 
-        running = [entry(s, 0, 0.0) for s in states if s.status == "running"]
-        ahead = sum(max(s.url_count - s.pages_done, 0) for s in states if s.status == "running")
-        waiting = []
-        for position, state in enumerate(self._order(states), 1):
-            waiting.append(entry(state, position, ahead * rate))
-            ahead += state.url_count
+        active = [s for s in states if s.status == "running"]
+        active_etas = [self.run_eta(s, rate=rate) for s in active]
+        ordered = self._order(states)
+        ordered_etas = [self.run_eta(s, rate=rate) for s in ordered]
+        waits, _total = queue_etas(active_etas, ordered_etas)
+        running = [entry(s, 0, 0.0, e.seconds) for s, e in zip(active, active_etas, strict=True)]
+        waiting = [
+            entry(state, position, waits[position - 1], ordered_etas[position - 1].seconds)
+            for position, state in enumerate(ordered, 1)
+        ]
         ready = sorted(
-            (entry(s, 0, 0.0) for s in states if s.status == "ready"),
+            (
+                entry(s, 0, 0.0, self.run_eta(s, rate=rate).seconds)
+                for s in states
+                if s.status == "ready"
+            ),
             key=lambda e: e.state.turn_at or e.state.created_at,
         )
         return running, waiting, ready
@@ -831,6 +890,7 @@ class ScrapeRunner:
                             left,
                             tenant_id=self._tenant,
                             lite=(folder / LITE_FILE).is_file(),
+                            focus=is_focus_scan(folder),
                         ),
                         indent=1,
                     ),
@@ -864,7 +924,11 @@ class ScrapeRunner:
             return
         state = state.model_copy(update={"message": "Writing the reports."})
         self._store.save_run(state)
+        book = eta_book(self._store.root)
+        step_started = time.monotonic()
         code = self._report(merged, folder / "reports")
+        if code == 0:
+            book.record("scrape_reports", time.monotonic() - step_started, state.url_count)
         if cancel.is_set():
             self._finish(state, "cancelled", CANCELLED_MESSAGE)
             return
@@ -885,10 +949,13 @@ class ScrapeRunner:
             }
         )
         self._store.save_run(state)
+        step_started = time.monotonic()
         try:
             built, note = self._knowledge(merged, self.namespace(project_id, site_id))
         except Exception as exc:  # noqa: BLE001 - the reports stand even if this step breaks
             built, note = False, f"stopped on an error: {str(exc)[:200]}"
+        if built:
+            book.record("knowledge_index", time.monotonic() - step_started, state.url_count)
         if cancel.is_set():
             state = state.model_copy(
                 update={
@@ -919,16 +986,18 @@ class ScrapeRunner:
         )
 
     def _finish(self, state: RunState, status: str, message: str) -> None:
-        self._store.save_run(
-            self._credit(state).model_copy(
-                update={
-                    "status": status,
-                    "finished_at": datetime.now(UTC),
-                    "message": message,
-                    "current_attempt": None,
-                }
-            )
+        done = self._credit(state).model_copy(
+            update={
+                "status": status,
+                "finished_at": datetime.now(UTC),
+                "message": message,
+                "current_attempt": None,
+            }
         )
+        self._store.save_run(done)
+        if status == "finished" and done.url_count and done.active_seconds > 0:
+            eta_book(self._store.root).record("scrape", done.active_seconds, done.url_count)
+        self._rate_cache = None  # a finished scrape changes the instance's rate
 
     def _forget(self, folder: Path) -> None:
         """Drop the cached badges of a run's batch files."""

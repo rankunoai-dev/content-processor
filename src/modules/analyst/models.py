@@ -88,6 +88,12 @@ class ActionCard(StrictModel):
     optional_tools: list[str] = Field(default_factory=list)
     prefetch: list[Prefetch] = Field(default_factory=list)
     output_format: str = Field(description="The exact sections and tables of the deliverable")
+    needs_scrape: Literal["client", "all"] = Field(
+        default="client",
+        description="'all': every website must be scraped (page-by-page comparisons); "
+        "'client': competitors without a scrape run on their search, backlink and GA4 data, "
+        "marked 'not scraped', with key pages read live",
+    )
 
 
 class Preflight(StrictModel):
@@ -100,6 +106,10 @@ class Preflight(StrictModel):
     warnings: list[str] = Field(default_factory=list, description="The run goes ahead, weaker")
     tools: list[str] = Field(default_factory=list, description="Tools the run may call")
     missing_tools: list[str] = Field(default_factory=list, description="Optional tools not built")
+    not_scraped: list[str] = Field(
+        default_factory=list,
+        description="Competitors without a scrape the run goes ahead without (website keys)",
+    )
 
 
 class Verification(StrictModel):

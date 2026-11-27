@@ -1418,6 +1418,10 @@ export const LITE = {
   tag: 'Lite scan',
   latest: (when: string, basis: string) => `Latest: ${when}, ${basis}.`,
   sitemapNote: (note: string) => `Sitemap: ${note}.`,
+  focus: 'Focused scan (key pages only)',
+  focusHelp:
+    'Scrapes only the pages that matter now: the home page, the pages that rank in the search data and the pages most linked from other websites (up to 20). A minute or two once its turn in the queue comes.',
+  focusQueued: (n: number) => `Focused scan queued: ${n.toLocaleString()} key pages.`,
   section: 'Section',
   pages: 'Pages in sitemap',
   sampled: 'Sampled',
@@ -1877,6 +1881,11 @@ export const ANALYST = {
   ready: 'Ready to run.',
   notReady: 'This card cannot run yet:',
   warnings: 'Worth knowing:',
+  notScraped: 'Not scraped',
+  notScrapedHelp:
+    'These competitors run on their search, backlink and GA4 data only, and their key pages are read live. Every statement about them is marked "not scraped". A focused scan adds their key pages to the project.',
+  focusScan: 'Start a focused scan',
+  focusQueued: (name: string, n: number) => `Focused scan of ${name} queued: ${n.toLocaleString()} key pages.`,
   run: 'Run',
   started: 'The card is running. It appears in the list below.',
   needsUnlock: 'Unlock the project with its password to run cards.',
@@ -2624,3 +2633,20 @@ export const CONNECTIONS = {
     ga4: 'Google Analytics 4',
   } as Record<string, string>,
 };
+/** Time estimates shown next to slow buttons and on running jobs. */
+export const ETA = {
+  eta: (label: string) => `ETA: ${label}`,
+  left: (label: string) => `${label} left`,
+  usually: (label: string) => `Usually ${label}`,
+  longer: 'Taking longer than usual; still working',
+  fewSeconds: 'a few seconds',
+  seconds: (n: number) => `about ${n} seconds`,
+  minutes: (n: number) => (n === 1 ? 'about 1 minute' : `about ${n} minutes`),
+  hours: (n: number) => (n === 1 ? 'about 1 hour' : `about ${n} hours`),
+  measured: (n: number) => `Measured: the middle of the last ${n} times on this app`,
+  starting: 'A starting estimate: this job has not been timed on this app yet',
+  queueTotal: (label: string) => `Whole queue: ${label}`,
+  timeLeft: 'Time left',
+  reportsUsually: (label: string) => `A new build usually takes ${label}`,
+};
+
