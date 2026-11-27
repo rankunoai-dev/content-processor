@@ -23,6 +23,7 @@ import { useBuildThemes, useThemeMap, type Theme, type ThemeMap } from '../api/t
 import { DownloadMenu } from '../components/DownloadMenu';
 import { QueryState } from '../components/QueryState';
 import { THEMES } from '../vocabulary';
+import { ActionEta } from '../components/Eta';
 
 const STAGES = ['learn', 'compare', 'decide', 'onboard', 'support', 'unknown'];
 const OWNERSHIP_ORDER = ['client_gap', 'competitor_led', 'contested', 'client_owned', 'client_only'];
@@ -182,6 +183,7 @@ export function ThemesTab({ project, token }: { project: Project; token: string 
                   {build.isPending ? THEMES.building : m === null ? THEMES.build : THEMES.rebuild}
                 </Button>
               </Tooltip>
+              <ActionEta kind="theme_map" units={project.sites.length} pending={build.isPending} />
               {m !== null ? (
                 <DownloadMenu projectId={project.project_id} reportKey="themes" />
               ) : null}

@@ -36,6 +36,7 @@ import { DownloadMenu } from '../components/DownloadMenu';
 import { RecrawlCard } from './RecrawlCard';
 import { QueryState } from '../components/QueryState';
 import { MONITORING, RECRAWL, THEMES } from '../vocabulary';
+import { ActionEta } from '../components/Eta';
 
 const RESCRAPE_DAYS = [0, 1, 3, 7, 14, 30];
 
@@ -329,6 +330,7 @@ export function MonitoringTab({ project, token }: { project: Project; token: str
                   {run.isPending ? MONITORING.running : MONITORING.run}
                 </Button>
               </Tooltip>
+              <ActionEta kind="monitoring_check" units={project.sites.length} pending={run.isPending} />
               {c !== null ? (
                 <DownloadMenu projectId={project.project_id} reportKey="monitoring" />
               ) : null}

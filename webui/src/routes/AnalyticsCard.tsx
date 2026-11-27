@@ -19,6 +19,7 @@ import {
 } from '../api/analytics';
 import { QueryState } from '../components/QueryState';
 import { ANALYTICS } from '../vocabulary';
+import { ActionEta } from '../components/Eta';
 
 const pct = (v: number) => `${(v * 100).toFixed(1)}%`;
 const num = (v: number) => Math.round(v).toLocaleString();
@@ -214,6 +215,7 @@ export function AnalyticsCard({ projectId, token }: { projectId: string; token: 
           >
             {ANALYTICS.pull}
           </Button>
+          <ActionEta kind="ga4_pull" pending={pull.isPending} />
         </Space>
         {refused ? <Typography.Text type="secondary">{ANALYTICS.pullOff(refused)}</Typography.Text> : null}
         <QueryState query={report} rows={3}>

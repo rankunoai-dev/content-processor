@@ -23,6 +23,8 @@ import {
 import type { Project } from '../api/projects';
 import { QueryState } from '../components/QueryState';
 import { BACKLINKS } from '../vocabulary';
+import { ActionEta } from '../components/Eta';
+import { useProject } from '../api/projects';
 
 const C = BACKLINKS.columns;
 
@@ -102,6 +104,7 @@ function PullRow({ projectId, token }: { projectId: string; token: string | null
   const on = status.data?.enabled === true;
   const estimate = useBacklinksEstimate(projectId, on);
   const pull = usePullBacklinks(projectId);
+  const sites = useProject(projectId).data?.sites.length ?? 1;
   const { message } = AntApp.useApp();
   const over = estimate.data ? estimate.data.worst_case_units > estimate.data.pull_cap : false;
   return (
@@ -134,6 +137,7 @@ function PullRow({ projectId, token }: { projectId: string; token: string | null
             >
               {pull.isPending ? BACKLINKS.pulling : BACKLINKS.pull}
             </Button>
+            <ActionEta kind="backlinks_pull" units={sites} pending={pull.isPending} />
           </Space>
         )
       }

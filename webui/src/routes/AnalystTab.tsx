@@ -56,6 +56,7 @@ import { useStartLiteScan } from '../api/lite';
 import { exportsApi } from '../api/exports';
 import { QueryState } from '../components/QueryState';
 import { ANALYST, EXPORTS } from '../vocabulary';
+import { ActionEta, Countdown, EtaLine } from '../components/Eta';
 
 const MODULE_ORDER = ['content', 'theming', 'research', 'monitoring', 'gap', 'playground'];
 
@@ -318,6 +319,7 @@ function CardDrawer({
                   {ANALYST.run}
                 </Button>
               </Tooltip>
+              {cardId ? <ActionEta kind={`card:${cardId}:${backend}`} pending={start.isPending} /> : null}
             </Space>
             {token === null ? <Typography.Text type="secondary">{ANALYST.needsUnlock}</Typography.Text> : null}
           </Space>
@@ -417,10 +419,16 @@ function RunDrawer({
           const isDesktop = record.backend === 'claude_desktop';
           const lines = events.map((e) => eventText(e)).filter((t): t is string => t !== null);
           const active = CARD_ACTIVE.has(record.status);
+          const eta = events.find((e) => e.type === 'eta');
           const shown = version ?? record.version;
           return (
             <Space direction="vertical" size={16} style={{ width: '100%' }}>
               {isDesktop ? <Alert type="info" showIcon message={ANALYST.viewer.desktopHelp} /> : null}
+              {active && eta ? (
+                <Countdown seconds={Number(eta.seconds ?? 0)} since={eta.at} />
+              ) : !active && eta ? (
+                <EtaLine label={String(eta.label ?? '')} />
+              ) : null}
               <Descriptions size="small" column={1} bordered>
                 <Descriptions.Item label={ANALYST.columns.status}>
                   <Tag color={STATUS_COLOR[record.status]}>{ANALYST.status[record.status]}</Tag>

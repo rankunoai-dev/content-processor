@@ -579,6 +579,8 @@ On the John Hancock scrape the Review tab opens on four pages out of 306: a PDF 
 
 Every job that takes more than a moment says how long it should take, so the app never looks stuck. The engine times each kind of job as it runs (a scrape per page, the reports, the search index, theme maps, gaps, Monitoring checks, search-data and backlink pulls, GA4, each analyst card) and keeps the middle value of the last 20 times; until a job has been timed, a cautious default is used. A scrape's time left blends its own speed with past scrapes until it has done 50 pages, and includes the reports and the search index after the last page. The scrape queue shows how long each waiting scrape will wait and the total for the whole queue. Each analyst card run starts with its ETA.
 
+On screen, every button that starts a slow job (building the theme map, the gaps or the project reports, a Monitoring check, a Semrush, Ahrefs or GA4 pull, running an analyst card) shows "Usually about 20 seconds" beside it, and once clicked counts down ("about 15 seconds left"); if a job runs past its estimate the line says "Taking longer than usual; still working" instead of going silent. Hovering over it says whether the figure was measured on this app or is a starting estimate. Running scrapes, the queue (each scrape's wait and time left, and the whole queue), report builds and analyst runs show the same countdown.
+
 In Claude Desktop, Claude first asks the app how long the lookups it plans should take and starts its reply with one line, for example "ETA: about 30 seconds (4 lookups)", then says so in one line if a step runs longer.
 
 ## 5. Safety and cost promises

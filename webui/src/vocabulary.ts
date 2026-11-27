@@ -2557,3 +2557,21 @@ export const ANALYTICS = {
   metric: { organic_sessions: 'Visits from search', sessions: 'Visits', key_events: 'Conversions' } as Record<string, string>,
   forms: (n: number) => `${n} form${n === 1 ? '' : 's'}`,
 };
+
+/** Time estimates shown next to slow buttons and on running jobs. */
+export const ETA = {
+  eta: (label: string) => `ETA: ${label}`,
+  left: (label: string) => `${label} left`,
+  usually: (label: string) => `Usually ${label}`,
+  longer: 'Taking longer than usual; still working',
+  fewSeconds: 'a few seconds',
+  seconds: (n: number) => `about ${n} seconds`,
+  minutes: (n: number) => (n === 1 ? 'about 1 minute' : `about ${n} minutes`),
+  hours: (n: number) => (n === 1 ? 'about 1 hour' : `about ${n} hours`),
+  measured: (n: number) => `Measured: the middle of the last ${n} times on this app`,
+  starting: 'A starting estimate: this job has not been timed on this app yet',
+  queueTotal: (label: string) => `Whole queue: ${label}`,
+  timeLeft: 'Time left',
+  reportsUsually: (label: string) => `A new build usually takes ${label}`,
+};
+

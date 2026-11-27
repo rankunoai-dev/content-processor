@@ -64,6 +64,11 @@ export interface QueueItem {
   position: number;
   /** Rough wait before it starts, in seconds. */
   wait_s: number;
+  /** The wait in plain words ('' when it is not waiting in line). */
+  wait_label?: string;
+  /** How long the scrape itself takes (time left when running), in seconds. */
+  eta_s?: number;
+  eta_label?: string;
 }
 
 export interface SharedQueue {
@@ -75,6 +80,9 @@ export interface SharedQueue {
   email_sends: boolean;
   /** A scrape whose turn came is cancelled when not started within these hours. */
   ready_hours: number;
+  /** Until the whole queue is done. */
+  total_s?: number;
+  total_label?: string;
 }
 
 export interface Site {
@@ -184,6 +192,12 @@ export interface ProjectReports {
   building_since: string | null;
   /** Why the last build failed ('' when it did not). */
   last_error: string;
+  /** Time the running build should still take (null: idle). */
+  eta_seconds?: number | null;
+  eta_label?: string;
+  /** How long a new build usually takes. */
+  estimate_seconds?: number | null;
+  estimate_label?: string;
 }
 
 export interface ReportFile {
