@@ -741,3 +741,57 @@ def test_run_records_round_trip(world: World) -> None:
     play = world.runner().playground([world.project_id])
     with pytest.raises(ScopeError, match="not a web address"):
         play.website_of_url("not a url")
+
+
+def test_the_backlink_card_needs_backlink_data_not_search_data(world: World) -> None:
+    from datetime import UTC, datetime
+
+    from src.modules.backlinks.insights import build_insights
+    from src.modules.backlinks.models import BacklinkSnapshot, RefDomain, WebsiteBacklinks
+    from src.modules.backlinks.service import backlinks_store
+
+    runner = world.runner(enabled=False)
+    blcard = card("backlink-outreach")
+    check, _play = runner.preflight(blcard, {"project": world.project_id})
+    assert not check.runnable
+    assert check.problems == [
+        "this card needs backlink data: import an Ahrefs Referring domains export "
+        "or pull from Ahrefs in the Research tab first"
+    ], "no Semrush data is asked for"
+    when = datetime(2026, 11, 20, tzinfo=UTC)
+    shared = [RefDomain(domain="news.example.org", domain_rating=71.0, links_to_target=3)]
+    sites = [
+        WebsiteBacklinks(
+            website="example.com",
+            name="Example",
+            role="client",
+            source="csv_import",
+            pulled_at=when,
+            domain_rating=30.0,
+            refdomains=[RefDomain(domain="old.example.net", domain_rating=40.0)],
+        ),
+        WebsiteBacklinks(
+            website="rival.com",
+            name="Rival",
+            role="competitor",
+            source="csv_import",
+            pulled_at=when,
+            domain_rating=55.0,
+            refdomains=shared,
+        ),
+    ]
+    snapshot = BacklinkSnapshot(
+        snapshot_id="backlinks-20261120-000000-000",
+        project_id=world.project_id,
+        created_at=when,
+        websites=sites,
+        insights=build_insights(sites),
+    )
+    backlinks_store(world.store).save(snapshot)
+    check, _play = runner.preflight(blcard, {"project": world.project_id})
+    assert check.runnable, check.problems
+    record = runner.start(blcard, {"project": world.project_id}, "pack")
+    done = runner.execute(blcard, record)
+    assert done.status == "finished" and done.tool_calls == 1
+    pack = (runner.runs.folder(done.run_id) / done.files["context_pack"]).read_text("utf-8")
+    assert '<tool_result tool="get_backlinks"' in pack and "news.example.org" in pack

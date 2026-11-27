@@ -17,8 +17,11 @@ from src.modules.content_processor.webapi.projects_api import KnowledgeAccess
 from src.modules.gaps.build import build_findings
 from src.modules.gaps.models import GapReport
 from src.modules.gaps.store import GapStore, write_gap_workbook
+from src.modules.monitoring.models import MonitorCheck
+from src.modules.monitoring.open_issues import RECENT_CHECKS, OpenIssues, open_issues
 from src.modules.monitoring.service import monitor_store
 from src.modules.research.competitors import client_domains_everywhere
+from src.modules.research.models import ResearchSnapshot
 from src.modules.research.service import competitor_book, research_store, theme_map_for
 
 __all__ = ["build_project_gaps", "gap_store"]
@@ -41,6 +44,27 @@ def _catalogs(play: Playground) -> dict[str, list[tuple[str, str | None]]]:
         catalog = Catalog.model_validate_json(path.read_text(encoding="utf-8"))
         out[website.key] = [(o.name, o.href) for o in catalog.offerings]
     return out
+
+
+def _monitoring(
+    projects: ProjectStore, play: Playground, project_id: str, research: ResearchSnapshot | None
+) -> OpenIssues | None:
+    """Ranking drops and SEO regressions of recent checks that are still true now."""
+    store = monitor_store(projects)
+    checks: list[MonitorCheck] = []
+    for check_id in store.history(project_id)[:RECENT_CHECKS]:
+        try:
+            checks.append(store.get(project_id, check_id))
+        except (KeyError, ValueError):
+            continue
+    if not checks:
+        return None
+    stamps = {}
+    for website in play.websites():
+        if play.role_in_run(website) == "client":
+            data = play.site_data(website)
+            stamps[website.key] = data.file(".stamps.jsonl") if data else None
+    return open_issues(checks, research, stamps)
 
 
 def _analytics(
@@ -94,8 +118,10 @@ def build_project_gaps(
         pages=pages,
         backlinks=backlinks_store(projects).latest(project_id),
         analytics=_analytics(projects, access, project_id),
-        previous_research=research_store(projects).previous(project_id) if research else None,
+        monitoring=(issues := _monitoring(projects, play, project_id, research)),
     )
+    if issues is not None:
+        missing += issues.notes
     store = gap_store(projects)
     statuses = store.statuses(project_id)
     findings = [
