@@ -878,6 +878,25 @@ def _condition(first: Version, second: Version) -> str:
     return ""
 
 
+def _together(first: Version, second: Version) -> str:
+    """'' unless every page of one version also states the other.
+
+    One page giving two values (a device price and a monthly payment, two tiers, an
+    investor line and a media line) usually names two different things, not a
+    contradiction between pages.
+    """
+    a, b = set(first.urls), set(second.urls)
+    small, big = (a, b) if len(a) <= len(b) else (b, a)
+    if not small or not small <= big:
+        return ""
+    pages = len(small)
+    return (
+        f"Stated together on the same page{'s' if pages > 1 else ''} ({pages}): likely two "
+        "different things (for example a price and a monthly payment, two tiers or two "
+        "contacts); check the page"
+    )
+
+
 def _years_split(versions: Sequence[Version]) -> bool:
     """Every version names its own year(s): figures of different periods."""
     sets = [frozenset().union(*(f.years for f in v.facts)) for v in versions]
@@ -1039,7 +1058,12 @@ def _topic(facts: Sequence[Fact], kind: str) -> Topic | None:
     bound = next((f.time_bound for f in facts if f.time_bound), "")
     sheet: Sheet = "contradiction"
     condition = ""
-    if bound and all(f.time_bound for f in facts):
+    together = _together(versions[0], versions[1])
+    if together:
+        # two values on the same page(s) are two things, not two moments: one page cannot
+        # show a change over time, so this decides the sheet even on news pages
+        sheet, condition = "condition", together
+    elif bound and all(f.time_bound for f in facts):
         sheet = "time_bound"
     elif _years_split(versions):
         sheet, bound = "time_bound", "each version names a different year"
@@ -1052,6 +1076,9 @@ def _topic(facts: Sequence[Fact], kind: str) -> Topic | None:
         condition = _condition(versions[0], versions[1])
         if condition:
             sheet = "condition"
+    if sheet == "time_bound":
+        # a time-bound topic can differ by fund, product or place as well: say so too
+        condition = _condition(versions[0], versions[1])
     key = "|".join(sorted(f.fact_id for f in facts))
     topic_id = "tp-" + hashlib.sha256(key.encode()).hexdigest()[:12]
     topic = Topic(

@@ -462,12 +462,32 @@ def menu_id(menu: ParsedMenu) -> str:
 
 
 def first_h1(tree: HTMLParser) -> str | None:
-    """Text of the first non-empty h1."""
+    """Text of the page's first non-empty h1.
+
+    An h1 inside a chat widget, cookie banner, ad slot or modal is the widget's own title
+    ("John Hancock Virtual Assistant"), not the page's: it is skipped, so a page whose only
+    h1 sits in its chat widget has no h1.
+    """
     for node in tree.css("h1"):
         text = _clean(node.text(deep=True, separator=" ") or "")
-        if text:
+        if text and not _in_overlay(node):
             return text
     return None
+
+
+def _in_overlay(node: Node) -> bool:
+    """True when the node sits in a chat widget, cookie banner, ad slot or modal."""
+    from src.modules.content_processor.adapters.regions import classify_region
+    from src.modules.content_processor.enums import UiRegion
+
+    overlays = {UiRegion.CHAT_WIDGET, UiRegion.COOKIE_BANNER, UiRegion.AD_SLOT, UiRegion.MODAL}
+    probe: Node | None = node
+    while probe is not None:
+        attrs = dict(probe.attributes)
+        if classify_region(probe.tag or "", attrs, UiRegion.MAIN_CONTENT) in overlays:
+            return True
+        probe = probe.parent
+    return False
 
 
 _CHROME_TAGS = frozenset({"header", "footer", "nav"})
