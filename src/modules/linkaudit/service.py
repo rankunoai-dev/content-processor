@@ -17,7 +17,7 @@ __all__ = ["client_link_audit"]
 
 
 def client_link_audit(
-    projects: ProjectStore, access: KnowledgeAccess, project_id: str
+    projects: ProjectStore, access: KnowledgeAccess, project_id: str, *, top: int = 25
 ) -> LinkAudit | None:
     """The client website's link audit; None when the client website has no scrape yet."""
     play = Playground(projects, access, [project_id])
@@ -27,4 +27,4 @@ def client_link_audit(
     data = play.site_data(client)
     if data is None:
         return None
-    return audit_pages(_inventory(play, data), client.key)
+    return audit_pages(_inventory(play, data), client.key, top=top)

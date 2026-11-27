@@ -287,6 +287,17 @@ class Settings(BaseSettings):
     # Only the real address or one on this computer (the stand-in) is accepted.
     cp_ahrefs_base_url: str = "https://api.ahrefs.com/v3/"
 
+    # -- Core Web Vitals (PageSpeed Insights API v5, src/modules/vitals) -----
+    # Off until switched on with a Google API key. Free within Google's daily quota.
+    # Only the real address or one on this computer (a stand-in) is accepted.
+    pagespeed_api_key: SecretStr | None = None
+    cp_psi_enabled: bool = False
+    cp_psi_max_urls: int = Field(default=25, ge=1, le=500, description="Pages measured per run")
+    cp_psi_min_interval_ms: int = Field(
+        default=1000, ge=0, le=60000, description="Pause between two PageSpeed requests"
+    )
+    cp_psi_base_url: str = "https://www.googleapis.com/pagespeedonline/v5/"
+
     # -- Analytics module (GA4, src/modules/analytics) -----------------------
     # CSV import is always free. Data API pulls are off until switched on; they sign in with
     # a service account whose email is added to the GA4 property as a Viewer.
