@@ -334,6 +334,8 @@ class SemanticPage:
     word_set: frozenset[str] = frozenset()
     index: int = -1
     """Row in the page matrix; -1 for thin pages (no vector)."""
+    canonical: str = ""
+    """The page's canonical address as declared ('' when it declares none)."""
 
     @property
     def full_text(self) -> str:
@@ -554,6 +556,7 @@ def _pages_from(
                 paragraphs=paragraphs,
                 captured_words=captured,
                 placeholder=_is_placeholder(record, " ".join(paragraphs)),
+                canonical=canonical or "",
             )
         )
     return pages

@@ -7,18 +7,302 @@ module offer the same tables as Excel, CSV or Word without running the analysis 
 from __future__ import annotations
 
 import json
+import re
+import unicodedata
 from collections.abc import Mapping, Sequence
+from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 from src.modules.content_processor.analysis.semantic import (
     SemanticPage,
+    SemanticPair,
     SemanticResult,
+    jaccard,
     overlap_reading,
+    words_of,
 )
 from src.modules.content_processor.export.tabular import Cell, Table, expand_split_column
 
-__all__ = ["METHOD_ROWS", "read_tables", "semantic_tables", "write_tables"]
+__all__ = [
+    "METHOD_ROWS",
+    "PageSeo",
+    "SeoContext",
+    "join_key",
+    "pair_seo",
+    "read_tables",
+    "semantic_tables",
+    "write_tables",
+]
+
+
+def join_key(url: str) -> str:
+    """The page key every module joins on (the same rule as `research.links.page_key`).
+
+    Host without www, path without trailing slash, no query or anchor.
+    """
+    parts = urlsplit(url.strip())
+    host = (parts.hostname or "").casefold().removeprefix("www.")
+    return f"{host}{parts.path.rstrip('/') or '/'}"
+
+
+@dataclass(frozen=True)
+class PageSeo:
+    """One page's search, analytics and link figures (None: not known)."""
+
+    keywords: int | None = None
+    best_position: int | None = None
+    visits: float | None = None
+    gsc_clicks: int | None = None
+    gsc_impressions: int | None = None
+    ga_conversions: float | None = None
+    ga_sessions: int | None = None
+    inbound_links: int | None = None
+    pagerank: float | None = None
+
+
+@dataclass(frozen=True)
+class SeoContext:
+    """What the project knows per page beyond its text, keyed by `join_key`."""
+
+    pages: Mapping[str, PageSeo] = field(default_factory=dict)
+    funnel: Mapping[str, str] = field(default_factory=dict)
+    source: str = ""
+    """Where the figures come from, in plain words ('' when there are none)."""
+
+    def page(self, url: str) -> PageSeo | None:
+        """The figures of one page, or None."""
+        return self.pages.get(join_key(url))
+
+    def stage(self, url: str) -> str:
+        """The page's buying stage from the theme map ('' when unknown)."""
+        stage = self.funnel.get(join_key(url), "")
+        return "" if stage == "unknown" else stage
+
+
+_BRAND_TAIL = re.compile(r"\s+[|–—-]\s+[^|–—-]{2,40}$")
+_SURVIVOR_ORDER: tuple[tuple[str, str], ...] = (
+    ("ga_conversions", "GA4 conversions"),
+    ("gsc_clicks", "Search Console clicks"),
+    ("visits", "estimated search visits"),
+    ("keywords", "ranking keywords"),
+    ("inbound_links", "internal links in page text"),
+    ("pagerank", "internal PageRank"),
+)
+
+
+_ERROR_PAGE = re.compile(r"\b(?:error|404|page not found|not found|unavailable)\b", re.I)
+
+
+def _broken(page: SemanticPage) -> bool:
+    """An error or placeholder page: its 'duplicates' are a template, not content."""
+    return (
+        page.placeholder
+        or bool(_ERROR_PAGE.search(page.title or ""))
+        or bool(_ERROR_PAGE.search(page.h1 or ""))
+        or "/error" in urlsplit(page.url).path.lower()
+    )
+
+
+def _same(a: str, b: str) -> bool:
+    return a.rstrip("/").lower() == b.rstrip("/").lower()
+
+
+def _plain(text: str) -> str:
+    """Accents removed ('ŌURA' reads 'OURA')."""
+    folded = unicodedata.normalize("NFKD", text or "")
+    return "".join(c for c in folded if not unicodedata.combining(c))
+
+
+def _title_words(title: str) -> frozenset[str]:
+    return frozenset(words_of(_plain(_BRAND_TAIL.sub("", title or ""))))
+
+
+def _letters(text: str) -> str:
+    """The whole title as letters and digits only (brand suffix kept)."""
+    return "".join(c for c in _plain(text).lower() if c.isalnum())
+
+
+def _compact(title: str) -> str:
+    """Letters and digits only, lower case: 'C O R R E C T I O N' equals 'CORRECTION'."""
+    return re.sub(r"[^0-9a-z]", "", _plain(_BRAND_TAIL.sub("", title or "")).lower())
+
+
+def _noindex(page: SemanticPage) -> bool:
+    return "noindex" in page.robots_meta.lower()
+
+
+def canonical_status(a: SemanticPage, b: SemanticPage) -> str:
+    """Whether the pair is already consolidated by canonicals, or competing."""
+    if a.canonical and _same(a.canonical, b.url):
+        return "Canonicalised: A → B (already consolidated)"
+    if b.canonical and _same(b.canonical, a.url):
+        return "Canonicalised: B → A (already consolidated)"
+    if a.canonical and b.canonical and _same(a.canonical, b.canonical):
+        return f"Both point to {a.canonical}"
+
+    def side(p: SemanticPage) -> str:
+        if not p.canonical:
+            return "no canonical"
+        return "self-canonical" if _same(p.canonical, p.url) else f"canonical to {p.canonical}"
+
+    sa, sb = side(a), side(b)
+    if sa == sb == "self-canonical":
+        return "Competing: both self-canonical"
+    return f"Competing: A {sa}, B {sb}"
+
+
+def _indexable(a: SemanticPage, b: SemanticPage) -> str:
+    na, nb = _noindex(a), _noindex(b)
+    if na and nb:
+        return "both noindex"
+    if na:
+        return "A noindex"
+    if nb:
+        return "B noindex"
+    return "both indexable"
+
+
+def _survivor(
+    a: SemanticPage, b: SemanticPage, seo: SeoContext | None
+) -> tuple[SemanticPage, SemanticPage, str]:
+    """(keep, retire, why): by conversions, clicks, visits, keywords, links, else content."""
+    if seo is not None:
+        fa, fb = seo.page(a.url), seo.page(b.url)
+        if fa is not None and fb is not None:
+            for attr, name in _SURVIVOR_ORDER:
+                va, vb = getattr(fa, attr), getattr(fb, attr)
+                if va is None or vb is None or va == vb:
+                    continue
+                keep, drop = (a, b) if va > vb else (b, a)
+                hi, lo = (va, vb) if va > vb else (vb, va)
+                return keep, drop, f"more {name} ({_num(hi)} vs {_num(lo)})"
+    if a.own_words != b.own_words:
+        keep, drop = (a, b) if a.own_words > b.own_words else (b, a)
+        return (
+            keep,
+            drop,
+            (
+                f"no search figures: the page with more own content ({keep.own_words:,} vs "
+                f"{drop.own_words:,} words)"
+            ),
+        )
+    keep, drop = sorted((a, b), key=lambda p: (len(urlsplit(p.url).path), p.url))
+    return keep, drop, "no search figures and equal content: the shorter address"
+
+
+def _num(value: float) -> str:
+    return f"{value:,.0f}" if float(value).is_integer() or value >= 100 else f"{value:,.1f}"
+
+
+def pair_seo(
+    pair: SemanticPair, a: SemanticPage, b: SemanticPage, seo: SeoContext | None
+) -> dict[str, Cell]:
+    """The SEO and cannibalisation columns of one pair, ending in an action."""
+    title_overlap = round(jaccard(_title_words(a.title), _title_words(b.title)), 2)
+    same_title = bool(_compact(a.title)) and (
+        _compact(a.title) == _compact(b.title) or _letters(a.title) == _letters(b.title)
+    )
+    same_h1 = bool(_compact(a.h1)) and _compact(a.h1) == _compact(b.h1)
+    if same_title:
+        title_overlap = 1.0
+    # A shared H1 alone ('How to use eSignature' on every form page) is a template, not a
+    # shared target: it counts only when the titles largely agree too.
+    same_target = same_title or title_overlap >= 0.8 or (same_h1 and title_overlap >= 0.5)
+    stage_a = seo.stage(a.url) if seo else ""
+    stage_b = seo.stage(b.url) if seo else ""
+    intent = (
+        f"Different intent ({stage_a} | {stage_b}): differentiate, do not merge"
+        if stage_a and stage_b and stage_a != stage_b
+        else ("Same intent" if stage_a and stage_a == stage_b else "")
+    )
+    status = canonical_status(a, b)
+    index = _indexable(a, b)
+    keep, drop, why = _survivor(a, b, seo)
+    urgent = "Urgent: both target the same title or H1. " if same_target else ""
+    survivor: str = keep.url
+    if status.startswith("Canonicalised"):
+        target = b if status.startswith("Canonicalised: A") else a
+        survivor, why = target.url, "the canonical already chosen"
+        action = (
+            "Keep: already consolidated by the canonical. Check the canonical target covers the "
+            "other page's content; 301 the other page if it has no reason to exist."
+        )
+    elif _broken(a) or _broken(b):
+        bad = [p.url for p in (a, b) if _broken(p)]
+        survivor, why = "", "an error or placeholder page"
+        action = (
+            "Not a content duplicate: "
+            + " and ".join(bad)
+            + (" shows" if len(bad) == 1 else " show")
+            + " an error or placeholder page. Fix the page (or return a real 404/410); do not "
+            "redirect a working page to it."
+        )
+    elif index == "both noindex":
+        survivor, why = "", "both pages are hidden from search"
+        action = "No search cannibalisation (both noindex); tidy up only if visitors are confused."
+    elif index in ("A noindex", "B noindex"):
+        hidden, shown = (a, b) if index == "A noindex" else (b, a)
+        survivor, why = shown.url, "the only page open to search"
+        action = (
+            f"Keep {shown.url}; {hidden.url} is hidden from search (noindex). Check it is meant "
+            "to exist (for example a print or app version), else 301 it."
+        )
+    elif intent.startswith("Different intent"):
+        survivor, why = "", "different buying stages"
+        action = (
+            f"{urgent}Differentiate, do not merge: one page serves {stage_a}, the other "
+            f"{stage_b}. Give each its own angle and title, and link them."
+        )
+    elif pair.tier == "Moderate":
+        survivor, why = "", "same topic, different content"
+        action = f"{urgent}Link the two pages (or a hub page); do not merge."
+    elif pair.tier in ("Identical", "Copy") and not same_target:
+        action = (
+            "Same text under different titles: the pages likely describe different items "
+            "with a reused template. Write each page's own content; 301 "
+            f"{drop.url} to {keep.url} only if they are truly the same item."
+        )
+    elif pair.tier in ("Identical", "Copy"):
+        action = f"{urgent}301 redirect {drop.url} to {keep.url} (the same content)."
+    else:
+        action = (
+            f"{urgent}Merge {drop.url} into {keep.url} and 301 it, or rewrite it for a distinct "
+            "search intent."
+        )
+    row: dict[str, Cell] = {
+        "Canonical status": status,
+        "Indexable": index,
+        "H1 A": a.h1,
+        "H1 B": b.h1,
+        "Title overlap": title_overlap,
+        "Same title or H1 target": "yes" if same_target else "no",
+        "Page type A": a.page_type,
+        "Page type B": b.page_type,
+        "Funnel stage A": stage_a,
+        "Funnel stage B": stage_b,
+        "Intent check": intent,
+    }
+    if seo is not None and seo.pages:
+        fa, fb = seo.page(a.url) or PageSeo(), seo.page(b.url) or PageSeo()
+        for label, attr in (
+            ("Keywords", "keywords"),
+            ("Best position", "best_position"),
+            ("Est. visits", "visits"),
+            ("GSC clicks", "gsc_clicks"),
+            ("GSC impressions", "gsc_impressions"),
+            ("GA4 conversions", "ga_conversions"),
+            ("Inbound links", "inbound_links"),
+        ):
+            for side, figures in (("A", fa), ("B", fb)):
+                value = getattr(figures, attr)
+                row[f"{label} {side}"] = "" if value is None else value
+    row["Survivor URL"] = survivor
+    row["Why this survivor"] = why
+    row["SEO action"] = action
+    return row
+
 
 METHOD_ROWS: tuple[tuple[str, str], ...] = (
     (
@@ -70,6 +354,27 @@ METHOD_ROWS: tuple[tuple[str, str], ...] = (
         "0.80 or more: copy-level. 0.40 to 0.80: a shared template or heavy reuse. Below 0.25: "
         "normal for unrelated pages. A Moderate or High meaning score with low word overlap is "
         "the case word-matching tools miss.",
+    ),
+    (
+        "SEO columns on each pair",
+        "Canonical status: whether one page already names the other as its canonical "
+        "(consolidated on purpose) or both stand on their own (competing). Indexable: a page "
+        "marked noindex cannot compete in search. H1 A / B and Title overlap (shared words "
+        "of the two titles without the brand suffix): 0.80 or more, or the same H1, means "
+        "both pages target the same search. Page type and Funnel stage (learn, compare, "
+        "decide ... from the theme map): a guide and a product page on one subject serve "
+        "different searches and are differentiated, never merged. When search or GA4 data "
+        "is in the project, each page's keywords, position, visits, clicks and conversions "
+        "are shown.",
+    ),
+    (
+        "Survivor and SEO action",
+        "The page to keep: the canonical already chosen, else the page open to search, else "
+        "the one with more GA4 conversions, Search Console clicks, estimated visits, ranking "
+        "keywords or internal links (the first that differs), else the one with more own "
+        "content. The action follows: keep (already canonicalised), 301 (Identical or Copy), "
+        "merge or rewrite (High), link, do not merge (Moderate or different intent). "
+        "'Urgent' marks pairs whose titles or H1s target the same search.",
     ),
     (
         "Caveats",
@@ -124,8 +429,12 @@ def _page_rows(pages: Sequence[SemanticPage], series_names: Mapping[str, str]) -
     )
 
 
-def semantic_tables(result: SemanticResult) -> list[Table]:
-    """Every sheet of the workbook, Summary first."""
+def semantic_tables(result: SemanticResult, seo: SeoContext | None = None) -> list[Table]:
+    """Every sheet of the workbook, Summary first.
+
+    `seo` adds each page's funnel stage and search, analytics and link figures to the
+    pairs, and chooses the survivor by them.
+    """
     by_url = {p.url: p for p in result.pages}
     series_names = {s.series_id: s.name for s in result.series}
     counts = result.tier_counts()
@@ -182,6 +491,8 @@ def semantic_tables(result: SemanticResult) -> list[Table]:
         dup_rows.append(
             {
                 "Tier": pair.tier,
+                "SEO action": "",
+                "Survivor URL": "",
                 "URL A": pair.a,
                 "URL B": pair.b,
                 "Title A": a.title,
@@ -198,13 +509,58 @@ def semantic_tables(result: SemanticResult) -> list[Table]:
                 "Website B": b.website,
                 "Why": pair.why
                 + (f" (group of {pair.group_size} pages)" if pair.group_size else ""),
+                **pair_seo(pair, a, b, seo),
             }
         )
     duplicates = Table(
         name="Duplicates",
         columns=list(dup_rows[0]) if dup_rows else ["Tier", "URL A", "URL B"],
         rows=dup_rows,
-        widths={"URL A": 55, "URL B": 55, "Title A": 40, "Title B": 40, "Why": 50},
+        wrap_columns=frozenset({"SEO action", "Why this survivor", "Canonical status"}),
+        widths={
+            "SEO action": 60,
+            "URL A": 55,
+            "URL B": 55,
+            "Title A": 40,
+            "Title B": 40,
+            "Why": 50,
+            "H1 A": 36,
+            "H1 B": 36,
+            "Canonical status": 36,
+            "Intent check": 36,
+            "Survivor URL": 55,
+            "Why this survivor": 36,
+        },
+    )
+    canonicalised = sum(
+        1 for r in dup_rows if str(r.get("Canonical status", "")).startswith("Canonicalised")
+    )
+    competing = sum(
+        1
+        for r in dup_rows
+        if str(r.get("Canonical status", "")).startswith("Competing")
+        and r.get("Indexable") == "both indexable"
+    )
+    summary.rows.extend(
+        [
+            {"Item": "Pairs already canonicalised (consolidated)", "Value": canonicalised},
+            {"Item": "Competing pairs (both indexable, not canonicalised)", "Value": competing},
+            {
+                "Item": "Pairs with the same title or H1 target",
+                "Value": sum(1 for r in dup_rows if r.get("Same title or H1 target") == "yes"),
+            },
+            {
+                "Item": "Pairs with different intent (differentiate, do not merge)",
+                "Value": sum(
+                    1 for r in dup_rows if str(r.get("Intent check", "")).startswith("Different")
+                ),
+            },
+            {
+                "Item": "Search and analytics figures used",
+                "Value": (seo.source if seo and seo.source else "")
+                or "none in the project: survivors chosen by canonical, indexing and content",
+            },
+        ]
     )
 
     hub_rows: list[dict[str, Cell]] = [

@@ -132,7 +132,7 @@ _TIME_UNIT = {
 }
 _TIME_UNITS = frozenset(_TIME_UNIT.values())
 _TIME_SCALE = {"minute": 0, "hour": 1, "day": 2, "week": 3, "month": 4, "year": 5}
-_PLACEHOLDER = re.compile(r"lorem ipsum|dolor sit amet", re.IGNORECASE)
+_PLACEHOLDER = re.compile(r"\blorem ipsum\b|\bdolor sit amet\b", re.IGNORECASE)
 _AGE = re.compile(
     r"\bage[sd]?\s+(?P<a>\d{1,3})(?:\s*(?:-|–|to|through|and)\s*(?P<b>\d{1,3}))?\b"
     r"|\b(?P<c>\d{1,3})\s*(?:years? old|years of age|or older|and older|or over|and over)\b",
@@ -150,6 +150,122 @@ _TIME_BOUND_CUE = re.compile(
     re.IGNORECASE,
 )
 _YEAR = re.compile(r"\b(?:19|20)\d{2}\b")
+_MONTHS = {
+    "jan": 1, "january": 1, "feb": 2, "february": 2, "mar": 3, "march": 3, "apr": 4,
+    "april": 4, "may": 5, "jun": 6, "june": 6, "jul": 7, "july": 7, "aug": 8, "august": 8,
+    "sep": 9, "sept": 9, "september": 9, "oct": 10, "october": 10, "nov": 11, "november": 11,
+    "dec": 12, "december": 12,
+}  # fmt: skip
+_MONTH_NAMES = ("Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec")
+# Month names are matched capitalised only, so the verb "may" is never a date.
+_MON = (
+    r"(?P<{n}>Jan(?:uary)?|Feb(?:ruary)?|Mar(?:ch)?|Apr(?:il)?|May|June?|July?|Aug(?:ust)?|"
+    r"Sept?(?:ember)?|Oct(?:ober)?|Nov(?:ember)?|Dec(?:ember)?)\.?"
+)
+_DATE = re.compile(
+    r"\b(?P<d1>\d{1,2})(?:st|nd|rd|th)?\s+" + _MON.format(n="m1") + r",?\s+(?P<y1>(?:19|20)\d{2})\b"
+    r"|\b"
+    + _MON.format(n="m2")
+    + r"\s+(?P<d2>\d{1,2})(?:st|nd|rd|th)?,?\s+(?P<y2>(?:19|20)\d{2})\b"
+    r"|\b(?P<y3>(?:19|20)\d{2})-(?P<m3>[01]\d)-(?P<d3>[0-3]\d)\b"
+    r"|\b(?P<m4>[01]?\d)/(?P<d4>[0-3]?\d)/(?P<y4>(?:19|20)\d{2})\b"
+    r"|\b" + _MON.format(n="m5") + r",?\s+(?P<y5>(?:19|20)\d{2})\b"
+    r"|\b(?P<d6>\d{1,2})(?:st|nd|rd|th)?\s+" + _MON.format(n="m6") + r"(?![\w.,]*\s*(?:19|20)\d{2})"
+    r"|\b" + _MON.format(n="m7") + r"\s+(?P<d7>\d{1,2})(?:st|nd|rd|th)?\b(?!,?\s*(?:19|20)\d{2})"
+)
+# Words saying a figure replaced an earlier one: the versions are updates, not a conflict.
+_UPDATE = re.compile(
+    r"\b(?:preliminary|provisional|initial(?:ly)?\s+(?:reported|estimated|counted)|"
+    r"initial (?:reports?|estimates?|figures?|count)|revised(?: (?:to|down|up|upward|downward))?|"
+    r"later reports?|(?:a |the )?later report(?:ed)?|latest (?:figures?|count|reports?|update)|"
+    r"updated (?:figures?|count|total|numbers?|estimates?)|"
+    r"final (?:figures?|count|toll|tally|numbers?|results?)|now stands at|"
+    r"(?:has |have )?(?:risen|rose|climbed|increased|grown|fallen|fell|dropped|decreased) to)\b",
+    re.IGNORECASE,
+)
+# Softer words about time: noted, never used to move a topic.
+_WHEN = re.compile(
+    r"\b(?:currently|previously|formerly|at present|to date|so far|as of now|until recently)\b",
+    re.IGNORECASE,
+)
+_APPROX = re.compile(
+    r"\b(?:about|around|approximately|approx\.?|roughly|nearly|almost|over|more than|at least|"
+    r"up to|under|less than|fewer than|close to|upwards of|in excess of|an estimated|estimated|"
+    r"some)\s+(?=[$£€]?\d)",
+    re.IGNORECASE,
+)
+_PER = re.compile(
+    r"\b(?:per|a|an|each|every)\s+(?P<u>month|year|annum|week|day|person|user|member|"
+    r"employee|household|customer|policy)\b"
+    r"|\b(?P<w>monthly|annually|annual|yearly|weekly|daily|in total|cumulative|lifetime|"
+    r"one-time|one time|altogether)\b",
+    re.IGNORECASE,
+)
+_PER_NAME = {
+    "month": "per month", "monthly": "per month", "year": "per year", "annum": "per year",
+    "annually": "per year", "annual": "per year", "yearly": "per year", "week": "per week",
+    "weekly": "per week", "day": "per day", "daily": "per day", "person": "per person",
+    "user": "per person", "member": "per person", "employee": "per person",
+    "household": "per household", "customer": "per person", "policy": "per policy",
+    "in total": "in total", "cumulative": "in total", "lifetime": "in total",
+    "altogether": "in total", "one-time": "one-time", "one time": "one-time",
+}  # fmt: skip
+
+
+def dates_in(text: str) -> frozenset[str]:
+    """Calendar dates named in a sentence, as sortable keys.
+
+    `2025-11-26` for a full date, `2025-11` for a month of a year, `--11-26` for a day
+    without a year ("on Nov 26"). Years alone are read separately (`years`).
+    """
+    out: set[str] = set()
+    for m in _DATE.finditer(text):
+        g = m.groupdict()
+        try:
+            if g["y1"]:
+                out.add(f"{g['y1']}-{_MONTHS[g['m1'].lower().rstrip('.')]:02d}-{int(g['d1']):02d}")
+            elif g["y2"]:
+                out.add(f"{g['y2']}-{_MONTHS[g['m2'].lower().rstrip('.')]:02d}-{int(g['d2']):02d}")
+            elif g["y3"]:
+                out.add(f"{g['y3']}-{g['m3']}-{g['d3']}")
+            elif g["y4"]:
+                month, day = int(g["m4"]), int(g["d4"])
+                if 1 <= month <= 12 and 1 <= day <= 31:
+                    out.add(f"{g['y4']}-{month:02d}-{day:02d}")
+            elif g["y5"]:
+                out.add(f"{g['y5']}-{_MONTHS[g['m5'].lower().rstrip('.')]:02d}")
+            elif g["d6"]:
+                out.add(f"--{_MONTHS[g['m6'].lower().rstrip('.')]:02d}-{int(g['d6']):02d}")
+            elif g["d7"]:
+                out.add(f"--{_MONTHS[g['m7'].lower().rstrip('.')]:02d}-{int(g['d7']):02d}")
+        except (KeyError, ValueError):
+            continue
+    return frozenset(out)
+
+
+def date_words(key: str) -> str:
+    """A date key in plain words: `2025-11-26` reads '26 Nov 2025'."""
+    if key.startswith("--"):
+        month, day = key[2:].split("-")
+        return f"{int(day)} {_MONTH_NAMES[int(month) - 1]}"
+    parts = key.split("-")
+    if len(parts) == 2:
+        return f"{_MONTH_NAMES[int(parts[1]) - 1]} {parts[0]}"
+    if len(parts) == 3:
+        return f"{int(parts[2])} {_MONTH_NAMES[int(parts[1]) - 1]} {parts[0]}"
+    return key
+
+
+def per_units(text: str) -> frozenset[str]:
+    """What a figure is counted per (per month, per person, in total ...)."""
+    out: set[str] = set()
+    for m in _PER.finditer(text):
+        word = (m.group("u") or m.group("w") or "").lower()
+        if word in _PER_NAME:
+            out.add(_PER_NAME[word])
+    return frozenset(out)
+
+
 _TIME_BOUND_PATH = re.compile(
     r"/(?:news|newsroom|press|press-releases?|pressroom|press-room|media-center|media-room|"
     r"mediacenter|announcements?|news-releases?|investor-news)(?:/|$|\.)",
@@ -264,6 +380,20 @@ class Fact:
     """Content words of the sentence alone."""
     scales: frozenset[int] = field(default_factory=frozenset)
     """Times only: the units' sizes (minute 0 … year 5), so minutes never join weeks."""
+    dates: frozenset[str] = field(default_factory=frozenset)
+    """Calendar dates the sentence names (`dates_in`)."""
+    updates: tuple[str, ...] = ()
+    """Words saying the figure replaced an earlier one ('revised to', 'later report')."""
+    when_words: tuple[str, ...] = ()
+    """Softer time words ('currently', 'previously'): noted only."""
+    approx: tuple[str, ...] = ()
+    """Hedges right before a number ('nearly', 'over', 'up to')."""
+    per: frozenset[str] = field(default_factory=frozenset)
+    """What the figure is counted per (per month, per person, in total)."""
+    page_date: str = ""
+    """The page's own date (modified, else published), ISO; '' when it states none."""
+    page_date_kind: str = ""
+    """'updated' or 'published'."""
 
 
 def _num(raw: str) -> float:
@@ -324,8 +454,60 @@ def _emails(text: str) -> list[Value]:
     return [Value(key=m.group(0).lower(), text=m.group(0).lower()) for m in _EMAIL.finditer(text)]
 
 
+_COUNT_NOUNS: dict[str, str] = {
+    "people": "people", "persons": "people", "individuals": "people", "lives": "people",
+    "victims": "people", "patients": "people", "residents": "people",
+    "customers": "customers", "clients": "customers", "policyholders": "customers",
+    "members": "members", "participants": "members", "subscribers": "customers",
+    "users": "users", "employees": "employees", "staff": "employees",
+    "associates": "employees", "advisors": "advisors", "advisers": "advisors",
+    "agents": "agents", "partners": "partners", "offices": "offices",
+    "branches": "offices", "locations": "locations", "countries": "countries",
+    "states": "states", "cities": "cities", "funds": "funds", "plans": "plans",
+    "products": "products", "claims": "claims", "policies": "policies",
+    "households": "households", "families": "families", "businesses": "businesses",
+    "companies": "companies", "employers": "employers",
+}  # fmt: skip
+_COUNT_WORDS = "|".join(sorted(_COUNT_NOUNS, key=len, reverse=True))
+_COUNT_NUM = r"\d{1,3}(?:,\d{3})+|\d+(?:\.\d+)?(?:\s?(?:million|billion|thousand))?"
+# "36 people", "26 people affected"; and "people affected were 26".
+_COUNT = re.compile(
+    rf"(?<![\w.,$£€-])(?P<n>{_COUNT_NUM})\s+(?:\w+\s+)?(?P<noun>{_COUNT_WORDS})\b"
+    rf"|\b(?P<noun2>{_COUNT_WORDS})\s+(?:\w+\s+){{0,2}}(?:were|was|is|are|totall?ed|reached|"
+    rf"stood at|numbered|number)\s+(?P<n2>{_COUNT_NUM})(?![\w.,%]*\w)",
+    re.IGNORECASE,
+)
+_SCALE_WORD = {"thousand": 1_000, "million": 1_000_000, "billion": 1_000_000_000}
+
+
+def _count_value(raw: str) -> float:
+    parts = raw.replace(",", "").split()
+    value = float(parts[0])
+    if len(parts) > 1:
+        value *= _SCALE_WORD[parts[1].lower()]
+    return value
+
+
+def _counts(text: str) -> list[Value]:
+    """Counts of people, customers, offices ... ('36 people', 'people affected were 26')."""
+    out: list[Value] = []
+    for m in _COUNT.finditer(text):
+        raw = m.group("n") or m.group("n2")
+        noun = _COUNT_NOUNS[(m.group("noun") or m.group("noun2")).lower()]
+        try:
+            value = _count_value(raw)
+        except (ValueError, KeyError):
+            continue
+        if 1900 <= value <= 2099 and "," not in raw:
+            continue  # a year, not a count
+        shown = f"{int(value)}" if value.is_integer() else _fmt(value)
+        out.append(Value(key=f"{shown} {noun}", text=m.group(0).strip()))
+    return out
+
+
 def _quantities(text: str) -> dict[str, list[Value]]:
     out: dict[str, list[Value]] = defaultdict(list)
+    out["quantity"].extend(_counts(_DATE.sub(" ", text)))
     for q in quantities_in(text):
         if q.unit in _TIME_UNITS:
             continue  # read by `_times`, with ranges and business days
@@ -406,6 +588,11 @@ def facts_from_records(
         )
         page = _page_name(record, blocks)
         page_bound = "news or press page" if is_time_bound_url(record.requested_url) else ""
+        page_moment = record.page_modified_at or record.page_published_at
+        page_date = page_moment.date().isoformat() if page_moment else ""
+        page_date_kind = (
+            "updated" if record.page_modified_at else "published" if page_moment else ""
+        )
         for block in blocks:
             text = block.normalized_text
             if block.heading_path and text == block.heading_path[-1]:
@@ -426,6 +613,17 @@ def facts_from_records(
                 bound = page_bound or (f"tied to a period ('{cue.group(0)}')" if cue else "")
                 own = frozenset(terms_of(sentence) - _NOT_TOPIC)
                 terms = own | (heading_terms - _NOT_TOPIC)
+                dates = dates_in(sentence)
+                updates = tuple(
+                    dict.fromkeys(m.group(0).lower() for m in _UPDATE.finditer(sentence))
+                )
+                when_words = tuple(
+                    dict.fromkeys(m.group(0).lower() for m in _WHEN.finditer(sentence))
+                )
+                approx = tuple(
+                    dict.fromkeys(m.group(0).strip().lower() for m in _APPROX.finditer(sentence))
+                )
+                per = per_units(sentence)
                 for kind, value in values.items():
                     facts.append(
                         Fact(
@@ -452,6 +650,13 @@ def facts_from_records(
                             codes=codes_of(sentence),
                             own_terms=own,
                             scales=_scales(value.key) if kind == "time" else frozenset(),
+                            dates=dates,
+                            updates=updates,
+                            when_words=when_words,
+                            approx=approx,
+                            per=per,
+                            page_date=page_date,
+                            page_date_kind=page_date_kind,
                         )
                     )
     return facts
@@ -519,6 +724,8 @@ class Topic:
     severity: Severity
     condition: str = ""
     time_bound: str = ""
+    audit_note: str = ""
+    """Every nuance of this topic in plain words (dates, page dates, hedges, units)."""
 
     @property
     def urls(self) -> list[str]:
@@ -661,6 +868,7 @@ def _condition(first: Version, second: Version) -> str:
         ("Geography", lambda f: f.geography),
         ("Audience", lambda f: f.audience),
         ("Product or fund code", lambda f: f.codes),
+        ("Counted per", lambda f: f.per),
         ("Website", lambda f: frozenset({f.website}) if f.website else frozenset()),
     )
     for name, get in checks:
@@ -678,6 +886,138 @@ def _years_split(versions: Sequence[Version]) -> bool:
     return all(
         sets[i].isdisjoint(sets[j]) for i in range(len(sets)) for j in range(i + 1, len(sets))
     )
+
+
+def _version_dates(version: Version) -> frozenset[str]:
+    return frozenset().union(*(f.dates for f in version.facts))
+
+
+def _dates_split(versions: Sequence[Version]) -> bool:
+    """Every version names its own calendar date(s): one figure at different moments."""
+    sets = [_version_dates(v) for v in versions]
+    if any(not s for s in sets):
+        return False
+    return all(
+        sets[i].isdisjoint(sets[j]) for i in range(len(sets)) for j in range(i + 1, len(sets))
+    )
+
+
+_MAX_CHRONOLOGY = 6
+_MAX_DATES_SHOWN = 6
+
+
+def _chronology(versions: Sequence[Version]) -> str:
+    """'26 Nov 2025 (26) → 28 Nov 2025 (36)': the versions in date order (at most six)."""
+    dated = sorted(
+        ((max(_version_dates(v)), v) for v in versions if _version_dates(v)),
+        key=lambda item: item[0].lstrip("-"),
+    )
+    steps = [f"{date_words(d)} ({v.value_text})" for d, v in dated]
+    if len(steps) > _MAX_CHRONOLOGY:
+        hidden = len(steps) - _MAX_CHRONOLOGY + 1
+        steps = [*steps[:3], f"… {hidden} more …", *steps[-(_MAX_CHRONOLOGY - 4) :]]
+    return " → ".join(steps)
+
+
+def _dates_shown(keys: frozenset[str]) -> str:
+    """The dates a version names, first and last ones when there are many."""
+    ordered = sorted(keys, key=lambda k: k.lstrip("-"))
+    words = [date_words(d) for d in ordered]
+    if len(words) > _MAX_DATES_SHOWN:
+        return ", ".join(words[:3]) + f" … ({len(words) - 5} more) … " + ", ".join(words[-2:])
+    return ", ".join(words)
+
+
+def _updates(versions: Sequence[Version]) -> list[str]:
+    return list(dict.fromkeys(w for v in versions for f in v.facts for w in f.updates))
+
+
+def audit_note(topic: Topic) -> str:
+    """Every nuance that explains or qualifies the difference, in plain sentences."""
+    notes: list[str] = []
+    a, b = topic.versions[0], topic.versions[1]
+    if _dates_split(topic.versions):
+        notes.append(
+            f"Chronological update: {_chronology(topic.versions)}. The latest figure supersedes "
+            "the earlier one; any page still presenting an earlier figure as current should say "
+            "its date or be updated."
+        )
+    else:
+        da, db = _version_dates(a), _version_dates(b)
+        if da and not db:
+            notes.append(
+                f"Version A is dated ({_dates_shown(da)}); version B "
+                "names no date, so it may be an older or a general figure."
+            )
+        elif db and not da:
+            notes.append(
+                f"Version B is dated ({_dates_shown(db)}); version A "
+                "names no date, so it may be an older or a general figure."
+            )
+    words = _updates(topic.versions)
+    if words:
+        notes.append(
+            "The pages say a figure was replaced ('" + "', '".join(words[:3]) + "'): an "
+            "evolving figure, not two claims about the same moment."
+        )
+    soft = list(dict.fromkeys(w for v in topic.versions for f in v.facts for w in f.when_words))
+    if soft:
+        notes.append(
+            "Time words ('" + "', '".join(soft[:3]) + "') suggest one version may be out of date."
+        )
+    page_dates = []
+    for name, version in (("A", a), ("B", b)):
+        dated = [f for f in version.facts if f.page_date]
+        if dated:
+            newest = max(dated, key=lambda f: f.page_date)
+            page_dates.append((newest.page_date, name, newest.page_date_kind, newest.url))
+    if len(page_dates) == 2 and page_dates[0][0] != page_dates[1][0]:
+        (old_d, old_n, old_k, old_u), (new_d, new_n, new_k, _new_u) = sorted(page_dates)
+        press = all(f.time_bound == "news or press page" for v in topic.versions for f in v.facts)
+        notes.append(
+            f"Page dates: version {new_n} sits on a page {new_k} {new_d}, version {old_n} on one "
+            f"{old_k} {old_d} ({old_u})"
+            + (
+                ": news or press pages, dated by nature; check only that an earlier figure is "
+                "not repeated elsewhere as current."
+                if press
+                else ": the older page may be stale."
+            )
+        )
+    hedged = {n: [w for f in v.facts for w in f.approx] for n, v in (("A", a), ("B", b))}
+    if hedged["A"] and hedged["B"]:
+        notes.append(
+            f"Both versions are approximate ('{hedged['A'][0]}', '{hedged['B'][0]}'): they may "
+            "describe the same figure rounded differently."
+        )
+    elif hedged["A"] or hedged["B"]:
+        n = "A" if hedged["A"] else "B"
+        other = "B" if n == "A" else "A"
+        notes.append(
+            f"Version {n} is approximate ('{hedged[n][0]}'), version {other} exact: this may be "
+            "rounding of one figure rather than a contradiction; state the exact figure, or make "
+            "the rounding clear."
+        )
+    pa = frozenset().union(*(f.per for f in a.facts))
+    pb = frozenset().union(*(f.per for f in b.facts))
+    if pa != pb and (pa or pb):
+        notes.append(
+            f"Counted differently: version A {', '.join(sorted(pa)) or 'says no unit'}, version B "
+            f"{', '.join(sorted(pb)) or 'says no unit'}; compare like with like."
+        )
+    sites_a = {f.website for f in a.facts if f.website}
+    sites_b = {f.website for f in b.facts if f.website}
+    if sites_a and sites_b and sites_a.isdisjoint(sites_b) and topic.sheet != "condition":
+        notes.append(
+            f"The versions come from different websites ({', '.join(sorted(sites_a))} | "
+            f"{', '.join(sorted(sites_b))}): check whether each brand's figure is meant."
+        )
+    if not notes and topic.sheet == "contradiction":
+        notes.append(
+            "No nuance found: the same subject with a different value, with no date, rounding, "
+            "unit or audience to explain it. Treat it as a real inconsistency."
+        )
+    return " ".join(notes)
 
 
 def _topic(facts: Sequence[Fact], kind: str) -> Topic | None:
@@ -703,13 +1043,18 @@ def _topic(facts: Sequence[Fact], kind: str) -> Topic | None:
         sheet = "time_bound"
     elif _years_split(versions):
         sheet, bound = "time_bound", "each version names a different year"
+    elif _dates_split(versions):
+        sheet, bound = "time_bound", f"each version names a different date: {_chronology(versions)}"
+    elif _updates(versions):
+        sheet = "time_bound"
+        bound = "an updated figure ('" + "', '".join(_updates(versions)[:2]) + "')"
     else:
         condition = _condition(versions[0], versions[1])
         if condition:
             sheet = "condition"
     key = "|".join(sorted(f.fact_id for f in facts))
     topic_id = "tp-" + hashlib.sha256(key.encode()).hexdigest()[:12]
-    return Topic(
+    topic = Topic(
         topic_id=topic_id,
         kind=kind,
         label=label,
@@ -719,6 +1064,8 @@ def _topic(facts: Sequence[Fact], kind: str) -> Topic | None:
         condition=condition,
         time_bound=bound if sheet == "time_bound" else "",
     )
+    topic.audit_note = audit_note(topic)
+    return topic
 
 
 def find_topics(facts: Sequence[Fact], config: TopicConfig | None = None) -> TopicResult:
@@ -758,6 +1105,7 @@ TOPIC_COLUMNS: tuple[str, ...] = (
     "Version B URLs",
     "Severity",
     "Recommended action",
+    "Audit note",
     "Approved answer (ML to fill)",
     "Kind",
     "Value A",
@@ -767,6 +1115,10 @@ TOPIC_COLUMNS: tuple[str, ...] = (
     "Websites",
     "Condition",
     "Why time-bound",
+    "Dates in text A",
+    "Dates in text B",
+    "Page date A",
+    "Page date B",
     "Topic ID",
     "Block ids A",
     "Block ids B",
@@ -784,6 +1136,7 @@ _WRAP = frozenset(
         "Where B appears",
         "Version B URLs",
         "Recommended action",
+        "Audit note",
         "Other versions",
     }
 )
@@ -797,6 +1150,7 @@ _WIDTHS = {
     "Version B URLs": 44,
     "Severity": 10,
     "Recommended action": 44,
+    "Audit note": 60,
     "Approved answer (ML to fill)": 36,
     "Other versions": 48,
 }
@@ -816,6 +1170,11 @@ def recommended_action(topic: Topic) -> str:
     n = len(topic.urls)
     what = _WHAT[topic.kind]
     if topic.sheet == "time_bound":
+        if _dates_split(topic.versions) or _updates(topic.versions):
+            return (
+                "Keep the latest figure where it is presented as current; date the earlier one, "
+                "or update the page that still shows it."
+            )
         return (
             "No change needed unless an old figure is still presented as current; date it if not."
         )
@@ -843,6 +1202,15 @@ def _lines(items: Iterable[str]) -> str:
     return "\n".join(items)
 
 
+def _page_dates(version: Version) -> str:
+    """The newest page date of a version's pages ('updated 2026-03-03')."""
+    dated = [f for f in version.facts if f.page_date]
+    if not dated:
+        return ""
+    newest = max(dated, key=lambda f: f.page_date)
+    return f"{newest.page_date_kind} {newest.page_date}"
+
+
 def topic_rows(topics: Sequence[Topic]) -> list[dict[str, Cell]]:
     """One row per topic in the requested layout, evidence at the end."""
     rows: list[dict[str, Cell]] = []
@@ -865,6 +1233,7 @@ def topic_rows(topics: Sequence[Topic]) -> list[dict[str, Cell]]:
                 "Version B URLs": _lines(b.urls),
                 "Severity": t.severity,
                 "Recommended action": recommended_action(t),
+                "Audit note": t.audit_note,
                 "Approved answer (ML to fill)": "",
                 "Kind": KIND_LABEL[t.kind],
                 "Value A": a.value_text,
@@ -874,6 +1243,10 @@ def topic_rows(topics: Sequence[Topic]) -> list[dict[str, Cell]]:
                 "Websites": ", ".join(t.websites),
                 "Condition": t.condition,
                 "Why time-bound": t.time_bound,
+                "Dates in text A": _dates_shown(_version_dates(a)),
+                "Dates in text B": _dates_shown(_version_dates(b)),
+                "Page date A": _page_dates(a),
+                "Page date B": _page_dates(b),
                 "Topic ID": t.topic_id,
                 "Block ids A": " ".join(dict.fromkeys(f.block_id for f in a.facts)),
                 "Block ids B": " ".join(dict.fromkeys(f.block_id for f in b.facts)),
@@ -900,15 +1273,18 @@ _NOTES: tuple[tuple[str, str], ...] = (
     (
         "Differs by condition",
         (
-            "The versions split cleanly by geography, audience, product or fund code, or website "
-            "(brand). Often intended: check, and show the condition on the page."
+            "The versions split cleanly by geography, audience, product or fund code, what the "
+            "figure is counted per (per month, per person, in total) or website (brand). Often "
+            "intended: check, and show the condition on the page."
         ),
     ),
     (
         "Time-bound figures",
         (
             "Figures from news and press pages, or tied to a date or period (as of, declared, "
-            "different years). Not contradictions; listed so nothing is hidden."
+            "different years or different calendar dates such as 26 Nov 2025 and 28 Nov 2025), "
+            "or that the page says were revised or updated. Not contradictions; listed so nothing "
+            "is hidden."
         ),
     ),
     (
@@ -933,6 +1309,23 @@ _NOTES: tuple[tuple[str, str], ...] = (
             "High: customer commitments (payout or processing times, fees, prices, eligibility, "
             "coverage, limits, legal terms). Medium: product details and contact details. Low: "
             "marketing figures."
+        ),
+    ),
+    (
+        "Audit note",
+        (
+            "Every nuance behind the difference: a chronological update (dates in the text), "
+            "words saying a figure was revised, a page updated later than the other (the older "
+            "page may be stale), an approximate figure next to an exact one, figures counted per "
+            "month or per person against a total, or different websites. 'No nuance found' means "
+            "nothing explains the difference: a real inconsistency."
+        ),
+    ),
+    (
+        "Dates in text / Page date",
+        (
+            "The calendar dates each version's sentence names, and the date its page states "
+            "(updated, else published), so an old page is easy to spot."
         ),
     ),
     ("Approved answer (ML to fill)", "Left empty for the team to write the one approved answer."),

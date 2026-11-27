@@ -59,7 +59,13 @@ from src.modules.content_processor.analysis.semantic import (
     analyse_semantic,
     load_stamps,
 )
-from src.modules.content_processor.analysis.semantic_report import semantic_tables, write_tables
+from src.modules.content_processor.analysis.semantic_report import (
+    PageSeo,
+    SeoContext,
+    join_key,
+    semantic_tables,
+    write_tables,
+)
 from src.modules.content_processor.analysis.topics import (
     TopicResult,
     facts_from_records,
@@ -324,6 +330,53 @@ def _semantic_config() -> SemanticConfig:
     )
 
 
+def seo_context(store: ProjectStore, project_id: str) -> SeoContext | None:
+    """Each page's buying stage (theme map) and search, GA4 and link figures (page report).
+
+    None when the project has neither; a part that cannot be read is left out.
+    """
+    funnel: dict[str, str] = {}
+    pages: dict[str, PageSeo] = {}
+    sources: list[str] = []
+    try:
+        from src.modules.theming.service import theme_store
+
+        theme_map = theme_store(store).latest(project_id)
+    except Exception:  # noqa: BLE001 - an optional input; the workbook builds without it
+        theme_map = None
+    if theme_map is not None:
+        funnel = {join_key(p.url): p.funnel_stage for p in theme_map.pages}
+        sources.append(f"buying stages from the theme map of {theme_map.built_at:%d %b %Y}")
+    try:
+        from src.modules.research.service import research_store
+
+        report = research_store(store).latest_pages(project_id)
+    except Exception:  # noqa: BLE001 - an optional input
+        report = None
+    if report is not None:
+        for row in report.pages:
+            pages[join_key(row.url)] = PageSeo(
+                keywords=row.keywords,
+                best_position=row.best_position,
+                visits=round(row.visits, 1),
+                gsc_clicks=row.gsc_clicks,
+                gsc_impressions=row.gsc_impressions,
+                ga_conversions=row.ga_conversions,
+                ga_sessions=row.ga_sessions,
+                inbound_links=row.inbound_body_links,
+                pagerank=row.pagerank,
+            )
+        parts = ["search data"]
+        if report.gsc_period:
+            parts.append("Search Console")
+        if report.ga4_snapshot_id:
+            parts.append("GA4")
+        sources.append(f"{', '.join(parts)} from the page report of {report.built_at:%d %b %Y}")
+    if not funnel and not pages:
+        return None
+    return SeoContext(pages=pages, funnel=funnel, source="; ".join(sources))
+
+
 def _build_semantic(
     folder: Path,
     prefix: str,
@@ -334,6 +387,7 @@ def _build_semantic(
     *,
     enabled: bool | None,
     embedder: Embedder | None,
+    seo: SeoContext | None = None,
 ) -> dict[str, Any]:
     """Write the semantic workbook; on any failure the bundle still builds, with a note."""
     if enabled is None:
@@ -354,7 +408,7 @@ def _build_semantic(
             )
         finally:
             cache.close()
-        tables = semantic_tables(result)
+        tables = semantic_tables(result, seo)
         write_xlsx(
             folder / f"{prefix}_semantic_similarity.xlsx", [*tables, _sources_table(clients)]
         )
@@ -450,6 +504,7 @@ def build_project_reports(
             websites,
             enabled=semantic,
             embedder=embedder,
+            seo=seo_context(store, project_id),
         )
         if "skipped" not in semantic_summary:
             eta_book(store.root).record(

@@ -164,8 +164,9 @@ def test_the_death_claim_example_comes_out_as_one_row():
         "Version B URLs",
         "Severity",
         "Recommended action",
-        "Approved answer (ML to fill)",
+        "Audit note",
     ]
+    assert row["Audit note"].startswith("No nuance found")
     assert row["Approved answer (ML to fill)"] == ""
     assert row["Recommended action"] == (
         "Agree one approved timeline and state it the same way on all 3 pages, with its "
