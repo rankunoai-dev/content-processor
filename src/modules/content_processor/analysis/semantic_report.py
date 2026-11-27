@@ -169,6 +169,100 @@ def _indexable(a: SemanticPage, b: SemanticPage) -> str:
     return "both indexable"
 
 
+# an address spelled letter by letter ("c-o-r-r-e-c-t-i-o-n"), or an HTML entity left in a
+# slug ("collaboration-with-and-x14c-ura" for "ŌURA", "-amp-" for "&")
+_MANGLED = re.compile(
+    r"(?:^|[/-])(?:[a-z0-9]-){3,}[a-z0-9](?=$|[/-])|-and-x[0-9a-f]{2,5}-|-amp-|&#|&amp;",
+    re.IGNORECASE,
+)
+_REISSUE = re.compile(r"^(correction|corrected|clarification|update|updated|revised|reissued)")
+
+
+def _mangled(url: str) -> bool:
+    """An address spelled letter by letter, with an HTML entity left in it, or escaped."""
+    path = urlsplit(url).path
+    return bool(_MANGLED.search(path)) or "%" in path
+
+
+def _reissue(a: SemanticPage, b: SemanticPage) -> bool:
+    """One page re-issues the other: exactly one of them is a correction or update."""
+    marked = [
+        bool(_REISSUE.match(_compact(p.title)) or _REISSUE.match(_compact(p.h1))) for p in (a, b)
+    ]
+    return marked.count(True) == 1
+
+
+def _same_target(a: SemanticPage, b: SemanticPage) -> tuple[bool, float]:
+    """(both target the same title or H1, title overlap)."""
+    title_overlap = round(jaccard(_title_words(a.title), _title_words(b.title)), 2)
+    same_title = bool(_compact(a.title)) and (
+        _compact(a.title) == _compact(b.title) or _letters(a.title) == _letters(b.title)
+    )
+    same_h1 = bool(_compact(a.h1)) and _compact(a.h1) == _compact(b.h1)
+    if same_title:
+        title_overlap = 1.0
+    # A shared H1 alone ('How to use eSignature' on every form page) is a template, not a
+    # shared target: it counts only when the titles largely agree too.
+    return same_title or title_overlap >= 0.8 or (same_h1 and title_overlap >= 0.5), title_overlap
+
+
+def _rank(page: SemanticPage, seo: SeoContext | None) -> tuple[object, ...]:
+    """Survivor order over a whole group (higher first).
+
+    Search figures, open to search, self-canonical, a clean address, more own content, the
+    shorter address.
+    """
+    figures: tuple[float, ...] = ()
+    if seo is not None:
+        found = seo.page(page.url)
+        figures = tuple(
+            float(getattr(found, attr) or 0) if found is not None else 0.0
+            for attr, _name in _SURVIVOR_ORDER
+        )
+    return (
+        figures,
+        not _noindex(page),
+        page.canonical is None or _same(page.canonical, page.url),
+        not _mangled(page.url),
+        page.own_words,
+        -len(urlsplit(page.url).path),
+        page.url,
+    )
+
+
+def survivor_groups(
+    pairs: Sequence[SemanticPair], by_url: dict[str, SemanticPage], seo: SeoContext | None
+) -> dict[str, SemanticPage]:
+    """Page URL -> the survivor of its group of copies.
+
+    A group joins Identical or Copy pairs that share a target or re-issue one release, so a
+    group of three copies never gets three different answers.
+    """
+    parent: dict[str, str] = {}
+
+    def find(x: str) -> str:
+        while parent.setdefault(x, x) != x:
+            parent[x] = parent[parent[x]]
+            x = parent[x]
+        return x
+
+    for pair in pairs:
+        a, b = by_url[pair.a], by_url[pair.b]
+        if pair.tier not in ("Identical", "Copy") or _broken(a) or _broken(b):
+            continue
+        if _same_target(a, b)[0] or _reissue(a, b):
+            parent[find(pair.a)] = find(pair.b)
+    members: dict[str, list[SemanticPage]] = {}
+    for url in list(parent):
+        members.setdefault(find(url), []).append(by_url[url])
+    best: dict[str, SemanticPage] = {}
+    for group in members.values():
+        top = max(group, key=lambda p: _rank(p, seo))
+        for page in group:
+            best[page.url] = top
+    return best
+
+
 def _survivor(
     a: SemanticPage, b: SemanticPage, seo: SeoContext | None
 ) -> tuple[SemanticPage, SemanticPage, str]:
@@ -183,6 +277,13 @@ def _survivor(
                 keep, drop = (a, b) if va > vb else (b, a)
                 hi, lo = (va, vb) if va > vb else (vb, va)
                 return keep, drop, f"more {name} ({_num(hi)} vs {_num(lo)})"
+    if _mangled(a.url) != _mangled(b.url):
+        keep, drop = (b, a) if _mangled(a.url) else (a, b)
+        return (
+            keep,
+            drop,
+            "no search figures: the clean address (the other is spelled letter by letter)",
+        )
     if a.own_words != b.own_words:
         keep, drop = (a, b) if a.own_words > b.own_words else (b, a)
         return (
@@ -202,19 +303,18 @@ def _num(value: float) -> str:
 
 
 def pair_seo(
-    pair: SemanticPair, a: SemanticPage, b: SemanticPage, seo: SeoContext | None
+    pair: SemanticPair,
+    a: SemanticPage,
+    b: SemanticPage,
+    seo: SeoContext | None,
+    group_best: SemanticPage | None = None,
 ) -> dict[str, Cell]:
-    """The SEO and cannibalisation columns of one pair, ending in an action."""
-    title_overlap = round(jaccard(_title_words(a.title), _title_words(b.title)), 2)
-    same_title = bool(_compact(a.title)) and (
-        _compact(a.title) == _compact(b.title) or _letters(a.title) == _letters(b.title)
-    )
-    same_h1 = bool(_compact(a.h1)) and _compact(a.h1) == _compact(b.h1)
-    if same_title:
-        title_overlap = 1.0
-    # A shared H1 alone ('How to use eSignature' on every form page) is a template, not a
-    # shared target: it counts only when the titles largely agree too.
-    same_target = same_title or title_overlap >= 0.8 or (same_h1 and title_overlap >= 0.5)
+    """The SEO and cannibalisation columns of one pair, ending in an action.
+
+    `group_best` is the survivor of the pair's whole group of copies (`survivor_groups`):
+    every pair of the group then points at the same page.
+    """
+    same_target, title_overlap = _same_target(a, b)
     stage_a = seo.stage(a.url) if seo else ""
     stage_b = seo.stage(b.url) if seo else ""
     intent = (
@@ -225,6 +325,13 @@ def pair_seo(
     status = canonical_status(a, b)
     index = _indexable(a, b)
     keep, drop, why = _survivor(a, b, seo)
+    if group_best is not None and group_best.url in (a.url, b.url):
+        if keep.url != group_best.url:
+            keep, drop = drop, keep
+        why = (
+            "the survivor of the whole group of copies (search figures, open to search, "
+            "clean address, content)"
+        )
     urgent = "Urgent: both target the same title or H1. " if same_target else ""
     survivor: str = keep.url
     if status.startswith("Canonicalised"):
@@ -244,6 +351,16 @@ def pair_seo(
             + " an error or placeholder page. Fix the page (or return a real 404/410); do not "
             "redirect a working page to it."
         )
+    elif pair.tier == "Moderate":
+        survivor, why = "", "same topic, different content"
+        hidden_urls = [p.url for p in (a, b) if _noindex(p)]
+        verb = "is" if len(hidden_urls) == 1 else "are"
+        action = f"{urgent}Link the two pages (or a hub page); do not merge or redirect." + (
+            f" {' and '.join(hidden_urls)} {verb} hidden from search (noindex), so there is "
+            "no search cannibalisation."
+            if hidden_urls
+            else ""
+        )
     elif index == "both noindex":
         survivor, why = "", "both pages are hidden from search"
         action = "No search cannibalisation (both noindex); tidy up only if visitors are confused."
@@ -260,14 +377,34 @@ def pair_seo(
             f"{urgent}Differentiate, do not merge: one page serves {stage_a}, the other "
             f"{stage_b}. Give each its own angle and title, and link them."
         )
-    elif pair.tier == "Moderate":
-        survivor, why = "", "same topic, different content"
-        action = f"{urgent}Link the two pages (or a hub page); do not merge."
-    elif pair.tier in ("Identical", "Copy") and not same_target:
+    elif pair.tier in ("Identical", "Copy") and group_best is not None:
+        # both pages belong to one group of copies (survivor_groups): copies, whatever the titles
+        if group_best.url not in (a.url, b.url):
+            survivor, why = group_best.url, "the survivor of the whole group of copies"
+            action = (
+                f"{urgent}Both are copies of {group_best.url}: 301 {a.url} and {b.url} to it "
+                "(one survivor for the whole group)."
+            )
+        elif _reissue(a, b):
+            action = (
+                "A re-issued release (a correction or update of the same release): keep "
+                f"{keep.url} and 301 {drop.url} to it, or keep both with a visible link to the "
+                "correction."
+            )
+        else:
+            action = f"{urgent}301 redirect {drop.url} to {keep.url} (the same content)."
+    elif pair.tier in ("Identical", "Copy") and _reissue(a, b):
         action = (
-            "Same text under different titles: the pages likely describe different items "
-            "with a reused template. Write each page's own content; 301 "
-            f"{drop.url} to {keep.url} only if they are truly the same item."
+            "A re-issued release (a correction or update of the same release): keep "
+            f"{keep.url} and 301 {drop.url} to it, or keep both with a visible link to the "
+            "correction."
+        )
+    elif pair.tier in ("Identical", "Copy") and not same_target:
+        survivor, why = "", "different items on one template"
+        action = (
+            "Different items on one template (for example different funds or forms): keep "
+            "both pages and do not redirect. If each should rank on its own, give each page "
+            "its own content (what is specific to that item)."
         )
     elif pair.tier in ("Identical", "Copy"):
         action = f"{urgent}301 redirect {drop.url} to {keep.url} (the same content)."
@@ -491,6 +628,7 @@ def semantic_tables(result: SemanticResult, seo: SeoContext | None = None) -> li
     )
 
     dup_rows: list[dict[str, Cell]] = []
+    group_best = survivor_groups(result.duplicates, by_url, seo)
     for pair in result.duplicates:
         a, b = by_url[pair.a], by_url[pair.b]
         dup_rows.append(
@@ -514,7 +652,16 @@ def semantic_tables(result: SemanticResult, seo: SeoContext | None = None) -> li
                 "Website B": b.website,
                 "Why": pair.why
                 + (f" (group of {pair.group_size} pages)" if pair.group_size else ""),
-                **pair_seo(pair, a, b, seo),
+                **pair_seo(
+                    pair,
+                    a,
+                    b,
+                    seo,
+                    # only when both pages are in the same group of copies
+                    group_best.get(pair.a)
+                    if group_best.get(pair.a) is group_best.get(pair.b)
+                    else None,
+                ),
             }
         )
     duplicates = Table(

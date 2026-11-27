@@ -610,3 +610,20 @@ def test_cli_stamp_rejects_empty_records(tmp_path: Path) -> None:
         ["stamp", "--records", str(empty), "--tenant", "t1", "--evidence-root", str(tmp_path)]
     )
     assert code == 2
+
+
+def test_an_h1_in_a_chat_widget_is_not_the_page_s_h1() -> None:
+    """John Hancock's podcast pages: their only h1 is the virtual assistant's title."""
+    from selectolax.parser import HTMLParser
+
+    from src.modules.content_processor.knowledge.html_facts import first_h1
+
+    widget = '<div class="virtual-assistant"><h1>John Hancock Virtual Assistant</h1></div>'
+    assert first_h1(HTMLParser(f"<main><h2>Get to know us better</h2></main>{widget}")) is None
+    assert first_h1(HTMLParser(f"{widget}<main><h1>Term life insurance</h1></main>")) == (
+        "Term life insurance"
+    )
+    assert (
+        first_h1(HTMLParser('<div id="onetrust-banner"><h1>Cookies</h1></div><h1>Real</h1>'))
+        == "Real"
+    )

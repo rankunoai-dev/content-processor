@@ -114,7 +114,8 @@ def test_error_pages_are_fixed_and_reused_templates_are_rewritten() -> None:
     ach = _page("/forms/ach", title="ACH form", h1="ACH form")
     ben = _page("/forms/beneficiary", title="Change of beneficiary", h1="Change of beneficiary")
     row = pair_seo(_pair(ach, ben, "Identical"), ach, ben, None)
-    assert row["SEO action"].startswith("Same text under different titles")
+    assert row["SEO action"].startswith("Different items on one template")
+    assert "do not redirect" in str(row["SEO action"]) and row["Survivor URL"] == ""
 
 
 def test_titles_are_compared_without_accents_spacing_or_a_shared_template_h1() -> None:
@@ -139,5 +140,58 @@ def test_titles_are_compared_without_accents_spacing_or_a_shared_template_h1() -
     )
     row = pair_seo(_pair(f1, f2, "Identical"), f1, f2, None)
     assert row["Same title or H1 target"] == "no" and row["SEO action"].startswith(
-        "Same text under different titles"
+        "Different items on one template"
     )
+
+
+def test_a_group_of_copies_shares_one_clean_survivor_and_corrections_are_reissues() -> None:
+    """The John Hancock case: a release, its CORRECTION, and a letter-by-letter copy.
+
+    The mangled copy has the most words but must not survive; all three share one survivor.
+    """
+    from src.modules.content_processor.analysis.semantic_report import survivor_groups
+
+    original = _page(
+        "/news/2024/11/apple-watch",
+        title="Apple Watch Series 10 | Insurer",
+        h1="Apple Watch Series 10",
+        own_words=1032,
+    )
+    clean = _page(
+        "/news/2024/12/correction-insurer",
+        title="CORRECTION - Insurer | Insurer",
+        h1="CORRECTION - Insurer",
+        own_words=1086,
+    )
+    mangled = _page(
+        "/news/2024/12/c-o-r-r-e-c-t-i-o-n-insurer",
+        title="C O R R E C T I O N - Insurer",
+        h1="/C O R R E C T I O N -- Insurer/",
+        own_words=1095,
+    )
+    pairs = [
+        _pair(original, clean, "Copy"),
+        _pair(original, mangled, "Copy"),
+        _pair(clean, mangled, "Identical"),
+    ]
+    pages = {p.url: p for p in (original, clean, mangled)}
+    best = survivor_groups(pairs, pages, None)
+    assert {best[u].url for u in pages} == {clean.url}, "one survivor, the clean address"
+    rows = [pair_seo(p, pages[p.a], pages[p.b], None, best[p.a]) for p in pairs]
+    assert all(r["Survivor URL"] == clean.url for r in rows)
+    assert rows[0]["SEO action"].startswith("A re-issued release")
+    assert str(rows[1]["SEO action"]).startswith(f"Both are copies of {clean.url}")
+    assert f"301 redirect {mangled.url} to {clean.url}" in str(rows[2]["SEO action"])
+    assert "re-issued" not in str(rows[2]["SEO action"]), "two copies of one correction"
+
+
+def test_a_moderate_pair_never_gets_a_redirect_even_when_one_page_is_noindex() -> None:
+    press = _page("/news/oura", title="Collaboration with OURA | Insurer", h1="OURA")
+    podcast = _page(
+        "/podcasts/healthspan", title="Healthspan | Insurer", h1="Healthspan", robots_meta="noindex"
+    )
+    row = pair_seo(_pair(press, podcast, "Moderate"), press, podcast, None)
+    assert "301" not in str(row["SEO action"]) and "do not merge or redirect" in str(
+        row["SEO action"]
+    )
+    assert "hidden from search (noindex)" in str(row["SEO action"]) and row["Survivor URL"] == ""

@@ -104,3 +104,24 @@ def test_audit_notes_explain_page_dates_hedges_and_units() -> None:
     [split] = find_topics(facts_from_records([monthly, yearly])).on("condition")
     assert split.condition.startswith("Counted per")
     assert "Counted differently" in split.audit_note
+
+
+def test_two_values_stated_together_on_the_same_pages_are_not_a_contradiction() -> None:
+    """John Hancock's investor and media phone lines sit on the same fund notices."""
+    from src.modules.content_processor.analysis.topics import facts_from_records, find_topics
+    from tests.modules.content_processor.test_project_reports import page
+
+    notice = "Fund notice to shareholders"
+    pages = [
+        page(
+            f"https://www.insurer.com/funds/notice-{i}",
+            ["Fund notice", notice],
+            "For fund questions call the shareholder line at 800-843-0090 any weekday.",
+            "For fund questions from reporters call the line at 617-572-0034 any weekday.",
+        )
+        for i in range(3)
+    ]
+    result = find_topics(facts_from_records(pages))
+    assert not result.on("contradiction"), [t.label for t in result.topics]
+    together = [t for t in result.on("condition") if t.condition.startswith("Stated together")]
+    assert together and "two different things" in together[0].condition
