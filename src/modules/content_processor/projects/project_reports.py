@@ -14,6 +14,10 @@ nothing is scraped again:
   client website it is that scrape's own workbook, copied.
 - `<project>_duplication.xlsx`: the R2 near-duplicate pairs and groups (80%+),
   each row with its website(s), so the same text on two brands shows up too.
+- `<project>_statement_contradictions.xlsx` (+ `.json` sidecar): statements on two or
+  more pages that say different things about the same subject (`analysis.statements`):
+  pairs by meaning, dates and conditions checked first, rules and the local
+  contradiction model as judges.
 - `<project>_semantic_similarity.xlsx` (+ `.json` sidecar for the Downloads module):
   pages that say the same thing in different words (`analysis.semantic`), tiered
   Identical / Copy / High / Moderate on their own content, with recurring series,
@@ -363,6 +367,75 @@ def _build_semantic(
     return summary
 
 
+def _build_statements(
+    folder: Path,
+    prefix: str,
+    project_id: str,
+    clients: Sequence[ReportSource],
+    records: Sequence[UrlRecord],
+    websites: dict[str, str],
+    *,
+    embedder: Embedder | None,
+) -> dict[str, Any]:
+    """Write the statement contradiction audit; on any failure the bundle still builds."""
+    from src.modules.content_processor.analysis.nli_local import open_local_nli
+    from src.modules.content_processor.analysis.statements import (
+        AuditConfig,
+        audit_statements,
+        audit_tables,
+    )
+
+    settings = get_settings()
+    if not settings.cp_statement_audit_enabled:
+        return {"skipped": "switched off (CP_STATEMENT_AUDIT_ENABLED=false)"}
+    note = ""
+    if embedder is None:
+        embedder, note = semantic_embedder()
+        if embedder is None:
+            return {"skipped": note}
+    judge, judge_note = None, "switched off (CP_NLI_LOCAL=false)"
+    if settings.cp_nli_local:
+        judge, judge_note = open_local_nli(
+            settings.cp_model_cache_dir, settings.cp_nli_model, threads=settings.cp_nli_threads
+        )
+    config = AuditConfig(
+        min_similarity=settings.cp_statement_min_similarity,
+        max_pairs=settings.cp_statement_max_pairs,
+        max_statements=settings.cp_statement_max,
+        embed_batch=settings.cp_semantic_embed_batch,
+    )
+    cache_path = settings.cp_knowledge_root / "semantic" / f"{project_id}.sqlite"
+    try:
+        cache = VectorCache(cache_path)
+        try:
+            result = audit_statements(
+                records,
+                websites,
+                _load_stamps(clients),
+                embedder,
+                cache,
+                judge=judge.both_ways if judge else None,
+                judge_name=judge.model if judge else "",
+                config=config,
+            )
+        finally:
+            cache.close()
+        if judge is None:
+            result.notes.append(f"contradiction model: {judge_note}")
+        tables = audit_tables(result)
+        write_xlsx(
+            folder / f"{prefix}_statement_contradictions.xlsx",
+            [*tables, _sources_table(clients)],
+        )
+        write_tables(folder / f"{prefix}_statement_contradictions.json", tables)
+    except Exception as exc:  # noqa: BLE001 - the rest of the bundle is still useful
+        return {"skipped": f"the statement audit failed: {type(exc).__name__}: {str(exc)[:300]}"}
+    summary = result.summary()
+    if note:
+        summary["model_note"] = note
+    return summary
+
+
 def _duplication_tables(
     records: Sequence[UrlRecord], websites: dict[str, str]
 ) -> tuple[list[Table], dict[str, object]]:
@@ -447,6 +520,10 @@ def build_project_reports(
             embedder=embedder,
         )
 
+        statements_summary = _build_statements(
+            tmp, prefix, project_id, clients, records, websites, embedder=embedder
+        )
+
         competitor_counts: dict[str, object] = {}
         if include_competitors and competitors:
             sheets: list[Table] = []
@@ -478,6 +555,7 @@ def build_project_reports(
             "contradictions": topics.summary(),
             "duplication": duplication,
             "semantic": semantic_summary,
+            "statements": statements_summary,
             "competitors": competitor_counts,
         }
         manifest["files"] = sorted(p.name for p in tmp.iterdir()) + ["manifest.json"]

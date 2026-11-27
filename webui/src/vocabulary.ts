@@ -1335,6 +1335,9 @@ export const PROJECT_REPORTS = {
     semantic_similarity_xlsx:
       'Semantic similarity (Excel): pages that say the same thing in different words, tiered Identical / Copy / High / Moderate on their own content, with recurring series, repeated blocks, topic hubs and flags',
     semantic_similarity_json: 'Semantic similarity, the same sheets as data (JSON, for tools and other download formats)',
+    statement_contradictions_xlsx:
+      'Statement contradictions (Excel): statements on two or more pages that say different things about the same subject, with outdated pages still live, superseded and conditional statements set aside, and every breaking point',
+    statement_contradictions_json: 'Statement contradictions, the same sheets as data (JSON)',
     competitors_xlsx: 'Competitors (Excel): each competitor’s own contradictions and duplicate pages',
     manifest_json: 'What was used and the counts (JSON)',
   } as Record<string, string>,

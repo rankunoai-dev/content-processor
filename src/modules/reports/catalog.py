@@ -471,6 +471,42 @@ def _semantic(ctx: Context) -> Report | None:
     return None
 
 
+def _statements(ctx: Context) -> Report | None:
+    from src.modules.content_processor.analysis.semantic_report import read_tables
+    from src.modules.content_processor.projects.project_reports import (
+        project_report_files,
+        project_reports,
+    )
+
+    for bundle in project_reports(ctx.projects, ctx.project.project_id):
+        files = project_report_files(ctx.projects, ctx.project.project_id, bundle.stamp)
+        sidecar = next(
+            (p for n, p in files.items() if n.endswith("_statement_contradictions.json")), None
+        )
+        if sidecar is None:
+            continue
+        counts = bundle.manifest.get("statements", {})
+        counts = counts if isinstance(counts, dict) else {}
+        built = datetime.fromisoformat(str(bundle.manifest.get("built_at")))
+        return Report(
+            key="statement_contradictions",
+            title=f"{ctx.project.name}: statement contradictions",
+            subtitle=f"From the project report built {_when(built)}",
+            summary=[
+                f"{counts.get('statements', 0):,} statements on {counts.get('pages', 0)} pages; "
+                f"{counts.get('contradiction', 0)} contradictions in {counts.get('topics', 0)} "
+                f"topics, {counts.get('probable', 0)} probable, "
+                f"{counts.get('outdated_live', 0)} outdated but still live; "
+                f"{counts.get('superseded', 0)} superseded by date and "
+                f"{counts.get('condition', 0)} differing by condition set aside.",
+                f"Contradiction model: {counts.get('judge') or 'none'}. Dates and conditions "
+                "are checked before any verdict; see Breaking points.",
+            ],
+            tables=read_tables(sidecar),
+        )
+    return None
+
+
 REPORTS: Final[tuple[ReportDef, ...]] = (
     ReportDef(
         "overview",
@@ -554,6 +590,16 @@ REPORTS: Final[tuple[ReportDef, ...]] = (
         "Moderate on their own content, with recurring series, repeated blocks and topic hubs.",
         "Build the project report in the Project reports tab first.",
         _semantic,
+    ),
+    ReportDef(
+        "statement_contradictions",
+        "content",
+        "Statement contradictions",
+        "Statements on two or more pages that say different things about the same subject "
+        "(with or without numbers), dates and conditions checked first, with outdated pages "
+        "still live and every breaking point listed.",
+        "Build the project report in the Project reports tab first.",
+        _statements,
     ),
 )
 

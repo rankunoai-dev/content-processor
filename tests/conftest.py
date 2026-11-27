@@ -43,6 +43,8 @@ def _isolate_url_history(tmp_path, monkeypatch) -> None:
 def _no_cpu_model(monkeypatch) -> None:
     """Tests never load or download the CPU fallback model; tests of it bring a fake."""
     monkeypatch.setenv("CP_FALLBACK_EMBED_MODEL", "")
+    # nor the local contradiction model (tests of the statement audit bring a fake judge)
+    monkeypatch.setenv("CP_NLI_LOCAL", "false")
     reset_settings_cache()
 
 

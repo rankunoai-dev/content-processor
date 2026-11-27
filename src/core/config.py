@@ -174,6 +174,19 @@ class Settings(BaseSettings):
     cp_semantic_max_paragraphs: int = Field(default=200, ge=10, le=2000)
     cp_semantic_embed_batch: int = Field(default=64, ge=1, le=1024)
     cp_semantic_max_pairs: int = Field(default=50_000, ge=100, le=2_000_000)
+    # Statement contradiction audit in the project report (analysis/statements.py):
+    # sentences on two or more pages that say different things about the same subject.
+    # Pairs come from the embedding model above `min_similarity`; at most `max_pairs`
+    # are judged and `max` sentences read (memory bound). The local contradiction model
+    # (analysis/nli_local.py, ~87 MB on disk, ~300 MB in memory) judges each pair on the
+    # CPU with `nli_threads` threads; off = rule signals only (pairs listed as probable).
+    cp_statement_audit_enabled: bool = True
+    cp_statement_min_similarity: float = Field(default=0.80, ge=0.5, le=0.99)
+    cp_statement_max_pairs: int = Field(default=20_000, ge=100, le=500_000)
+    cp_statement_max: int = Field(default=60_000, ge=100, le=1_000_000)
+    cp_nli_local: bool = True
+    cp_nli_model: str = "cross-encoder/nli-deberta-v3-xsmall"
+    cp_nli_threads: int = Field(default=2, ge=1, le=32)
     # Retrieval (knowledge/retrieval.py, vector_store.py). The SQLite store keeps each
     # website's chunk vectors in memory between searches, up to this many MB in total
     # (least recently used dropped first; 0 = read them from disk on every search).
