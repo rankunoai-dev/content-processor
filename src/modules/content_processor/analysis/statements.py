@@ -837,6 +837,14 @@ def audit_statements(
         weak = bool(signals) and all(
             x.startswith(("different wording", "different contact details")) for x in signals
         )
+        if verdict == "outdated_live" and weak:
+            # an ordinary word or a contact detail alone does not show an outdated page
+            verdict, why = (
+                "probable",
+                (
+                    f"{why}; only a different ordinary word or contact detail, so check before acting"
+                ),
+            )
         if verdict is None:
             if signals and (contra is None or contra >= 0.5):
                 verdict = "contradiction" if contra is not None and not weak else "probable"
