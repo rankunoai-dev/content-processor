@@ -66,8 +66,13 @@ from src.modules.content_processor.analysis.semantic import (
     load_stamps,
 )
 from src.modules.content_processor.analysis.semantic_report import (
+    ALL_PAGES_COMMENTS,
+    DUPLICATION_GROUPS_COMMENTS,
+    DUPLICATION_PAGES_COMMENTS,
+    SIMILAR_CONTENT_COMMENTS,
     PageSeo,
     SeoContext,
+    add_header_comments,
     join_key,
     semantic_tables,
     write_tables,
@@ -434,8 +439,14 @@ def _build_semantic(
         finally:
             cache.close()
         tables = semantic_tables(result, seo)
-        write_xlsx(
-            folder / f"{prefix}_semantic_similarity.xlsx", [*tables, _sources_table(clients)]
+        xlsx_path = folder / f"{prefix}_semantic_similarity.xlsx"
+        write_xlsx(xlsx_path, [*tables, _sources_table(clients)])
+        add_header_comments(
+            xlsx_path,
+            {
+                "Similar content": SIMILAR_CONTENT_COMMENTS,
+                "All pages": ALL_PAGES_COMMENTS,
+            },
         )
         write_tables(folder / f"{prefix}_semantic_similarity.json", tables)
     except Exception as exc:  # noqa: BLE001 - the rest of the bundle is still useful
@@ -587,7 +598,15 @@ def build_project_reports(
         topics = find_topics(facts_from_records(records, websites))
         _write_topics(tmp, prefix, topics, used)
         dup_sheets, duplication = _duplication_tables(records, websites)
-        write_xlsx(tmp / f"{prefix}_duplication.xlsx", [*dup_sheets, _sources_table(used)])
+        dup_xlsx = tmp / f"{prefix}_duplication.xlsx"
+        write_xlsx(dup_xlsx, [*dup_sheets, _sources_table(used)])
+        add_header_comments(
+            dup_xlsx,
+            {
+                "Duplicate pages (80%+)": DUPLICATION_PAGES_COMMENTS,
+                "Duplicate groups (80%+)": DUPLICATION_GROUPS_COMMENTS,
+            },
+        )
         duplication["project_report"] = _write_project_report(
             tmp / f"{prefix}_project_report.xlsx", clients, records
         )

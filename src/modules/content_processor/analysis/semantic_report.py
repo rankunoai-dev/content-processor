@@ -26,9 +26,14 @@ from src.modules.content_processor.analysis.semantic import (
 from src.modules.content_processor.export.tabular import Cell, Table, expand_split_column
 
 __all__ = [
+    "ALL_PAGES_COMMENTS",
+    "DUPLICATION_GROUPS_COMMENTS",
+    "DUPLICATION_PAGES_COMMENTS",
     "METHOD_ROWS",
     "PageSeo",
+    "SIMILAR_CONTENT_COMMENTS",
     "SeoContext",
+    "add_header_comments",
     "join_key",
     "pair_seo",
     "read_tables",
@@ -513,7 +518,7 @@ def semantic_tables(result: SemanticResult, seo: SeoContext | None = None) -> li
             }
         )
     duplicates = Table(
-        name="Duplicates",
+        name="Similar content",
         columns=list(dup_rows[0]) if dup_rows else ["Tier", "URL A", "URL B"],
         rows=dup_rows,
         wrap_columns=frozenset({"SEO action", "Why this survivor", "Canonical status"}),
@@ -687,6 +692,205 @@ def write_tables(path: Path, tables: Sequence[Table]) -> None:
         for t in tables
     ]
     path.write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+
+
+SIMILAR_CONTENT_COMMENTS: dict[str, str] = {
+    "Tier": (
+        "How close the two pages are.\n"
+        "- Identical: word-for-word same text\n"
+        "- Copy (0.95+): same article with minor edits\n"
+        "- High (0.85-0.95): same content written differently\n"
+        "- Moderate (0.70-0.85): same topic, different content\n"
+        "Example: Apple Watch press release vs CORRECTION = Copy."
+    ),
+    "SEO action": (
+        "Recommended fix in plain words (301 redirect, canonicalize, merge/rewrite, "
+        "differentiate intent, internal link, template reuse, or fix error page).\n"
+        "Example: '301 redirect the older duplicate to the Survivor URL'."
+    ),
+    "Survivor URL": (
+        "Which of the two pages should stay live as the main page, chosen from canonicals, "
+        "rankings, clicks, conversions, and internal links.\n"
+        "Example: The original press release or higher-traffic guide."
+    ),
+    "URL A": "First page address in the pair.\nExample: .../2024/12/correction-john-hancock",
+    "URL B": (
+        "Second page address in the pair.\n"
+        "Example: .../2024/11/john-hancock-adds-new-apple-watch..."
+    ),
+    "Title A": "HTML <title> tag of URL A.\nExample: 'CORRECTION - John Hancock | John Hancock'",
+    "Title B": (
+        "HTML <title> tag of URL B.\nExample: 'John Hancock Adds New Apple Watch Series 10...'"
+    ),
+    "Meaning score": (
+        "How similar the two pages are in meaning/concepts (0 to 1, boilerplate removed).\n"
+        "Example: 0.995 = virtually identical meaning; 0.837 = closely related podcasts."
+    ),
+    "Word overlap": (
+        "Share of unique words both pages have in common (0 to 1, Jaccard).\n"
+        "Example: 0.965 = almost same words (Copy); 0.144 = different words, same topic (Moderate)."
+    ),
+    "Overlap reading": (
+        "Plain-English label for Word overlap: 'copy-level', 'some shared wording', "
+        "or 'normal for unrelated pages'."
+    ),
+    "Same-text ratio": (
+        "Share of text literally copied character-for-character (0 to 1; blank for Moderate).\n"
+        "Example: 1.0 on /errors vs /jhvnewsletter; 0.968 on the Apple Watch correction."
+    ),
+    "Coverage A": (
+        "Share of Page A's paragraphs that match a paragraph on Page B (0 to 1).\n"
+        "Example: 0.64 means 64% of Page A's ideas appear on Page B."
+    ),
+    "Coverage B": (
+        "Share of Page B's paragraphs that match a paragraph on Page A (0 to 1).\n"
+        "Example: 0.38 means Page B is broader and only 38% is covered by Page A."
+    ),
+    "Published A": "Publication or updated date found on URL A.\nExample: 2024-12-02",
+    "Published B": "Publication or updated date found on URL B.\nExample: 2024-11-21",
+    "Website A": "Website name of URL A.\nExample: John Hancock",
+    "Website B": "Website name of URL B.\nExample: John Hancock",
+    "Why": (
+        "Short reason the pair was grouped.\n"
+        "Example: 'the same text at another address (group of 32 pages)' or 'hub candidate'."
+    ),
+    "Canonical status": (
+        "Whether one page already points its canonical tag to the other ('Canonicalised') "
+        "or both claim to be independent ('Competing').\n"
+        "Example: Competing (both self-canonical) needs action; Canonicalised is consolidated."
+    ),
+    "Indexable": (
+        "Whether Google can index both pages or one is blocked with noindex.\n"
+        "Example: 'URL A is noindex' means it is already hidden from search."
+    ),
+    "H1 A": "Main <h1> heading on URL A.",
+    "H1 B": "Main <h1> heading on URL B.",
+    "Title overlap": (
+        "Word overlap between Title A and Title B (0 to 1). High overlap + high meaning = "
+        "strong cannibalisation risk."
+    ),
+    "Same title or H1 target": (
+        "'yes' when both pages target essentially the same Title or H1 keyword."
+    ),
+    "Page type A": "Classified page type of URL A (e.g., product, guide, news, podcast, form).",
+    "Page type B": "Classified page type of URL B (e.g., product, guide, news, podcast, form).",
+    "Funnel stage A": "Customer journey stage of URL A (Learn, Compare, Decide, Onboard, Support).",
+    "Funnel stage B": "Customer journey stage of URL B (Learn, Compare, Decide, Onboard, Support).",
+    "Intent check": (
+        "Warns if the two pages serve different funnel intents "
+        "(e.g. Learn guide vs Decide product).\n"
+        "Example: 'Different intent: do not merge'."
+    ),
+    "Why this survivor": (
+        "Plain-English reason Survivor URL was chosen (higher traffic, more keywords, "
+        "canonical target, or stronger internal links)."
+    ),
+}
+
+ALL_PAGES_COMMENTS: dict[str, str] = {
+    "URL": "Captured page address.",
+    "Website": "Client website name (e.g., John Hancock).",
+    "Title": "HTML <title> tag of the page.",
+    "Page type": "Detected content type (e.g., news, podcast, form, product, guide).",
+    "Section": "Top URL path folder (e.g., /about-us, /individual).",
+    "Recurring series": (
+        "Name of the recurring series if this page belongs to one "
+        "(e.g., monthly fund distribution notices)."
+    ),
+    "Published": "Publication or updated date extracted from the page.",
+    "Captured words": "Total words captured on the page (including menus and footers).",
+    "Own words": "Unique content words left after stripping site-wide furniture.",
+    "Furniture words": "Words in repeated menus, footers, and site-wide disclaimers.",
+    "Thin (whole text only)": (
+        "'yes' if the page had under 40 own words, so it was compared using whole text."
+    ),
+    "Robots meta": "Shows 'noindex' if the page is hidden from Google search.",
+    "Canonical is itself": (
+        "'yes' if the page declares itself as canonical; 'no' if it points to another URL."
+    ),
+    "Placeholder text": "'yes' if dummy/template text (like lorem ipsum) was detected.",
+}
+
+DUPLICATION_PAGES_COMMENTS: dict[str, str] = {
+    "run_id": "Internal identifier for this duplication analysis run.",
+    "url_a": (
+        "First page URL in the 80%+ duplicate pair.\n"
+        "Example: .../2026/06/john-hancock--governor-healey..."
+    ),
+    "url_b": (
+        "Second page URL in the 80%+ duplicate pair.\n"
+        "Example: .../2026/06/john-hancock-governor-healey..."
+    ),
+    "badge_a": "Verification status of URL A (e.g., VERIFIED_WITHIN_SCOPE).",
+    "badge_b": "Verification status of URL B (e.g., VERIFIED_WITHIN_SCOPE).",
+    "containment_a_in_b_pct": (
+        "Percentage of URL A's 5-word phrases that also appear inside URL B.\n"
+        "Example: 100.0 means every phrase on URL A is inside URL B."
+    ),
+    "containment_b_in_a_pct": (
+        "Percentage of URL B's 5-word phrases that also appear inside URL A."
+    ),
+    "jaccard_pct": (
+        "Overall wording similarity (0-100%): shared 5-word phrases divided by all phrases "
+        "across both pages (boilerplate excluded).\n"
+        "Example: 100.0 = exact word-for-word duplicate."
+    ),
+    "shared_shingles": "Exact count of 5-word phrases shared by both pages.",
+    "shared_spans": "Matching text passages/spans shared between URL A and URL B.",
+    "pair_basis": "How the pair was matched (e.g., exact_duplicate or lsh_verified).",
+    "evidence_ids": "Internal evidence IDs pointing back to the captured page text.",
+    "website_a": "Website name of URL A (e.g., John Hancock).",
+    "website_b": "Website name of URL B (e.g., John Hancock).",
+    "across_websites": (
+        "'yes' if the duplicate spans two different client websites/brands; 'no' if same site."
+    ),
+}
+
+DUPLICATION_GROUPS_COMMENTS: dict[str, str] = {
+    "run_id": "Internal identifier for this duplication analysis run.",
+    "group_id": "Cluster ID grouping all pages linked by 80%+ overlap (e.g., g-0001, g-0053).",
+    "group_size": "Total number of pages in this duplicate cluster.\nExample: 33 pages in g-0001.",
+    "url": "Page URL belonging to this duplicate group.",
+    "badge": "Verification status of this URL (e.g., VERIFIED_WITHIN_SCOPE).",
+    "overlap_to_group_pct": (
+        "How much of this page's wording overlaps with the rest of the group (0-100%).\n"
+        "Example: 92.74% overlap."
+    ),
+    "shared_block_count": "Number of content blocks this page shares with the group.",
+    "shared_block_hashes": "Internal IDs of the shared content blocks.",
+    "mode": "Matching mode used (e.g., normal or strict).",
+    "metric": "Similarity metric used to form the group (jaccard).",
+    "threshold": "Minimum overlap threshold required to enter a group (0.8 = 80%).",
+    "evidence_ids": "Internal evidence IDs pointing back to the captured page text.",
+    "website": "Website name of this URL (e.g., John Hancock).",
+}
+
+
+def add_header_comments(xlsx_path: Path, sheet_comments: Mapping[str, Mapping[str, str]]) -> None:
+    """Attach hover comments to column headers in an existing XLSX workbook."""
+    try:
+        import openpyxl  # type: ignore[import-untyped]
+        from openpyxl.comments import Comment  # type: ignore[import-untyped]
+    except ImportError:
+        return
+    wb = openpyxl.load_workbook(xlsx_path)
+    changed = False
+    for sheet_name, comments in sheet_comments.items():
+        if sheet_name not in wb.sheetnames:
+            continue
+        ws = wb[sheet_name]
+        for cell in ws[1]:
+            header = str(cell.value or "")
+            note = comments.get(header)
+            if note:
+                c = Comment(note, "Content Processor")
+                c.width = 340
+                c.height = 140
+                cell.comment = c
+                changed = True
+    if changed:
+        wb.save(xlsx_path)
+    wb.close()
 
 
 def read_tables(path: Path) -> list[Table]:

@@ -315,9 +315,11 @@ def _scraped(store: ProjectStore, project_id: str) -> None:
 
 
 def _sheets(path: Path) -> list[str]:
+    import re
+
     with zipfile.ZipFile(path) as book:
         workbook = book.read("xl/workbook.xml").decode()
-    return [part.split('"')[0] for part in workbook.split('<sheet name="')[1:]]
+    return re.findall(r'<sheet\b[^>]*\bname="([^"]+)"', workbook)
 
 
 def test_project_bundle_reads_the_client_websites_only(tmp_path: Path):

@@ -354,7 +354,7 @@ def test_summary_and_tables(result, tmp_path: Path):
     assert [t.name for t in tables] == [
         "Summary",
         "All pages",
-        "Duplicates",
+        "Similar content",
         "Topic hubs",
         "Recurring series",
         "Repeated blocks",
@@ -450,9 +450,11 @@ def _finish(store: ProjectStore, project_id: str, records, stamps) -> None:
 
 
 def _sheets(path: Path) -> list[str]:
+    import re
+
     with zipfile.ZipFile(path) as book:
         workbook = book.read("xl/workbook.xml").decode()
-    return [part.split('"')[0] for part in workbook.split('<sheet name="')[1:]]
+    return re.findall(r'<sheet\b[^>]*\bname="([^"]+)"', workbook)
 
 
 def test_the_project_report_includes_the_semantic_workbook(tmp_path: Path, monkeypatch):
@@ -469,7 +471,7 @@ def test_the_project_report_includes_the_semantic_workbook(tmp_path: Path, monke
     assert _sheets(files["Acme_audit_semantic_similarity.xlsx"])[:3] == [
         "Summary",
         "All pages",
-        "Duplicates",
+        "Similar content",
     ]
     semantic = report.manifest["semantic"]
     assert semantic["model"] == "cpu:fake-concepts"
