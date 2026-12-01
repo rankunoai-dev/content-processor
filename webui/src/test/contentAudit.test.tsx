@@ -16,6 +16,9 @@ const profiles: AuditProfile[] = [
     overrides: 0,
     disables: 0,
     active_rules: 68,
+    scope: 'all',
+    project_id: null,
+    house: true,
   },
 ];
 
@@ -59,6 +62,7 @@ const audit: AuditRun = {
   message: '1 page(s) audited; 1 address(es) need scraping.',
   pages_total: 1,
   pages_done: 1,
+  guides: ['Default rulebook'],
   missing: [{ url: 'https://www.johnhancock.com/term', reason: 'not scraped in this project yet', project_id: 'jh', site_id: 'jh-site' }],
   truncated: 0,
   pages: [
@@ -136,7 +140,7 @@ describe('content auditor', () => {
     const calls = serve();
     renderApp('/content-audit');
     expect(await screen.findByText('1. The rules', {}, { timeout: 15_000 })).toBeInTheDocument();
-    expect(await screen.findByText('Default rulebook · 68 rules', {}, { timeout: 15_000 })).toBeInTheDocument();
+    expect(await screen.findByText('Default rulebook · 68 rules · default for all projects', {}, { timeout: 15_000 })).toBeInTheDocument();
     fireEvent.click(screen.getByRole('radio', { name: 'A list of addresses' }));
     fireEvent.change(screen.getByLabelText('Addresses'), {
       target: { value: 'https://www.johnhancock.com/a\nhttps://www.johnhancock.com/term' },

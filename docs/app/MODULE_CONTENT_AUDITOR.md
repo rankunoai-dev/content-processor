@@ -6,6 +6,9 @@
 
 - `default`: the global rulebook (68 active rules in strict mode).
 - `manulife`: COIE's bundled client layer.
+- **Guideline for all projects** (`scope: all`): an imported guide written as a client layer (`<app data>/content_auditor/rules/clients/<id>.yaml`). One of them may be the **house guideline** (`settings.json`, `POST /profiles/{id}/house`, or "use it by default" on confirm): every audit starts from it.
+- **Guideline for one project** (`scope: project`, `project_id`): written as the rulebook's project layer (`rules/projects/<id>.yaml`, layer order global < client < project) and applied by itself to every page of that project, whatever profile the audit uses (also for address lists that mix projects: per page). A project has one; a new one replaces it. It cannot be chosen as the audit's profile.
+- New rules are numbered per guideline (`CL-<PROFILE-ID>-NNN`) so a house rule and a project rule never collide.
 - Imported: a brand guide (PDF, .docx, .txt, .md; at most 15 MB) read by COIE's importer without a model (`extract_text`, `heuristic_candidates`, `diff`): every must/never/always clause becomes a candidate, wired to a generic checker when it names something measurable (`wired`), `needs_values` when the checker is right but the guide gives no number, else `judgement`. The draft (`<app data>/content_auditor/imports/`) is reviewed (keep/drop, optional edits of text, severity, check); confirming writes `<app data>/content_auditor/rules/clients/<id>.yaml` with `to_yaml` and loads it with `build_prompt` (a layer that does not load is removed). The global rulebook is never changed. Locked rules stay locked.
 
 ## Pages (`repo.py`)

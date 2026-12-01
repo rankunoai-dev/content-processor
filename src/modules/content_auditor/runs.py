@@ -74,8 +74,13 @@ def audit_store() -> AuditStore:
     return AuditStore(data_dir())
 
 
-def _page_result(page: StoredPage, request: AuditRequest, layer: str | None) -> AuditPage:
-    base = {
+def _page_result(
+    page: StoredPage,
+    request: AuditRequest,
+    layer: str | None,
+    project_layers: dict[str, tuple[Path, str]],
+) -> AuditPage:
+    base: dict[str, str | None] = {
         "url": page.url,
         "project_id": page.project_id,
         "site_id": page.site_id,
@@ -83,6 +88,8 @@ def _page_result(page: StoredPage, request: AuditRequest, layer: str | None) -> 
         "role": page.role,
         "run_id": page.run_id,
     }
+    guide = project_layers.get(page.project_id)
+    base["project_guide"] = guide[1] if guide else None
     html = load_html(page)
     if html is None:
         return AuditPage(**base, error="the stored copy of this page could not be read")
@@ -91,6 +98,7 @@ def _page_result(page: StoredPage, request: AuditRequest, layer: str | None) -> 
             html,
             page.url,
             client_layer=layer,
+            project_layer=guide[0] if guide else None,
             primary_keyword=request.primary_keyword,
             secondary_keywords=request.secondary_keywords,
             page_type=request.page_type,
@@ -204,11 +212,19 @@ class AuditRunner:
         unknown project or when no page can be audited.
         """
         profile = self.profiles.get(request.profile_id)
+        if profile.scope == "project":
+            raise ValueError(
+                f"{profile.name} is a project guideline: it applies by itself to its project's "
+                "pages. Choose a guideline for all projects (or the default rulebook)."
+            )
         pages, missing = resolve_target(self.projects, request.target)
         if not pages and not missing:
             where = "this project's websites" if request.target.project_id else "the projects"
             raise ValueError(f"No scraped pages to audit in {where} yet: scrape them first.")
         truncated = max(0, len(pages) - self.max_pages)
+        project_guides = [
+            name for _path, name in self._project_layers({p.project_id for p in pages}).values()
+        ]
         now = datetime.now(UTC)
         run = AuditRun(
             audit_id=f"aud-{now:%Y%m%d-%H%M%S-%f}"[:-3],
@@ -223,6 +239,7 @@ class AuditRunner:
             else "Nothing to audit: none of the addresses is stored yet.",
             pages_total=min(len(pages), self.max_pages),
             missing=missing,
+            guides=[profile.name, *sorted(project_guides)],
             truncated=truncated,
             finished_at=None if pages else now,
         )
@@ -261,6 +278,15 @@ class AuditRunner:
                     )
                 )
 
+    def _project_layers(self, project_ids: set[str]) -> dict[str, tuple[Path, str]]:
+        out: dict[str, tuple[Path, str]] = {}
+        for project_id in project_ids:
+            path = self.profiles.project_layer(project_id)
+            guide = self.profiles.project_guide(project_id)
+            if path is not None and guide is not None:
+                out[project_id] = (path, guide.name)
+        return out
+
     def run_now(self, audit_id: str) -> AuditRun:
         """Audit every page of a queued run in this thread (the queue calls this)."""
         run = self.store.get(audit_id)
@@ -278,8 +304,9 @@ class AuditRunner:
         results: list[AuditPage] = []
         with ThreadPoolExecutor(max_workers=self.workers) as pool:
             request, layer = run.request, profile.client_layer
+            guides = self._project_layers({p.project_id for p in pages})
             for n, result in enumerate(
-                pool.map(lambda p: _page_result(p, request, layer), pages), 1
+                pool.map(lambda p: _page_result(p, request, layer, guides), pages), 1
             ):
                 results.append(result)
                 if n % 10 == 0 or n == len(pages):

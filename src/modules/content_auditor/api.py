@@ -3,6 +3,7 @@
 GET  /api/content-audit/catalog                    every project and website with pages ready
 GET  /api/content-audit/profiles                   the rule profiles (default, bundled, imported)
 GET  /api/content-audit/profiles/{id}/rules        a profile's rule layer (YAML text)
+POST /api/content-audit/profiles/{id}/house        make it the guideline for all projects
 POST /api/content-audit/profiles/{id}/delete       remove an imported profile
 POST /api/content-audit/guides                     read a brand guide into a draft profile
 GET  /api/content-audit/guides/{id}                the draft
@@ -25,7 +26,7 @@ import binascii
 import shutil
 import tempfile
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from fastapi import FastAPI, Header, HTTPException
 from fastapi.responses import FileResponse, PlainTextResponse
@@ -50,7 +51,7 @@ from src.modules.content_auditor.repo import catalog, resolve_target
 from src.modules.content_auditor.runs import AuditRunner, AuditStore, audit_store, side_by_side
 from src.modules.content_processor.projects.runner import ScrapeRunner
 from src.modules.content_processor.projects.security import ACTING, TokenSigner
-from src.modules.content_processor.projects.store import ProjectStore
+from src.modules.content_processor.projects.store import ProjectNotFoundError, ProjectStore
 
 __all__ = ["register_content_audit_routes"]
 
@@ -61,6 +62,10 @@ class GuideIn(StrictModel):
     profile_name: str = Field(min_length=2, max_length=80)
     file_name: str = Field(min_length=3, max_length=200)
     content_base64: str = Field(max_length=MAX_GUIDE_BYTES * 2)
+    scope: Literal["all", "project"] = Field(
+        default="all", description="all: for every project; project: for one project only"
+    )
+    project_id: str | None = Field(default=None, description="The project (scope project)")
 
 
 class ConfirmIn(StrictModel):
@@ -68,6 +73,9 @@ class ConfirmIn(StrictModel):
 
     accepted: list[int] | None = None
     edits: dict[int, dict[str, Any]] = Field(default_factory=dict)
+    make_house: bool = Field(
+        default=False, description="A guideline for all projects becomes the house default"
+    )
 
 
 class ScrapeIn(StrictModel):
@@ -127,6 +135,16 @@ def register_content_audit_routes(
         except KeyError:
             raise HTTPException(status_code=404, detail="There is no such profile.") from None
 
+    @app.post("/api/content-audit/profiles/{profile_id}/house")
+    def make_house(profile_id: str) -> list[Profile]:
+        try:
+            profiles.set_house(profile_id)
+        except KeyError:
+            raise HTTPException(status_code=404, detail="There is no such profile.") from None
+        except ValueError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from None
+        return profiles.all()
+
     @app.post("/api/content-audit/profiles/{profile_id}/delete")
     def delete_profile(profile_id: str) -> dict[str, str]:
         try:
@@ -155,7 +173,18 @@ def register_content_audit_routes(
         try:
             path = folder / f"guide{suffix}"
             path.write_bytes(data)
-            return profiles.start_import(path, body.file_name, body.profile_name.strip())
+            if body.scope == "project":
+                try:
+                    projects.get(body.project_id or "")
+                except ProjectNotFoundError:
+                    raise ValueError("Choose the project this guideline is for.") from None
+            return profiles.start_import(
+                path,
+                body.file_name,
+                body.profile_name.strip(),
+                scope=body.scope,
+                project_id=body.project_id,
+            )
         except ValueError as exc:
             raise HTTPException(status_code=422, detail=str(exc)) from None
         finally:
@@ -171,7 +200,9 @@ def register_content_audit_routes(
     @app.post("/api/content-audit/guides/{import_id}/confirm")
     def confirm_guide(import_id: str, body: ConfirmIn) -> Profile:
         try:
-            return profiles.confirm(import_id, accepted=body.accepted, edits=body.edits)
+            return profiles.confirm(
+                import_id, accepted=body.accepted, edits=body.edits, make_house=body.make_house
+            )
         except KeyError:
             raise HTTPException(status_code=404, detail="There is no such guide import.") from None
         except ValueError as exc:

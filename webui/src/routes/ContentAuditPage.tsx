@@ -59,10 +59,17 @@ function urlsFrom(text: string): string[] {
     .filter(Boolean);
 }
 
-function GuideReview({ draft, onDone }: { draft: GuideImport; onDone: (profileId: string) => void }) {
+function GuideReview({
+  draft,
+  onDone,
+}: {
+  draft: GuideImport;
+  onDone: (profileId: string, scope: 'all' | 'project') => void;
+}) {
   const { message } = AntApp.useApp();
   const client = useQueryClient();
   const [kept, setKept] = useState<number[]>(draft.candidates.filter((c) => c.accepted).map((c) => c.index));
+  const [house, setHouse] = useState(true);
   const [busy, setBusy] = useState(false);
   return (
     <Space direction="vertical" style={{ width: '100%' }}>
@@ -91,6 +98,11 @@ function GuideReview({ draft, onDone }: { draft: GuideImport; onDone: (profileId
           },
         ]}
       />
+      {draft.scope === 'all' ? (
+        <Checkbox checked={house} onChange={(e) => setHouse(e.target.checked)}>
+          {T.makeHouse}
+        </Checkbox>
+      ) : null}
       <Button
         type="primary"
         loading={busy}
@@ -98,11 +110,11 @@ function GuideReview({ draft, onDone }: { draft: GuideImport; onDone: (profileId
         onClick={() => {
           setBusy(true);
           contentAuditApi
-            .confirmGuide(draft.import_id, kept)
+            .confirmGuide(draft.import_id, kept, draft.scope === 'all' && house)
             .then((p) => {
               void message.success(T.profileSaved(p.name, p.active_rules));
               void client.invalidateQueries({ queryKey: contentAuditKeys.profiles });
-              onDone(p.profile_id);
+              onDone(p.profile_id, p.scope);
             })
             .catch((e: Error) => void message.error(e.message))
             .finally(() => setBusy(false));
@@ -114,57 +126,108 @@ function GuideReview({ draft, onDone }: { draft: GuideImport; onDone: (profileId
   );
 }
 
-function RulesCard({ profileId, setProfileId }: { profileId: string; setProfileId: (id: string) => void }) {
+function RulesCard({ profileId, setProfileId }: { profileId: string | null; setProfileId: (id: string) => void }) {
   const { message } = AntApp.useApp();
+  const client = useQueryClient();
   const profiles = useAuditProfiles();
+  const repo = useAuditCatalog();
+  const [scope, setScope] = useState<'all' | 'project'>('all');
+  const [guideProject, setGuideProject] = useState<string | null>(null);
   const [name, setName] = useState('');
   const [draft, setDraft] = useState<GuideImport | null>(null);
   const [reading, setReading] = useState(false);
-  const chosen = profiles.data?.find((p) => p.profile_id === profileId);
+  const general = (profiles.data ?? []).filter((p) => p.scope === 'all');
+  const perProject = (profiles.data ?? []).filter((p) => p.scope === 'project');
+  const house = general.find((p) => p.house);
+  const current = profileId ?? house?.profile_id ?? 'default';
+  const chosen = general.find((p) => p.profile_id === current);
+  const projectName = (id: string | null) => repo.data?.find((p) => p.project_id === id)?.name ?? id ?? '';
+  const canUpload = name.trim().length >= 2 && (scope === 'all' || guideProject !== null);
   return (
     <Card title={T.step1}>
       <Space direction="vertical" style={{ width: '100%' }}>
         <Typography.Text type="secondary">{T.step1Help}</Typography.Text>
         <Select
           style={{ width: '100%' }}
-          value={profileId}
+          value={current}
           loading={profiles.isPending}
           aria-label={T.profile}
           onChange={setProfileId}
-          options={(profiles.data ?? []).map((p) => ({
+          options={general.map((p) => ({
             value: p.profile_id,
-            label: `${p.name} · ${T.rules(p.active_rules)}`,
+            label: `${p.name} · ${T.rules(p.active_rules)}${p.house ? ` · ${T.houseTag}` : ''}`,
           }))}
         />
-        {chosen ? <Typography.Text type="secondary">{chosen.description}</Typography.Text> : null}
+        {chosen ? (
+          <Space wrap>
+            <Typography.Text type="secondary">{chosen.description}</Typography.Text>
+            {!chosen.house ? (
+              <Button
+                size="small"
+                onClick={() =>
+                  contentAuditApi
+                    .setHouse(chosen.profile_id)
+                    .then(() => client.invalidateQueries({ queryKey: contentAuditKeys.profiles }))
+                    .catch((e: Error) => void message.error(e.message))
+                }
+              >
+                {T.useForAll}
+              </Button>
+            ) : null}
+          </Space>
+        ) : null}
+        {perProject.length ? (
+          <Typography.Text type="secondary">
+            {T.projectGuides(perProject.map((p) => `${p.name} (${projectName(p.project_id)})`).join(', '))}
+          </Typography.Text>
+        ) : null}
         <Typography.Text strong>{T.uploadGuide}</Typography.Text>
+        <Radio.Group value={scope} onChange={(e) => setScope(e.target.value)}>
+          <Radio.Button value="all">{T.forAll}</Radio.Button>
+          <Radio.Button value="project">{T.forProject}</Radio.Button>
+        </Radio.Group>
+        <Typography.Text type="secondary">{scope === 'all' ? T.forAllHelp : T.forProjectHelp}</Typography.Text>
+        {scope === 'project' ? (
+          <Select
+            showSearch
+            optionFilterProp="label"
+            style={{ width: '100%' }}
+            placeholder={T.guideProject}
+            aria-label={T.guideProject}
+            value={guideProject}
+            onChange={setGuideProject}
+            options={(repo.data ?? []).map((p) => ({ value: p.project_id, label: `${p.name} (${p.client_name})` }))}
+          />
+        ) : null}
         <Input placeholder={T.guideName} value={name} onChange={(e) => setName(e.target.value)} aria-label={T.guideName} />
         <Upload
           accept=".pdf,.docx,.txt,.md"
           maxCount={1}
           showUploadList={false}
-          disabled={name.trim().length < 2}
+          disabled={!canUpload}
           beforeUpload={(file) => {
             setReading(true);
             fileToBase64(file)
-              .then((b64) => contentAuditApi.readGuide(name.trim(), file.name, b64))
+              .then((b64) =>
+                contentAuditApi.readGuide(name.trim(), file.name, b64, scope, scope === 'project' ? guideProject : null),
+              )
               .then(setDraft)
               .catch((e: Error) => void message.error(e.message))
               .finally(() => setReading(false));
             return false;
           }}
         >
-          <Button icon={<CloudUploadOutlined />} loading={reading} disabled={name.trim().length < 2}>
+          <Button icon={<CloudUploadOutlined />} loading={reading} disabled={!canUpload}>
             {T.chooseGuide}
           </Button>
         </Upload>
         {draft && draft.status === 'draft' ? (
           <GuideReview
             draft={draft}
-            onDone={(id) => {
+            onDone={(id, saved) => {
               setDraft(null);
               setName('');
-              setProfileId(id);
+              if (saved === 'all') setProfileId(id);
             }}
           />
         ) : null}
@@ -195,9 +258,10 @@ function MissingList({ missing }: { missing: { url: string; reason: string }[] }
   );
 }
 
-function PagesCard({ profileId, onStarted }: { profileId: string; onStarted: (run: AuditRun) => void }) {
+function PagesCard({ profileId, onStarted }: { profileId: string | null; onStarted: (run: AuditRun) => void }) {
   const { message } = AntApp.useApp();
   const repo = useAuditCatalog();
+  const profiles = useAuditProfiles();
   const start = useStartAudit();
   const [mode, setMode] = useState<'project' | 'urls'>('project');
   const [projectId, setProjectId] = useState<string | null>(null);
@@ -209,6 +273,8 @@ function PagesCard({ profileId, onStarted }: { profileId: string; onStarted: (ru
   const [links, setLinks] = useState(false);
   const [checked, setChecked] = useState<CheckResult | null>(null);
   const project = repo.data?.find((p) => p.project_id === projectId);
+  const effective = profileId ?? profiles.data?.find((p) => p.house)?.profile_id ?? 'default';
+  const ownGuide = profiles.data?.find((p) => p.scope === 'project' && p.project_id === projectId);
   const target = {
     project_id: mode === 'project' ? projectId : null,
     site_ids: mode === 'project' ? siteIds : [],
@@ -251,6 +317,7 @@ function PagesCard({ profileId, onStarted }: { profileId: string; onStarted: (ru
               />
             ) : null}
             <Typography.Text type="secondary">{T.sitesHelp}</Typography.Text>
+            {ownGuide ? <Alert type="success" showIcon message={T.ownGuideApplies(ownGuide.name)} /> : null}
           </>
         ) : null}
         <Input.TextArea
@@ -299,7 +366,7 @@ function PagesCard({ profileId, onStarted }: { profileId: string; onStarted: (ru
             onClick={() =>
               start.mutate(
                 {
-                  profile_id: profileId,
+                  profile_id: effective,
                   target,
                   primary_keyword: primary.trim() || null,
                   secondary_keywords: secondary.split(',').map((s) => s.trim()).filter(Boolean),
@@ -421,6 +488,7 @@ function AuditView({ auditId }: { auditId: string }) {
       <Space wrap>
         <Tag color={run.status === 'finished' ? 'green' : run.status === 'failed' ? 'red' : 'blue'}>{T.status[run.status]}</Tag>
         <Typography.Text>{run.message}</Typography.Text>
+        {run.guides?.length ? <Typography.Text type="secondary">{T.guidesApplied(run.guides)}</Typography.Text> : null}
         {run.status === 'finished' ? (
           <Dropdown
             menu={{
@@ -506,7 +574,7 @@ function AuditView({ auditId }: { auditId: string }) {
 
 export default function ContentAuditPage() {
   const audits = useAudits();
-  const [profileId, setProfileId] = useState('default');
+  const [profileId, setProfileId] = useState<string | null>(null);
   const [open, setOpen] = useState<string | null>(null);
   return (
     <Space direction="vertical" size={16} style={{ width: '100%' }}>

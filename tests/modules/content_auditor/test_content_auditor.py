@@ -195,6 +195,60 @@ def test_a_brand_guide_becomes_a_profile(env: Env) -> None:
         profiles.start_import(empty, "empty.md", "Empty")
 
 
+def test_a_house_guideline_and_a_project_guideline_apply_together(env: Env) -> None:
+    data = env.root / "app_data" / "content_auditor"
+    profiles = ProfileStore(data)
+    house_md = env.root / "house.md"
+    house_md.write_text("# Meta\nMeta titles must be 20 characters or fewer.\n", encoding="utf-8")
+    house = profiles.confirm(
+        profiles.start_import(house_md, "house.md", "House").import_id, make_house=True
+    )
+    assert house.house and profiles.house_id() == "house" and house.scope == "all"
+    assert not profiles.get("default").house
+    own_md = env.root / "own.md"
+    own_md.write_text(
+        "# Meta\nMeta descriptions must be 40 characters or fewer.\n", encoding="utf-8"
+    )
+    with pytest.raises(ValueError, match="Choose the project"):
+        profiles.start_import(own_md, "own.md", "Own", scope="project")
+    first = profiles.confirm(
+        profiles.start_import(
+            own_md, "own.md", "Own guide", scope="project", project_id=env.project_id
+        ).import_id
+    )
+    assert first.scope == "project" and first.client_layer is None
+    second = profiles.confirm(
+        profiles.start_import(
+            own_md, "own.md", "Own guide v2", scope="project", project_id=env.project_id
+        ).import_id
+    )
+    assert profiles.project_guide(env.project_id) == second  # a new one replaces the old
+    assert "own-guide" not in [p.profile_id for p in profiles.all()]
+    assert profiles.project_layer(env.project_id) is not None
+    with pytest.raises(ValueError, match="project only"):
+        profiles.set_house(second.profile_id)
+
+    runner = AuditRunner(env.store, profiles, AuditStore(data))
+    with pytest.raises(ValueError, match="project guideline"):
+        runner.submit(
+            AuditRequest(
+                profile_id=second.profile_id, target=AuditTarget(project_id=env.project_id)
+            )
+        )
+    run = runner.submit(
+        AuditRequest(profile_id="house", target=AuditTarget(project_id=env.project_id))
+    )
+    assert run.guides == ["House", "Own guide v2"]
+    done = runner.run_now(run.audit_id)
+    term = next(p for p in done.pages if p.url == CLIENT + "/term")
+    assert term.project_guide == "Own guide v2"
+    rules = {f["rule_id"] for f in term.findings}
+    assert any(r.startswith("CL-HOUSE-") for r in rules)
+    assert any(r.startswith("CL-OWN-GUIDE-V2-") for r in rules)
+    profiles.delete("house")
+    assert profiles.house_id() is None
+
+
 def test_an_audit_runs_page_by_page_and_compares_websites(env: Env) -> None:
     data = env.root / "app_data" / "content_auditor"
     runner = AuditRunner(env.store, ProfileStore(data), AuditStore(data), workers=2)

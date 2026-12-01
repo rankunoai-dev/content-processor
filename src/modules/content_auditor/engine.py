@@ -14,7 +14,15 @@ import threading
 from pathlib import Path
 from typing import Any, Final
 
-__all__ = ["DEFAULT_PROFILE", "audit_html", "clients_dir", "data_dir", "rule_count", "setup"]
+__all__ = [
+    "DEFAULT_PROFILE",
+    "audit_html",
+    "clients_dir",
+    "data_dir",
+    "projects_dir",
+    "rule_count",
+    "setup",
+]
 
 DEFAULT_PROFILE: Final = "default"
 _LOCK = threading.Lock()
@@ -36,6 +44,11 @@ def clients_dir() -> Path:
     return data_dir() / "rules" / "clients"
 
 
+def projects_dir() -> Path:
+    """Where project guidelines' rule layers are written (one file per guideline)."""
+    return data_dir() / "rules" / "projects"
+
+
 def setup() -> None:
     """Point the engine at the platform's folders (once, before its first import)."""
     with _LOCK:
@@ -50,12 +63,13 @@ def setup() -> None:
         _READY.append(root)
 
 
-def rule_count(client_layer: str | None) -> int:
-    """Rules active for a profile (the default rulebook plus its client layer)."""
+def rule_count(client_layer: str | None, project_layer: Path | None = None) -> int:
+    """Rules active for a profile (the rulebook, its client layer, a project layer)."""
     setup()
     from src.modules.content_auditor.coie.rules.loader import all_rules
 
-    return len(all_rules(client_layer, [], None))
+    project = project_layer if project_layer is not None and project_layer.exists() else None
+    return len(all_rules(client_layer, [], project))
 
 
 def _plain(value: Any) -> Any:
@@ -67,6 +81,7 @@ def audit_html(
     url: str,
     *,
     client_layer: str | None,
+    project_layer: Path | None = None,
     primary_keyword: str | None = None,
     secondary_keywords: list[str] | None = None,
     page_type: str = "other",
@@ -85,6 +100,7 @@ def audit_html(
         secondary_keywords=list(secondary_keywords or page.secondary_keywords or []),
         prompts=[],
         client=client_layer,
+        project=project_layer,
     )
     results = {name: fn(page, job, llm=False) for name, fn in run.MODULES.items()}
     report = resolve(results, job, page)

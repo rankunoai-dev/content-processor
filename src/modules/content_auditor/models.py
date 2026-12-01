@@ -44,6 +44,15 @@ class Profile(StrictModel):
     overrides: int = Field(default=0, ge=0)
     disables: int = Field(default=0, ge=0)
     active_rules: int = Field(default=0, ge=0, description="Rules active when this profile runs")
+    scope: Literal["all", "project"] = Field(
+        default="all",
+        description="all: chosen for any audit (the house guideline when marked so); project: "
+        "applied by itself to every page of one project",
+    )
+    project_id: str | None = Field(
+        default=None, description="The project a project guideline is for"
+    )
+    house: bool = Field(default=False, description="The guideline every audit starts from")
 
 
 class GuideImport(StrictModel):
@@ -55,6 +64,8 @@ class GuideImport(StrictModel):
     created_at: datetime
     status: Literal["draft", "confirmed"] = "draft"
     profile_id: str | None = None
+    scope: Literal["all", "project"] = "all"
+    project_id: str | None = None
     stats: dict[str, Any] = Field(default_factory=dict)
     candidates: list[dict[str, Any]] = Field(default_factory=list)
     placeholders: dict[str, Any] = Field(default_factory=dict)
@@ -121,6 +132,7 @@ class AuditPage(StrictModel):
     findings: list[dict[str, Any]] = Field(default_factory=list)
     recs: list[dict[str, Any]] = Field(default_factory=list)
     skipped: list[str] = Field(default_factory=list)
+    project_guide: str | None = Field(default=None, description="The project guideline applied")
     error: str | None = None
 
 
@@ -139,6 +151,9 @@ class AuditRun(StrictModel):
     pages_total: int = 0
     pages_done: int = 0
     missing: list[MissingUrl] = Field(default_factory=list)
+    guides: list[str] = Field(
+        default_factory=list, description="The guidelines applied: the profile, then project ones"
+    )
     truncated: int = Field(default=0, ge=0, description="Pages left out by the page limit")
     pages: list[AuditPage] = Field(default_factory=list)
     top_rules: list[RuleCount] = Field(default_factory=list)

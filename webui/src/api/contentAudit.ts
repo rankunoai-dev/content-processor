@@ -35,6 +35,11 @@ export interface AuditProfile {
   overrides: number;
   disables: number;
   active_rules: number;
+  /** all: for any project (one may be the house default); project: one project's own. */
+  scope: 'all' | 'project';
+  project_id: string | null;
+  /** The guideline every audit starts from. */
+  house: boolean;
 }
 
 export interface GuideCandidate {
@@ -57,6 +62,8 @@ export interface GuideImport {
   filename: string;
   status: 'draft' | 'confirmed';
   profile_id: string | null;
+  scope: 'all' | 'project';
+  project_id: string | null;
   stats: Record<string, unknown>;
   candidates: GuideCandidate[];
 }
@@ -150,6 +157,8 @@ export interface AuditRun {
   pages_total: number;
   pages_done: number;
   missing: MissingUrl[];
+  /** The guidelines applied: the chosen one, then each project's own. */
+  guides: string[];
   truncated: number;
   pages: AuditPage[];
   top_rules: { rule_id: string; module: string; severity: string; failed_pages: number; message: string }[];
@@ -173,10 +182,23 @@ export const contentAuditApi = {
   catalog: (signal?: AbortSignal) =>
     moduleRequest<{ projects: RepoProject[] }>(`${BASE}/catalog`, { signal }).then((r) => r.projects),
   profiles: (signal?: AbortSignal) => moduleRequest<AuditProfile[]>(`${BASE}/profiles`, { signal }),
-  readGuide: (profileName: string, fileName: string, contentBase64: string) =>
-    post<GuideImport>('/guides', { profile_name: profileName, file_name: fileName, content_base64: contentBase64 }),
-  confirmGuide: (importId: string, accepted: number[]) =>
-    post<AuditProfile>(`/guides/${encodeURIComponent(importId)}/confirm`, { accepted }),
+  readGuide: (
+    profileName: string,
+    fileName: string,
+    contentBase64: string,
+    scope: 'all' | 'project',
+    projectId: string | null,
+  ) =>
+    post<GuideImport>('/guides', {
+      profile_name: profileName,
+      file_name: fileName,
+      content_base64: contentBase64,
+      scope,
+      project_id: projectId,
+    }),
+  confirmGuide: (importId: string, accepted: number[], makeHouse: boolean) =>
+    post<AuditProfile>(`/guides/${encodeURIComponent(importId)}/confirm`, { accepted, make_house: makeHouse }),
+  setHouse: (profileId: string) => post<AuditProfile[]>(`/profiles/${encodeURIComponent(profileId)}/house`, {}),
   deleteProfile: (profileId: string) => post<{ deleted: string }>(`/profiles/${encodeURIComponent(profileId)}/delete`, {}),
   check: (target: AuditTarget) => post<CheckResult>('/check', target),
   start: (request: AuditRequest) => post<AuditRun>('/audits', request),
