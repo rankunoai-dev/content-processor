@@ -1395,3 +1395,7 @@ git worktree add ../content-processor-lane4 -b lane/L4-verify
 
 - **Branch / worktree:** `fix/guide-shuffled-sections` at `../content-processor-guidefix` (from main `bfb2f75`; not merged).
 - **What:** the Team accounts and Reviewing verdicts sections had empty headings and their text, with Semantic similarity's, was mixed into Downloads in sorted order (found while building the capability review pack). The 33 lines are back under their headings, Semantic similarity is renumbered Step 25 (Step 23 was used twice), and the safety note on platform keys now covers the encrypted key vault. A script checked that every moved line was placed exactly once. Word guide rebuilt.
+
+## 2026-12-01 docs/guide-vitals-and-limits (guide)
+
+- Guide: Core Web Vitals section added (it was on main without one); three stale limits corrected (sign-in and Review tab exist, contradictions by meaning exist, Bright Data remote browser is on a branch). Word guide rebuilt. Docs only.
