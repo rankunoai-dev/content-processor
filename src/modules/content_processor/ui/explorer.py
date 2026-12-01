@@ -20,7 +20,7 @@ import base64
 import hashlib
 import html
 import json
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence, Sized
 from pathlib import Path
 from typing import Any
 
@@ -95,13 +95,8 @@ def _embed_json(payload: Mapping[str, Any]) -> str:
     )
 
 
-def render_explorer(
-    records: Sequence[UrlRecord],
-    *,
-    run_id: str,
-    downloads: Mapping[str, str] | None = None,
-) -> str:
-    """Return the explorer page. `downloads` maps a label to a relative file name."""
+def _page_parts(run_id: str, count: int, downloads: Mapping[str, str] | None) -> tuple[str, str]:
+    """The page before and after its embedded JSON."""
     script_hash = base64.b64encode(hashlib.sha256(_SCRIPT.encode("utf-8")).digest()).decode()
     csp = (
         "default-src 'none'; "
@@ -113,31 +108,60 @@ def render_explorer(
         f'<a href="{html.escape(path, quote=True)}" download>{html.escape(label)}</a>'
         for label, path in (downloads or {}).items()
     )
-    return (
+    head = (
         "<!doctype html>\n"
         '<html lang="en"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width,initial-scale=1">'
         f'<meta http-equiv="Content-Security-Policy" content="{html.escape(csp, quote=True)}">'
         f"<title>URL Content Explorer</title><style>{_STYLE}</style></head><body>"
         "<header><div><h1>URL Content Explorer</h1>"
-        f'<div class="muted">Run {html.escape(run_id)} · {len(records)} requested URLs</div></div>'
+        f'<div class="muted">Run {html.escape(run_id)} · {count} requested URLs</div></div>'
         '<div class="chips" id="chips"></div>'
         '<label>Search <input type="search" id="q" placeholder="URL or text"></label>'
         '<label><input type="checkbox" id="boiler"> Show boilerplate (nav, chrome, footer)</label>'
         f'<div class="muted">{links}</div></header>'
         '<main><nav id="list" aria-label="URLs"></nav><section id="detail"></section></main>'
         '<script type="application/json" id="data">'
-        f"{_embed_json(explorer_data(records, run_id=run_id))}</script>"
-        f"<script>{_SCRIPT}</script></body></html>\n"
     )
+    tail = f"</script><script>{_SCRIPT}</script></body></html>\n"
+    return head, tail
 
 
-def write_explorer(
-    path: Path,
+def render_explorer(
     records: Sequence[UrlRecord],
     *,
     run_id: str,
     downloads: Mapping[str, str] | None = None,
+) -> str:
+    """Return the explorer page. `downloads` maps a label to a relative file name."""
+    head, tail = _page_parts(run_id, len(records), downloads)
+    return head + _embed_json(explorer_data(records, run_id=run_id)) + tail
+
+
+def write_explorer(
+    path: Path,
+    records: Iterable[UrlRecord],
+    *,
+    run_id: str,
+    downloads: Mapping[str, str] | None = None,
 ) -> None:
-    """Write the explorer page to `path`."""
-    path.write_text(render_explorer(records, run_id=run_id, downloads=downloads), encoding="utf-8")
+    """Write the explorer page to `path`, one page's data at a time.
+
+    The page embeds every URL's text (hundreds of MB for a large site); building it as one
+    string held all of it in memory twice. It is written as it goes instead, byte for byte
+    the page `render_explorer` returns (the escaping works character by character).
+    """
+    count = len(records) if isinstance(records, Sized) else None
+    if count is None:  # a one-shot iterator: kept, it is all there is
+        records = list(records)
+        count = len(records)
+    head, tail = _page_parts(run_id, count, downloads)
+    with path.open("w", encoding="utf-8") as out:
+        out.write(head)
+        out.write(_embed_json({"run_id": run_id, "records": []})[:-2])  # '{"run_id":..,"records":['
+        for number, record in enumerate(records):
+            if number:
+                out.write(",")
+            out.write(_embed_json(_record_data(record)))
+        out.write("]}")
+        out.write(tail)

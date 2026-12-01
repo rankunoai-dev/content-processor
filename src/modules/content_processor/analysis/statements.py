@@ -759,7 +759,7 @@ def _topics(pairs: list[AuditPair]) -> None:
 
 
 def audit_statements(
-    records: Sequence[UrlRecord],
+    records: Iterable[UrlRecord],
     websites: Mapping[str, str],
     stamps: Mapping[str, PageStamp],
     embedder: Embedder,

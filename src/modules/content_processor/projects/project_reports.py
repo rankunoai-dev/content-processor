@@ -47,7 +47,7 @@ import tempfile
 import threading
 import time
 import zipfile
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -91,8 +91,8 @@ from src.modules.content_processor.analysis.topics import (
 )
 from src.modules.content_processor.contracts import UrlRecord
 from src.modules.content_processor.export.bundle import report_file
-from src.modules.content_processor.export.commands import load_records
-from src.modules.content_processor.export.project_report import project_report_tables
+from src.modules.content_processor.export.commands import RecordFiles
+from src.modules.content_processor.export.project_report import project_report_sheets
 from src.modules.content_processor.export.tabular import (
     Cell,
     Table,
@@ -313,19 +313,30 @@ def _sources_table(sources: Sequence[ReportSource]) -> Table:
     )
 
 
-def _load(sources: Sequence[ReportSource]) -> tuple[list[UrlRecord], dict[str, str]]:
-    records: list[UrlRecord] = []
+def _load(sources: Sequence[ReportSource]) -> tuple[RecordFiles, dict[str, str]]:
+    """The records as a stream, and each URL's website (one light pass: URLs only)."""
     websites: dict[str, str] = {}
     for source in sources:
         if source.records is None:
             continue
         excluded = excluded_urls(source.records, source.run_id or "")
-        for record in load_records(source.records):
-            if record.requested_url in excluded:
-                continue  # a reviewer excluded it from the reports
-            records.append(record)
-            websites[record.requested_url] = source.site_name
-    return records, websites
+        with source.records.open(encoding="utf-8") as handle:
+            for line in handle:
+                if not line.strip():
+                    continue
+                url = json.loads(line).get("requested_url")
+                if isinstance(url, str) and url not in excluded:
+                    websites[url] = source.site_name
+    return (
+        RecordFiles(
+            [
+                (s.records, excluded_urls(s.records, s.run_id or ""))
+                for s in sources
+                if s.records is not None
+            ]
+        ),
+        websites,
+    )
 
 
 def _load_stamps(sources: Sequence[ReportSource]) -> dict[str, PageStamp]:
@@ -416,7 +427,7 @@ def _build_semantic(
     prefix: str,
     project_id: str,
     clients: Sequence[ReportSource],
-    records: Sequence[UrlRecord],
+    records: Iterable[UrlRecord],
     websites: dict[str, str],
     *,
     enabled: bool | None,
@@ -466,7 +477,7 @@ def _build_statements(
     prefix: str,
     project_id: str,
     clients: Sequence[ReportSource],
-    records: Sequence[UrlRecord],
+    records: Iterable[UrlRecord],
     websites: dict[str, str],
     *,
     embedder: Embedder | None,
@@ -531,7 +542,7 @@ def _build_statements(
 
 
 def _duplication_tables(
-    records: Sequence[UrlRecord], websites: dict[str, str]
+    records: Iterable[UrlRecord], websites: dict[str, str]
 ) -> tuple[list[Table], dict[str, object]]:
     overlap = find_overlaps(records)
     pairs = _with_websites(r2b_table(overlap), websites, pairs=True)
@@ -747,7 +758,7 @@ def build_project_reports(
 
 
 def _write_project_report(
-    path: Path, clients: Sequence[ReportSource], records: Sequence[UrlRecord]
+    path: Path, clients: Sequence[ReportSource], records: Iterable[UrlRecord]
 ) -> str:
     """The page-by-page project report (Pages, Matching content, …) for the client's websites.
 
@@ -764,7 +775,7 @@ def _write_project_report(
         if existing is not None:
             shutil.copyfile(existing, path)
             return f"copied from the scrape {clients[0].run_id}"
-    write_xlsx(path, project_report_tables(records))
+    write_xlsx(path, project_report_sheets(records))
     return f"built from {len(clients)} website(s)"
 
 

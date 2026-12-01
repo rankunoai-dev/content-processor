@@ -37,6 +37,7 @@ from __future__ import annotations
 
 import argparse
 import asyncio
+import io
 import json
 import os
 import sys
@@ -992,6 +993,11 @@ def _add_drive_options(p: argparse.ArgumentParser) -> None:
 
 def main(argv: list[str] | None = None) -> int:
     """Dispatch a CLI command."""
+    # A redirected stdout on Windows is cp1252: one URL with an accent in a summary made a
+    # finished step exit 1 (the app then reported its files as not written). Always UTF-8.
+    for stream in (sys.stdout, sys.stderr):
+        if isinstance(stream, io.TextIOWrapper) and stream.encoding.lower() != "utf-8":
+            stream.reconfigure(encoding="utf-8", errors="replace")
     parser = argparse.ArgumentParser(prog="content-processor")
     sub = parser.add_subparsers(dest="command", required=True)
 

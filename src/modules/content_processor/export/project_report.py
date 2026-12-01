@@ -16,9 +16,11 @@ Sheet "How to read": what every column means.
 
 from __future__ import annotations
 
-from collections import Counter, defaultdict
-from collections.abc import Sequence
+from collections import defaultdict
+from collections.abc import Iterable, Iterator, Sequence
 from datetime import UTC, datetime
+
+import numpy as np
 
 from src.modules.content_processor.analysis.overlap import (
     OverlapConfig,
@@ -33,7 +35,15 @@ from src.modules.content_processor.export.content import (
     drop_duplicates,
     whole_content,
 )
-from src.modules.content_processor.export.tabular import Cell, Table, expand_split_column
+from src.modules.content_processor.export.tabular import (
+    Cell,
+    StreamTable,
+    Table,
+    expand_split_column,
+    split_cell,
+    split_columns,
+    split_row,
+)
 from src.modules.content_processor.recrawl.baseline import extraction_time
 
 __all__ = [
@@ -41,7 +51,9 @@ __all__ = [
     "PAGES_COLUMNS",
     "MATCH_COLUMNS",
     "completeness",
+    "iter_shared_lines",
     "match_rows",
+    "project_report_sheets",
     "page_confidence",
     "page_rows",
     "project_report_tables",
@@ -399,10 +411,10 @@ def scrape_action(record: UrlRecord) -> str:
     return "Scraped (change unknown)"
 
 
-def page_rows(records: Sequence[UrlRecord]) -> list[dict[str, Cell]]:
+def page_rows(records: Iterable[UrlRecord]) -> list[dict[str, Cell]]:
     """Sheet "Pages": one row per requested URL."""
     rows: list[dict[str, Cell]] = []
-    for record in sorted(records, key=lambda r: r.requested_url):
+    for record in records:
         corpus = _corpus(record.blocks)
         total = sum(_words(b) for b in corpus)
         confirmed = sum(_words(b) for b in corpus if b.status is EntityStatus.VERIFIED_EXTRACTED)
@@ -428,35 +440,50 @@ def page_rows(records: Sequence[UrlRecord]) -> list[dict[str, Cell]]:
                 "What is missing": _missing(record),
             }
         )
+    rows.sort(key=lambda row: str(row["URL"]))  # the rows, never the records, are sorted
     return rows
 
 
+COMMON_SHINGLE_PAGES = 200
+"""A phrase on more pages than this is site furniture: it never makes two pages a pair."""
+
+
 def _containment(docs: Sequence[OverlapDoc]) -> dict[tuple[int, int], int]:
-    """Shared shingle counts for every pair of documents that share any (exact)."""
-    posting: dict[int, list[int]] = defaultdict(list)
-    for i, doc in enumerate(docs):
-        for sh in doc.shingles:
-            posting[sh].append(i)
-    shared: Counter[tuple[int, int]] = Counter()
-    for owners in posting.values():
-        if len(owners) < 2:
-            continue
-        for x, a in enumerate(owners):
-            for b in owners[x + 1 :]:
-                shared[(a, b)] += 1
-    return dict(shared)
+    """Exact shared shingle counts for the pairs of documents that share a less common phrase.
 
-
-def match_rows(
-    records: Sequence[UrlRecord], *, min_match_pct: float = DEFAULT_MIN_MATCH_PCT
-) -> list[dict[str, Cell]]:
-    """Sheet "Matching content": each pair of URLs once, with both directions.
-
-    A pair is listed when either direction reaches `min_match_pct`. It sits under
-    the URL that sorts first, so A-B is never repeated as B-A; the two percentages
-    say how much of each page's text the other one carries. A URL in no pair gets
-    one row saying so.
+    Counting every phrase for every pair grows with the square of the pages a phrase
+    sits on: on a 7,000-page site one footer line alone is 24 million pairs, and the
+    counter ran out of memory. So only phrases on at most `COMMON_SHINGLE_PAGES` pages
+    propose a pair; each proposed pair is then counted exactly (all its shared phrases,
+    common ones included), so the percentages are unchanged. A pair whose only shared
+    text is on more pages than that is template text and is left out.
     """
+    # every (hash, page) once, sorted by hash: equal hashes sit together (12 bytes each)
+    sizes = [len(doc.shingles) for doc in docs]
+    if not sizes or sum(sizes) == 0:
+        return {}
+    hashes = np.concatenate([doc.shingles.values for doc in docs])
+    pages = np.repeat(np.arange(len(docs), dtype=np.int32), sizes)
+    order = np.argsort(hashes, kind="stable")
+    hashes, pages = hashes[order], pages[order]
+    starts = np.flatnonzero(np.concatenate(([True], hashes[1:] != hashes[:-1])))
+    ends = np.append(starts[1:], hashes.size)
+    candidates: set[tuple[int, int]] = set()
+    for start, end in zip(starts.tolist(), ends.tolist(), strict=True):
+        if end - start < 2 or end - start > COMMON_SHINGLE_PAGES:
+            continue
+        owners = pages[start:end].tolist()  # ascending page order (stable sort)
+        for x, first in enumerate(owners):
+            for second in owners[x + 1 :]:
+                candidates.add((first, second))
+    del hashes, pages, order
+    return {(a, b): len(docs[a].shingles & docs[b].shingles) for a, b in candidates}
+
+
+def _match_plan(
+    records: Iterable[UrlRecord], min_match_pct: float
+) -> tuple[list[OverlapDoc], list[tuple[int, list[tuple[float, float, int]]]]]:
+    """The documents and, URL by URL in order, the pairs to list (small: no text)."""
     docs, _ = docs_from_records(records, OverlapConfig(include_boilerplate=False))
     pairs: dict[int, list[tuple[float, float, int]]] = defaultdict(list)
     in_a_pair: set[int] = set()
@@ -468,71 +495,91 @@ def match_rows(
             continue
         pairs[first].append((first_in_second, second_in_first, second))
         in_a_pair.update((first, second))
-    rows: list[dict[str, Cell]] = []
-    number = 0
+    plan: list[tuple[int, list[tuple[float, float, int]]]] = []
     for i in sorted(range(len(docs)), key=lambda i: docs[i].url):
         found = sorted(pairs.get(i, []), key=lambda m: (-max(m[0], m[1]), docs[m[2]].url))
-        if not found and i not in in_a_pair:
-            rows.append(
-                {
-                    "Pair": None,
-                    "URL (A)": docs[i].url,
-                    "Matching URL (B)": NO_MATCH,
-                    A_IN_B: None,
-                    B_IN_A: None,
-                    "Shared words": None,
-                    "Shared passages": None,
-                    "Shared text": "",
-                }
-            )
+        if found or i not in in_a_pair:
+            plan.append((i, found))
+    return docs, plan
+
+
+def _iter_match_rows(
+    docs: Sequence[OverlapDoc], plan: Sequence[tuple[int, list[tuple[float, float, int]]]]
+) -> Iterator[dict[str, Cell]]:
+    """The "Matching content" rows, each made when it is asked for (shared text included)."""
+    number = 0
+    for i, found in plan:
+        if not found:
+            yield {
+                "Pair": None,
+                "URL (A)": docs[i].url,
+                "Matching URL (B)": NO_MATCH,
+                A_IN_B: None,
+                B_IN_A: None,
+                "Shared words": None,
+                "Shared passages": None,
+                "Shared text": "",
+            }
             continue
         for first_in_second, second_in_first, j in found:
             passages = _shared_spans(docs[i], docs[j], limit=None, max_chars=None)
             number += 1
-            rows.append(
-                {
-                    "Pair": number,
-                    "URL (A)": docs[i].url,
-                    "Matching URL (B)": docs[j].url,
-                    A_IN_B: round(first_in_second, 1),
-                    B_IN_A: round(second_in_first, 1),
-                    "Shared words": sum(len(p.split()) for p in passages),
-                    "Shared passages": len(passages),
-                    "Shared text": PASSAGE_BREAK.join(passages),
-                }
-            )
-    return rows
+            yield {
+                "Pair": number,
+                "URL (A)": docs[i].url,
+                "Matching URL (B)": docs[j].url,
+                A_IN_B: round(first_in_second, 1),
+                B_IN_A: round(second_in_first, 1),
+                "Shared words": sum(len(p.split()) for p in passages),
+                "Shared passages": len(passages),
+                "Shared text": PASSAGE_BREAK.join(passages),
+            }
 
 
-def shared_line_rows(matches: Sequence[dict[str, Cell]]) -> list[dict[str, Cell]]:
+def match_rows(
+    records: Iterable[UrlRecord], *, min_match_pct: float = DEFAULT_MIN_MATCH_PCT
+) -> list[dict[str, Cell]]:
+    """Sheet "Matching content": each pair of URLs once, with both directions.
+
+    A pair is listed when either direction reaches `min_match_pct`. It sits under
+    the URL that sorts first, so A-B is never repeated as B-A; the two percentages
+    say how much of each page's text the other one carries. A URL in no pair gets
+    one row saying so.
+    """
+    docs, plan = _match_plan(records, min_match_pct)
+    return list(_iter_match_rows(docs, plan))
+
+
+def iter_shared_lines(matches: Iterable[dict[str, Cell]]) -> Iterator[dict[str, Cell]]:
     """Sheet "Shared text by line": every line of every shared passage, one row each.
 
     Excel shows at most about 27 wrapped lines of one cell (a row is at most 409
     points tall), so a long shared text is complete in its cell but cannot all be
     seen there. Here each line has its own row, so the whole match is readable.
     """
-    rows: list[dict[str, Cell]] = []
     for match in matches:
         text = match.get("Shared text")
         if match.get("Pair") is None or not isinstance(text, str) or not text:
             continue
         for p, passage in enumerate(text.split(PASSAGE_BREAK), start=1):
             for n, line in enumerate(passage.split("\n"), start=1):
-                rows.append(
-                    {
-                        "Pair": match["Pair"],
-                        "URL (A)": match["URL (A)"],
-                        "Matching URL (B)": match["Matching URL (B)"],
-                        "Passage": p,
-                        "Line": n,
-                        "Text": line,
-                    }
-                )
-    return rows
+                yield {
+                    "Pair": match["Pair"],
+                    "URL (A)": match["URL (A)"],
+                    "Matching URL (B)": match["Matching URL (B)"],
+                    "Passage": p,
+                    "Line": n,
+                    "Text": line,
+                }
+
+
+def shared_line_rows(matches: Sequence[dict[str, Cell]]) -> list[dict[str, Cell]]:
+    """Sheet "Shared text by line" as a list (see `iter_shared_lines`)."""
+    return list(iter_shared_lines(matches))
 
 
 def project_report_tables(
-    records: Sequence[UrlRecord], *, min_match_pct: float = DEFAULT_MIN_MATCH_PCT
+    records: Iterable[UrlRecord], *, min_match_pct: float = DEFAULT_MIN_MATCH_PCT
 ) -> list[Table]:
     """The three sheets of the project report, ready for `write_xlsx`."""
     pages = page_rows(records)
@@ -541,6 +588,7 @@ def project_report_tables(
     notes: list[dict[str, Cell]] = [{"Column": n, "Meaning": m} for n, m in _NOTES]
     matches = match_rows(records, min_match_pct=min_match_pct)
     lines = shared_line_rows(matches)
+    line_columns = expand_split_column(lines, LINE_COLUMNS, "Text")  # a line over one cell
     match_columns = expand_split_column(matches, MATCH_COLUMNS, "Shared text")
     shared_columns = [
         c for c in match_columns if c == "Shared text" or c.startswith("Shared text_part_")
@@ -571,8 +619,86 @@ def project_report_tables(
         ),
         Table(
             name="Shared text by line",
-            columns=LINE_COLUMNS,
+            columns=line_columns,
             rows=lines,
+            wrap_columns=frozenset({"Text"}),
+            widths={"URL (A)": 40, "Matching URL (B)": 40, "Text": 120},
+        ),
+        Table(name="How to read", columns=["Column", "Meaning"], rows=notes),
+    ]
+
+
+def project_report_sheets(
+    records: Iterable[UrlRecord], *, min_match_pct: float = DEFAULT_MIN_MATCH_PCT
+) -> list[Table | StreamTable]:
+    """The project report's sheets for `write_xlsx`, the two matching sheets streamed.
+
+    "Matching content" and "Shared text by line" hold every shared passage in full
+    (hundreds of thousands of rows on a large site, several GB as lists). Here only the
+    plan of pairs is kept: a first pass counts the rows and the parts a long shared text
+    needs, then each sheet makes its rows again while it is written. The workbook is the
+    one `project_report_tables` gives; the passages are worked out three times (time).
+    """
+    pages = page_rows(records)
+    page_columns = expand_split_column(pages, PAGES_COLUMNS, "Content")
+    content_columns = [c for c in page_columns if c == "Content" or c.startswith("Content_part_")]
+    notes: list[dict[str, Cell]] = [{"Column": n, "Meaning": m} for n, m in _NOTES]
+    docs, plan = _match_plan(records, min_match_pct)
+    match_count = line_count = 0
+    most = most_line = 1
+    for row in _iter_match_rows(docs, plan):
+        match_count += 1
+        text = row.get("Shared text")
+        most = max(most, len(split_cell(text if isinstance(text, str) else "")))
+        for line in iter_shared_lines([row]):
+            line_count += 1
+            most_line = max(most_line, len(split_cell(str(line["Text"]))))
+    match_columns = split_columns(MATCH_COLUMNS, "Shared text", most)
+    line_columns = split_columns(LINE_COLUMNS, "Text", most_line)
+    shared_columns = [
+        c for c in match_columns if c == "Shared text" or c.startswith("Shared text_part_")
+    ]
+
+    def split_matches() -> Iterator[dict[str, Cell]]:
+        for row in _iter_match_rows(docs, plan):
+            split_row(row, "Shared text")
+            yield row
+
+    def split_lines() -> Iterator[dict[str, Cell]]:
+        for line in iter_shared_lines(_iter_match_rows(docs, plan)):
+            split_row(line, "Text")
+            yield line
+
+    return [
+        Table(
+            name="Pages",
+            columns=page_columns,
+            rows=pages,
+            wrap_columns=frozenset(content_columns),
+            widths={
+                "URL": 60,
+                **dict.fromkeys(content_columns, 100),
+                "Extraction completeness": 45,
+                "What is missing": 45,
+            },
+        ),
+        StreamTable(
+            name="Matching content",
+            columns=match_columns,
+            rows=split_matches,
+            count=match_count,
+            wrap_columns=frozenset(shared_columns),
+            widths={
+                "URL (A)": 60,
+                "Matching URL (B)": 60,
+                **dict.fromkeys(shared_columns, 100),
+            },
+        ),
+        StreamTable(
+            name="Shared text by line",
+            columns=line_columns,
+            rows=split_lines,
+            count=line_count,
             wrap_columns=frozenset({"Text"}),
             widths={"URL (A)": 40, "Matching URL (B)": 40, "Text": 120},
         ),

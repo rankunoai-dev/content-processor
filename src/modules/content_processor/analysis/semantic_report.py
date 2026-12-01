@@ -469,6 +469,16 @@ METHOD_ROWS: tuple[tuple[str, str], ...] = (
         "content has a matching paragraph on the other page.",
     ),
     (
+        "Matching passages (the evidence)",
+        "For each pair, the paragraphs that say the same thing on both pages, matched by "
+        "meaning (paragraph score 0.75 or more), each paragraph used once, best first. On "
+        "Similar content, Passages on A and Passages on B list them in page order, separated "
+        "by ' ... ' (at most 12; the count says how many matched). The Matching passages "
+        "sheet has one row per paragraph pair with its score and Wording: same wording, "
+        "partly reworded, or reworded (same meaning), the last being what word-matching "
+        "tools miss. Identical pairs are the same text throughout and list no passages.",
+    ),
+    (
         "Step 3: recurring series set aside",
         "Pages with the same title once dates, numbers and amounts are replaced (monthly "
         "declarations, the same notice for several funds) are a recurring series. Their pairs "
@@ -528,6 +538,26 @@ METHOD_ROWS: tuple[tuple[str, str], ...] = (
         "long paragraphs are judged by their start.",
     ),
 )
+
+
+PASSAGE_SEPARATOR = " ... "
+"""Between two matching passages of one page in a single cell."""
+
+
+def _passage_cells(pair: SemanticPair) -> dict[str, Cell]:
+    """The matching passages of a pair: how many, and each side's text joined with ' ... '."""
+    if pair.tier == "Identical":
+        note = "the whole page is the same text"
+        return {"Matching passages": None, "Passages on A": note, "Passages on B": note}
+    if not pair.passages:
+        return {"Matching passages": 0, "Passages on A": "", "Passages on B": ""}
+    extra = pair.passages_total - len(pair.passages)
+    more = f"{PASSAGE_SEPARATOR}(+{extra} weaker matches not listed)" if extra > 0 else ""
+    return {
+        "Matching passages": pair.passages_total,
+        "Passages on A": PASSAGE_SEPARATOR.join(m.text_a for m in pair.passages) + more,
+        "Passages on B": PASSAGE_SEPARATOR.join(m.text_b for m in pair.passages) + more,
+    }
 
 
 def _split_long(table: Table, *columns: str) -> Table:
@@ -646,6 +676,7 @@ def semantic_tables(result: SemanticResult, seo: SeoContext | None = None) -> li
                 "Same-text ratio": pair.same_text,
                 "Coverage A": pair.coverage_a,
                 "Coverage B": pair.coverage_b,
+                **_passage_cells(pair),
                 "Published A": a.published,
                 "Published B": b.published,
                 "Website A": a.website,
@@ -668,8 +699,18 @@ def semantic_tables(result: SemanticResult, seo: SeoContext | None = None) -> li
         name="Similar content",
         columns=list(dup_rows[0]) if dup_rows else ["Tier", "URL A", "URL B"],
         rows=dup_rows,
-        wrap_columns=frozenset({"SEO action", "Why this survivor", "Canonical status"}),
+        wrap_columns=frozenset(
+            {
+                "SEO action",
+                "Why this survivor",
+                "Canonical status",
+                "Passages on A",
+                "Passages on B",
+            }
+        ),
         widths={
+            "Passages on A": 80,
+            "Passages on B": 80,
             "SEO action": 60,
             "URL A": 55,
             "URL B": 55,
@@ -813,10 +854,47 @@ def semantic_tables(result: SemanticResult, seo: SeoContext | None = None) -> li
         wrap_columns=frozenset({"Meaning"}),
         widths={"Step": 36, "Meaning": 120},
     )
+    passage_rows: list[dict[str, Cell]] = []
+    for pair in result.duplicates:
+        for number, m in enumerate(pair.passages, 1):
+            passage_rows.append(
+                {
+                    "Tier": pair.tier,
+                    "URL A": pair.a,
+                    "URL B": pair.b,
+                    "Passage": number,
+                    "Text on A": m.text_a,
+                    "Text on B": m.text_b,
+                    "Passage meaning score": m.score,
+                    "Wording": m.wording,
+                    "Page meaning score": pair.meaning,
+                }
+            )
+    passage_sheet = Table(
+        name="Matching passages",
+        columns=[
+            "Tier",
+            "URL A",
+            "URL B",
+            "Passage",
+            "Text on A",
+            "Text on B",
+            "Passage meaning score",
+            "Wording",
+            "Page meaning score",
+        ],
+        rows=passage_rows,
+        wrap_columns=frozenset({"Text on A", "Text on B"}),
+        widths={"URL A": 50, "URL B": 50, "Text on A": 70, "Text on B": 70, "Wording": 22},
+    )
+    summary.rows.append(
+        {"Item": "Matching passages listed (paragraph pairs)", "Value": len(passage_rows)}
+    )
     return [
         summary,
         _page_rows(result.pages, series_names),
         duplicates,
+        _split_long(passage_sheet, "Text on A", "Text on B"),
         _split_long(hubs, "Page URLs", "Page titles"),
         _split_long(series, "Page URLs"),
         _split_long(blocks, "Page URLs", "Text"),

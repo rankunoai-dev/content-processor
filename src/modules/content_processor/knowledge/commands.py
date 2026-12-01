@@ -28,13 +28,22 @@ from __future__ import annotations
 
 import argparse
 import json
+import multiprocessing
 import sys
+import time
+from collections.abc import Callable, Iterator
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
 from src.core.config import get_settings
 from src.integrations.evidence_store import LocalEvidenceStore
-from src.modules.content_processor.export.commands import load_records, run_name_for
+from src.modules.content_processor.contracts import UrlRecord
+from src.modules.content_processor.export.commands import (
+    iter_records,
+    load_records,
+    run_name_for,
+)
 from src.modules.content_processor.knowledge.assist import (
     AssistReport,
     LocalChat,
@@ -48,7 +57,15 @@ from src.modules.content_processor.knowledge.catalog_report import write_catalog
 from src.modules.content_processor.knowledge.inventory import inventory_records
 from src.modules.content_processor.knowledge.inventory_report import write_inventory
 from src.modules.content_processor.knowledge.models import Chunk, PageStamp, SiteStamp
-from src.modules.content_processor.knowledge.stamp import PayloadLoader, StampResult, stamp_records
+from src.modules.content_processor.knowledge.stamp import (
+    PayloadLoader,
+    Stamped,
+    StampFiles,
+    StampResult,
+    stamp_page,
+    stamp_pages,
+    write_stamped,
+)
 from src.modules.content_processor.knowledge.structured_page import structure_records
 from src.modules.content_processor.knowledge.structured_report import write_structured
 
@@ -93,35 +110,128 @@ def write_stamps(result: StampResult, out_dir: Path, run_name: str) -> dict[str,
     return {k: str(v) for k, v in paths.items()}
 
 
+_WORKER: dict[str, Any] = {}
+
+
+def _worker_start(root: str, tenant: str, run_id: str, now: str) -> None:
+    _WORKER["load"] = store_loader(LocalEvidenceStore(Path(root), tenant))
+    _WORKER["run_id"] = run_id
+    _WORKER["now"] = datetime.fromisoformat(now)
+
+
+def _worker_stamp(line: str) -> Stamped:
+    record = UrlRecord.model_validate_json(line)
+    return stamp_page(record, _WORKER["load"], run_id=_WORKER["run_id"], now=_WORKER["now"])
+
+
+def _stamped_in_parallel(
+    path: Path, *, root: Path, tenant: str, run_id: str, now: datetime, workers: int
+) -> Iterator[Stamped]:
+    """Pass 1 over `workers` processes, in record order, a bounded window at a time.
+
+    Each worker holds one page; at most `workers * 4` record lines wait in memory, so the
+    pool never reads ahead through the whole file.
+    """
+    window = workers * 4
+    context = multiprocessing.get_context("spawn")
+    with (
+        context.Pool(
+            workers,
+            initializer=_worker_start,
+            initargs=(str(root), tenant, run_id, now.isoformat()),
+        ) as pool,
+        path.open(encoding="utf-8") as handle,
+    ):
+        batch: list[str] = []
+        for line in handle:
+            if line.strip():
+                batch.append(line)
+            if len(batch) >= window:
+                yield from pool.imap(_worker_stamp, batch)
+                batch = []
+        if batch:
+            yield from pool.imap(_worker_stamp, batch)
+
+
+def stamp_file(
+    records_path: Path,
+    files: StampFiles,
+    *,
+    root: Path,
+    tenant: str,
+    workers: int = 1,
+    progress: Callable[[str], None] | None = None,
+) -> SiteStamp | None:
+    """Stamp a run's records file, streaming (see `knowledge.stamp`); None when it is empty."""
+    first = next(iter_records(records_path), None)
+    if first is None:
+        return None
+    now = datetime.now(UTC)
+    if workers > 1:
+        stamped = _stamped_in_parallel(
+            records_path, root=root, tenant=tenant, run_id=first.run_id, now=now, workers=workers
+        )
+    else:
+        loader = store_loader(LocalEvidenceStore(root, tenant))
+        stamped = stamp_pages(iter_records(records_path), loader, run_id=first.run_id, now=now)
+    return write_stamped(
+        stamped, lambda: iter_records(records_path), files, run_id=first.run_id, progress=progress
+    )
+
+
 def cmd_stamp(args: argparse.Namespace) -> int:
-    """Stamp a run's records and write stamps, chunks and site facts."""
+    """Stamp a run's records and write stamps, chunks and site facts (streaming)."""
     records_path = Path(args.records)
-    records = load_records(records_path)
-    if not records:
-        sys.stderr.write(f"{records_path}: no records\n")
-        return 2
     root = Path(args.evidence_root) if args.evidence_root else get_settings().cp_evidence_root
-    result = stamp_records(records, store_loader(LocalEvidenceStore(root, args.tenant)))
     run_name = args.run_name or run_name_for(records_path)
     out_dir = Path(args.out) if args.out else records_path.parent
-    files = write_stamps(result, out_dir, run_name)
-    sizes = [c.token_estimate for c in result.chunks]
+    files = StampFiles.beside(out_dir, run_name)
+    workers = args.workers or get_settings().cp_stamp_workers
+    started = time.monotonic()
+
+    def progress(note: str) -> None:
+        sys.stderr.write(f"{note} ({time.monotonic() - started:.0f} s)\n")
+        sys.stderr.flush()
+
+    site = stamp_file(
+        records_path, files, root=root, tenant=args.tenant, workers=workers, progress=progress
+    )
+    if site is None:
+        sys.stderr.write(f"{records_path}: no records\n")
+        return 2
+    count = total = 0
+    smallest = largest = None
+    with files.chunks.open(encoding="utf-8") as handle:
+        for line in handle:
+            if not line.strip():
+                continue
+            tokens = Chunk.model_validate_json(line).token_estimate
+            count += 1
+            total += tokens
+            smallest = tokens if smallest is None else min(smallest, tokens)
+            largest = tokens if largest is None else max(largest, tokens)
     summary: dict[str, Any] = {
-        "run_id": result.site.run_id,
-        "site": result.site.site,
-        "site_name": result.site.site_name,
-        "pages": result.site.pages,
-        "knowledge_pages": result.site.knowledge_pages,
-        "excluded": result.site.excluded,
-        "chunks": len(sizes),
+        "run_id": site.run_id,
+        "site": site.site,
+        "site_name": site.site_name,
+        "pages": site.pages,
+        "knowledge_pages": site.knowledge_pages,
+        "excluded": site.excluded,
+        "chunks": count,
         "chunk_tokens": {
-            "min": min(sizes, default=0),
-            "max": max(sizes, default=0),
-            "mean": round(sum(sizes) / len(sizes), 1) if sizes else 0,
+            "min": smallest or 0,
+            "max": largest or 0,
+            "mean": round(total / count, 1) if count else 0,
         },
-        "menus": len(result.site.menus),
-        "metadata_coverage": result.site.metadata_coverage,
-        "files": files,
+        "menus": len(site.menus),
+        "metadata_coverage": site.metadata_coverage,
+        "workers": workers,
+        "seconds": round(time.monotonic() - started, 1),
+        "files": {
+            "stamps": str(files.stamps),
+            "chunks": str(files.chunks),
+            "site": str(files.site),
+        },
     }
     sys.stdout.write(json.dumps(summary, indent=2, ensure_ascii=False) + "\n")
     return 0
@@ -240,6 +350,12 @@ def register(subparsers: Any) -> None:
         "--run-name",
         default=None,
         help="prefix of the output files (default: the records file name, x.records.jsonl -> x)",
+    )
+    parser.add_argument(
+        "--workers",
+        type=int,
+        default=0,
+        help="processes parsing pages in parallel (default: CP_STAMP_WORKERS)",
     )
     _add_exit_with_parent(parser)
     parser.set_defaults(func=cmd_stamp)

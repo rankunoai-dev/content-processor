@@ -627,3 +627,45 @@ def test_an_h1_in_a_chat_widget_is_not_the_page_s_h1() -> None:
         first_h1(HTMLParser('<div id="onetrust-banner"><h1>Cookies</h1></div><h1>Real</h1>'))
         == "Real"
     )
+
+
+def test_streaming_file_stamping_matches_in_memory_with_one_or_several_workers(
+    tmp_path: Path,
+) -> None:
+    """Streaming the records file gives exactly what the in-memory path gives.
+
+    One page in memory, workers in parallel: duplicates and site facts must match too.
+    """
+    from src.modules.content_processor.knowledge.commands import stamp_file
+    from src.modules.content_processor.knowledge.stamp import StampFiles
+
+    store = LocalEvidenceStore(tmp_path / "evidence", "t1")
+    store.put(PAGE.encode(), "text/html")
+    store.put(RENDERED.encode(), "text/html")
+    text = ["Term life pays out if you die in the term. " * 5, "You choose 10, 20 or 30 years."]
+    records = [
+        _page("https://example.com/life/term", text),
+        _page("https://example.com/life/term-copy", text),  # same text and title: a copy
+        _page("https://example.com/life/other", ["A different page about annuities. " * 6]),
+        _page("https://example.com/files/a.pdf", ["x"], html=None, mime="application/pdf"),
+    ]
+    records_path = tmp_path / "run.records.jsonl"
+    records_path.write_text("".join(r.model_dump_json() + "\n" for r in records), "utf-8")
+    expected = stamp_records(records, store.get)
+
+    def strip(stamps: list[dict[str, object]]) -> list[dict[str, object]]:
+        return [{k: v for k, v in s.items() if k != "stamped_at"} for s in stamps]
+
+    for workers in (1, 2):
+        files = StampFiles.beside(tmp_path / f"w{workers}", "run")
+        site = stamp_file(
+            records_path, files, root=tmp_path / "evidence", tenant="t1", workers=workers
+        )
+        assert site is not None
+        stamps = [json.loads(x) for x in files.stamps.read_text("utf-8").splitlines()]
+        chunks = [json.loads(x) for x in files.chunks.read_text("utf-8").splitlines()]
+        assert strip(stamps) == strip([json.loads(s.model_dump_json()) for s in expected.stamps])
+        assert chunks == [json.loads(c.model_dump_json()) for c in expected.chunks]
+        assert site.model_dump() == expected.site.model_dump()
+        assert sum(1 for s in stamps if s["exclusion_reason"] == "duplicate") >= 1
+        assert not any(p.name.startswith(".stamp-") for p in files.stamps.parent.iterdir())

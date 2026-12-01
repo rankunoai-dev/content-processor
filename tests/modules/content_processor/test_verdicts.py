@@ -175,16 +175,18 @@ def test_excluded_pages_are_left_out_of_the_project_reports(
         note="dup",
         reviewer="R",
     )
+    from tests.modules.content_processor.l5_factory import record
+
     records = world.store.run_dir(pid, sid, rid) / f"{rid}.records.jsonl"
-
-    class Record:
-        def __init__(self, url: str) -> None:
-            self.requested_url = url
-
-    monkeypatch.setattr(project_reports, "load_records", lambda _p: [Record(TERM), Record(ABOUT)])
+    records.write_text(
+        record(TERM).model_dump_json() + "\n" + record(ABOUT).model_dump_json() + "\n",
+        encoding="utf-8",
+    )
     source: Any = type("S", (), {"records": records, "run_id": rid, "site_name": "Example"})()
     loaded, websites = project_reports._load([source])  # noqa: SLF001
+    # streamed from the file each loop, the excluded page never comes back
     assert [r.requested_url for r in loaded] == [ABOUT] and websites == {ABOUT: "Example"}
+    assert [r.requested_url for r in loaded] == [ABOUT] and len(loaded) == 1
 
 
 def _app(w: World, tmp_path: Path, signer: TokenSigner) -> TestClient:

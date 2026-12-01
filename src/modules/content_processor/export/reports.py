@@ -168,28 +168,30 @@ def review_rows(
     operator columns; otherwise they are blank for the reviewer.
     """
     saved = decisions or {}
-    chosen = sorted(
-        (r for r in records if r.badge in REVIEW_BADGES),
-        key=lambda r: (_severity(r.badge), r.requested_url),
-    )
-    rows: list[dict[str, Cell]] = []
-    for record in chosen:
-        rows.append(
-            {
-                "run_id": record.run_id,
-                "url": record.requested_url,
-                "badge": record.badge.value,
-                "gap_types": _gap_types(record.gaps),
-                "gaps": " || ".join(f"{g.gap_type.value}: {g.reason}" for g in record.gaps),
-                "suggested_action": suggested_action(record.gaps),
-                "tier_reached": record.tier_reached.value if record.tier_reached else None,
-                "final_url": record.final_url,
-                "evidence_ids": _join(_evidence_ids(record)),
-                "operator_action": saved.get(record.requested_url, ("", ""))[0],
-                "operator_note": saved.get(record.requested_url, ("", ""))[1],
-            }
+    keyed: list[tuple[tuple[int, str], dict[str, Cell]]] = []
+    for record in records:  # one pass; the rows are sorted, never the records (memory)
+        if record.badge not in REVIEW_BADGES:
+            continue
+        keyed.append(
+            (
+                (_severity(record.badge), record.requested_url),
+                {
+                    "run_id": record.run_id,
+                    "url": record.requested_url,
+                    "badge": record.badge.value,
+                    "gap_types": _gap_types(record.gaps),
+                    "gaps": " || ".join(f"{g.gap_type.value}: {g.reason}" for g in record.gaps),
+                    "suggested_action": suggested_action(record.gaps),
+                    "tier_reached": record.tier_reached.value if record.tier_reached else None,
+                    "final_url": record.final_url,
+                    "evidence_ids": _join(_evidence_ids(record)),
+                    "operator_action": saved.get(record.requested_url, ("", ""))[0],
+                    "operator_note": saved.get(record.requested_url, ("", ""))[1],
+                },
+            )
         )
-    return rows
+    keyed.sort(key=lambda item: item[0])  # stable: the same order sorting the records gave
+    return [row for _key, row in keyed]
 
 
 def review_table(rows: Sequence[dict[str, Cell]]) -> Table:

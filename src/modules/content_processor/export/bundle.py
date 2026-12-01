@@ -26,10 +26,10 @@ from __future__ import annotations
 
 import json
 import re
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterator, Mapping
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Protocol
 
 from src.modules.content_processor.analysis.contradictions import (
     ContradictionConfig,
@@ -44,7 +44,7 @@ from src.modules.content_processor.analysis.overlap import (
     r2b_table,
 )
 from src.modules.content_processor.contracts import UrlRecord
-from src.modules.content_processor.export.project_report import project_report_tables
+from src.modules.content_processor.export.project_report import project_report_sheets
 from src.modules.content_processor.export.reports import (
     r1_rows,
     r1_table,
@@ -113,8 +113,16 @@ def _default_prefix(out_dir: Path, run_id: str) -> str:
     return run_id
 
 
+class Records(Protocol):
+    """Records that can be counted and looped over more than once (a list, `RecordFiles`)."""
+
+    def __iter__(self) -> Iterator[UrlRecord]: ...
+
+    def __len__(self) -> int: ...
+
+
 def write_run_reports(
-    records: Sequence[UrlRecord],
+    records: Records,
     out_dir: Path,
     *,
     run_id: str | None = None,
@@ -145,7 +153,7 @@ def write_run_reports(
         review_decisions: Review-queue decisions by URL (`action`, `note`), saved in the
             web app; they pre-fill the operator columns.
     """
-    run = run_id or (records[0].run_id if records else "unknown-run")
+    run = run_id or next((r.run_id for r in records), "unknown-run")
     prefix = run_file_prefix(run_name or _default_prefix(out_dir, run))
 
     def path(base: str) -> Path:
@@ -179,7 +187,7 @@ def write_run_reports(
     replaced[path("r4_contradictions.xlsx").name] = write_xlsx(path("r4_contradictions.xlsx"), [r4])
 
     replaced[path("project_report.xlsx").name] = write_xlsx(
-        path("project_report.xlsx"), project_report_tables(records)
+        path("project_report.xlsx"), project_report_sheets(records)
     )
 
     downloads = {

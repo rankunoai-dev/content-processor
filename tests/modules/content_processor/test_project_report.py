@@ -264,3 +264,30 @@ def test_shared_text_by_line_holds_every_line_of_every_pair():
     assert rebuilt == first and lines[-1]["Text"] == second
     (pair,) = [m for m in matches if m["Pair"] == 1]
     assert pair["Shared words"] == len(first.split()) + len(second.split())
+
+
+def test_streamed_project_report_is_the_same_workbook_as_the_lists(tmp_path: Path):
+    """The matching sheets are made while written (memory); the sheets are unchanged."""
+    from src.modules.content_processor.export.project_report import project_report_sheets
+    from src.modules.content_processor.export.tabular import write_xlsx
+
+    first, second, huge = words(21, 120), words(22, 90), words(23, 7000)
+    recs = [
+        record("https://x.example/a", [first, words(24, 60), second]),
+        record("https://x.example/b", [first, words(25, 60), second]),
+        record("https://x.example/c", [huge]),
+        record("https://x.example/d", [huge]),
+        record("https://x.example/z", [words(26, 80)]),
+    ]
+    lists, streamed = tmp_path / "lists.xlsx", tmp_path / "streamed.xlsx"
+    write_xlsx(lists, project_report_tables(recs))
+    write_xlsx(streamed, project_report_sheets(recs))
+    with zipfile.ZipFile(lists) as a, zipfile.ZipFile(streamed) as b:
+        assert sorted(a.namelist()) == sorted(b.namelist())
+        for name in a.namelist():
+            assert a.read(name) == b.read(name), name
+    # more rows than one sheet holds: a streamed table continues on "(2)" sheets too
+    small = tmp_path / "small.xlsx"
+    write_xlsx(small, project_report_sheets(recs), max_rows=3)
+    with zipfile.ZipFile(small) as z:
+        assert 'name="Shared text by line (2)"' in z.read("xl/workbook.xml").decode()

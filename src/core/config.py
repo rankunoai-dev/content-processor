@@ -245,6 +245,11 @@ class Settings(BaseSettings):
     cp_monitor_topic_drift: float = Field(default=0.85, gt=0.0, lt=1.0)
 
     # -- Content processor: knowledge base (RFC 0002 stages 5-7) -----------
+    # Stamping streams the records file in two passes and keeps one page at a time in
+    # memory (plus a few hundred bytes per page), whatever the site's size. Workers are
+    # processes parsing pages in parallel, each holding one page: 1 is container-safe
+    # (Railway 1-4 GB); a workstation can use more (6 = about 6x faster).
+    cp_stamp_workers: int = Field(default=1, ge=1, le=32)
     # Embedded vector store, used when Postgres with pgvector is not configured.
     cp_knowledge_root: Path = REPO_ROOT / "knowledge_store"
     # CPU fallback embedder (fastembed, the `fallback` extra) used when Ollama is not

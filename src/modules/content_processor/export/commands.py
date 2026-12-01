@@ -17,6 +17,7 @@ from __future__ import annotations
 import argparse
 import json
 import sys
+from collections.abc import Collection, Iterator, Sequence
 from pathlib import Path
 from typing import Any
 
@@ -36,7 +37,14 @@ from src.modules.content_processor.export.decisions import (
     review_decisions,
 )
 
-__all__ = ["cmd_report", "load_records", "register", "run_name_for"]
+__all__ = [
+    "RecordFiles",
+    "cmd_report",
+    "iter_records",
+    "load_records",
+    "register",
+    "run_name_for",
+]
 
 
 def run_name_for(records_path: Path) -> str:
@@ -49,23 +57,72 @@ def run_name_for(records_path: Path) -> str:
 
 
 def load_records(path: Path) -> list[UrlRecord]:
-    """Read and validate UrlRecords from JSONL; blank lines are ignored."""
-    records: list[UrlRecord] = []
+    """Read and validate UrlRecords from JSONL; blank lines are ignored.
+
+    Everything is held in memory (about 6 KB per text block: a 7,000-page site is over
+    5 GB). Anything that loops over a whole run once should use `iter_records` instead.
+    """
+    return list(iter_records(path))
+
+
+def iter_records(path: Path) -> Iterator[UrlRecord]:
+    """The UrlRecords of a JSONL file one at a time: one record in memory, whatever its size.
+
+    Lines are split on line feeds only (file iteration), never on U+2028 inside page text.
+    """
     with path.open(encoding="utf-8") as handle:
         for number, line in enumerate(handle, start=1):
             if not line.strip():
                 continue
             try:
-                records.append(UrlRecord.model_validate_json(line))
+                record = UrlRecord.model_validate_json(line)
             except ValueError as exc:
                 msg = f"{path}:{number}: not a UrlRecord: {exc}"
                 raise ValueError(msg) from exc
-    return records
+            yield record
+
+
+class RecordFiles:
+    """Records of one or more JSONL files, read from disk each time they are looped over.
+
+    A report never needs every record at once: each one turns the records into its own
+    small form (facts, fingerprints, paragraphs, statements, rows) in one pass. A list of
+    records costs about 6 KB per text block, over 5 GB for a 7,000-page site, which no
+    1-4 GB container has; looping over this holds one record. Each loop reads the files
+    again (time, not memory). URLs in a file's `excluded` set are left out.
+    """
+
+    def __init__(self, files: Sequence[tuple[Path, Collection[str]]]) -> None:
+        """`files`: each records file with the URLs to leave out of it."""
+        self._files = list(files)
+        self._count: int | None = None
+
+    @classmethod
+    def of(cls, path: Path) -> RecordFiles:
+        """All records of one file."""
+        return cls([(path, ())])
+
+    def __iter__(self) -> Iterator[UrlRecord]:
+        """Read the files again, one record at a time."""
+        count = 0
+        for path, excluded in self._files:
+            for record in iter_records(path):
+                if record.requested_url in excluded:
+                    continue  # a reviewer excluded it from the reports
+                count += 1
+                yield record
+        self._count = count  # reached only when a loop ran to the end
+
+    def __len__(self) -> int:
+        """How many records a loop gives (counted by one loop when none ran yet)."""
+        if self._count is None:
+            self._count = sum(1 for _ in self)
+        return self._count
 
 
 def cmd_report(args: argparse.Namespace) -> int:
     """Write the Lane 5 report bundle for a run's records."""
-    records = load_records(Path(args.records))
+    records = RecordFiles.of(Path(args.records))  # streamed: one record in memory
     config = OverlapConfig(
         shingle_size=args.shingle_size,
         threshold=args.threshold / 100.0,

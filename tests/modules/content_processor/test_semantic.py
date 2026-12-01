@@ -355,6 +355,7 @@ def test_summary_and_tables(result, tmp_path: Path):
         "Summary",
         "All pages",
         "Similar content",
+        "Matching passages",
         "Topic hubs",
         "Recurring series",
         "Repeated blocks",
@@ -514,3 +515,61 @@ def test_without_a_meaning_model_the_bundle_still_builds(tmp_path: Path, monkeyp
     assert build_report("semantic_similarity", store, project_id) is None
     manifest = json.loads((report.folder / "manifest.json").read_text("utf-8"))
     assert manifest["semantic"]["skipped"] == note
+
+
+def test_matching_passages_are_one_to_one_best_first_in_page_order():
+    from src.modules.content_processor.analysis.semantic import _passages
+
+    # page A: three paragraphs; page B: two. A0~B1 strongly, A2~B0, A1 matches nothing.
+    a = np.array([[1.0, 0.0, 0.0], [0.0, 0.0, 1.0], [0.0, 1.0, 0.0]], dtype=np.float32)
+    b = np.array([[0.0, 0.9, 0.436], [0.995, 0.1, 0.0]], dtype=np.float32)
+    texts_a = [
+        "Term life insurance covers you for a set number of years.",
+        "Our offices are closed on public holidays.",  # matches nothing
+        "You can convert the policy to permanent coverage later on.",
+    ]
+    texts_b = [
+        "Later on you can convert the policy to permanent coverage.",
+        "Protection that lasts only for a fixed period of time.",
+    ]
+    found, total = _passages(a, b, texts_a, texts_b, 0.75)
+    assert total == 2
+    assert [(m.text_a, m.text_b) for m in found] == [
+        (texts_a[0], texts_b[1]),
+        (texts_a[2], texts_b[0]),
+    ], "kept in page A's reading order, each paragraph once"
+    assert found[0].wording == "reworded (same meaning)"
+    assert found[1].wording == "same wording"
+    # a cap keeps the best matches only
+    capped, total = _passages(a, b, texts_a, texts_b, 0.75, limit=1)
+    assert total == 2 and [m.text_a for m in capped] == [texts_a[0]]
+
+
+def test_similar_content_lists_the_passages_with_a_separator(result):
+    tables = {t.name: t for t in semantic_tables(result)}
+    rows = tables["Similar content"].rows
+    assert {"Matching passages", "Passages on A", "Passages on B"} <= set(rows[0])
+    for row in rows:
+        if row["Tier"] == "Identical":
+            assert row["Passages on A"] == "the whole page is the same text"
+        elif row["Matching passages"]:
+            count = str(row["Passages on A"]).count(" ... ") + 1
+            assert count == min(int(row["Matching passages"]), 12) or "not listed" in str(
+                row["Passages on A"]
+            )
+    sheet = tables["Matching passages"].rows
+    listed = sum(
+        min(int(r["Matching passages"] or 0), 12) for r in rows if r["Tier"] != "Identical"
+    )
+    assert len(sheet) == listed
+
+
+def test_short_lines_are_never_matching_passages():
+    from src.modules.content_processor.analysis.semantic import _passages
+
+    a = np.array([[1.0, 0.0]], dtype=np.float32)
+    b = np.array([[0.99, 0.14]], dtype=np.float32)
+    found, total = _passages(
+        a, b, ["Posted : October 15, 2025"], ["Posted : October 27, 2026"], 0.75
+    )
+    assert found == [] and total == 0

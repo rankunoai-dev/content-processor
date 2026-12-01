@@ -359,7 +359,7 @@ def _pair_id(a: Claim, b: Claim) -> str:
 
 
 def find_contradictions(
-    records: Sequence[UrlRecord],
+    records: Iterable[UrlRecord],
     config: ContradictionConfig | None = None,
     *,
     judge: NliJudge | None = None,

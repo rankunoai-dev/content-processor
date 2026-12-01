@@ -344,6 +344,25 @@ class SemanticPage:
 
 
 @dataclass
+class PassageMatch:
+    """One paragraph of page A and the paragraph of page B that says the same thing."""
+
+    text_a: str
+    text_b: str
+    score: float
+    """Cosine of the two paragraph vectors (0 to 1)."""
+    wording: str
+    """'same wording', 'partly reworded' or 'reworded (same meaning)'."""
+
+
+PASSAGES_PER_PAIR = 12
+"""Most matching passages listed for one pair (the best ones, shown in page order)."""
+PASSAGE_MIN_WORDS = 8
+"""A shorter paragraph (a dateline, 'Posted : October 15, 2025', a heading) matches others
+by its shape, not its content, so it is never listed as a matching passage."""
+
+
+@dataclass
 class SemanticPair:
     """Two pages and their three scores."""
 
@@ -359,6 +378,10 @@ class SemanticPair:
     series_id: str | None = None
     group_size: int | None = None
     """For identical groups larger than the fan-out: how many pages share the text."""
+    passages: list[PassageMatch] = field(default_factory=list)
+    """The paragraphs that say the same thing on both pages (not for Identical pairs)."""
+    passages_total: int = 0
+    """How many paragraph pairs matched (the list keeps at most `PASSAGES_PER_PAIR`)."""
 
 
 @dataclass
@@ -512,7 +535,7 @@ def _is_placeholder(record: UrlRecord, text: str) -> bool:
 
 
 def _pages_from(
-    records: Sequence[UrlRecord],
+    records: Iterable[UrlRecord],
     websites: Mapping[str, str],
     stamps: Mapping[str, PageStamp],
     config: SemanticConfig,
@@ -640,15 +663,23 @@ def _page_vectors(
     page: SemanticPage, model: str, cache: VectorCache
 ) -> np.ndarray[Any, np.dtype[np.float32]]:
     """Unit vectors of a page's own paragraphs, one row each (padded to a common width)."""
+    return _page_paragraphs(page, model, cache)[0]
+
+
+def _page_paragraphs(
+    page: SemanticPage, model: str, cache: VectorCache
+) -> tuple[np.ndarray[Any, np.dtype[np.float32]], list[str]]:
+    """The page's own paragraph vectors and, row for row, the paragraphs they belong to."""
     found = cache.get(model, [_hash(p) for p in page.own])
-    vectors = [found[_hash(p)] for p in page.own if _hash(p) in found]
+    texts = [p for p in page.own if _hash(p) in found]
+    vectors = [found[_hash(p)] for p in texts]
     if not vectors:
-        return np.zeros((0, 1), dtype=np.float32)
+        return np.zeros((0, 1), dtype=np.float32), []
     width = max(len(v) for v in vectors)
     matrix = np.zeros((len(vectors), width), dtype=np.float32)
     for row, vector in enumerate(vectors):
         matrix[row, : len(vector)] = vector
-    return matrix
+    return matrix, texts
 
 
 def _page_matrix(
@@ -711,6 +742,65 @@ def _coverage(
     total = sum(len(p.split()) for p in own_a)
     matched = sum(len(p.split()) for p, score in zip(own_a, best, strict=True) if score >= match)
     return matched / total if total else 0.0
+
+
+def _wording(a: str, b: str) -> str:
+    """How close the wording of two matching paragraphs is (their meaning already matches)."""
+    shared = jaccard(frozenset(words_of(a)), frozenset(words_of(b)))
+    if shared >= 0.8:
+        return "same wording"
+    if shared >= 0.4:
+        return "partly reworded"
+    return "reworded (same meaning)"
+
+
+def _passages(
+    a: np.ndarray[Any, Any],
+    b: np.ndarray[Any, Any],
+    texts_a: Sequence[str],
+    texts_b: Sequence[str],
+    match: float,
+    limit: int = PASSAGES_PER_PAIR,
+) -> tuple[list[PassageMatch], int]:
+    """The paragraph pairs of two pages that say the same thing, and how many there are.
+
+    Every paragraph pair scoring `match` or more is a candidate; the best are taken first and
+    each paragraph is used once, so one strong paragraph cannot stand in for several. The
+    kept pairs are returned in page A's reading order.
+    """
+    if not len(a) or not len(b):
+        return [], 0
+    width = max(a.shape[1], b.shape[1])
+    pa = np.zeros((a.shape[0], width), dtype=np.float32)
+    pb = np.zeros((b.shape[0], width), dtype=np.float32)
+    pa[:, : a.shape[1]] = a
+    pb[:, : b.shape[1]] = b
+    sims = pa @ pb.T
+    sims[[len(t.split()) < PASSAGE_MIN_WORDS for t in texts_a], :] = 0.0
+    sims[:, [len(t.split()) < PASSAGE_MIN_WORDS for t in texts_b]] = 0.0
+    rows, cols = np.nonzero(sims >= match)
+    order = np.argsort(-sims[rows, cols], kind="stable")
+    used_a: set[int] = set()
+    used_b: set[int] = set()
+    chosen: list[tuple[int, int, float]] = []
+    for k in order:
+        i, j = int(rows[k]), int(cols[k])
+        if i in used_a or j in used_b:
+            continue
+        used_a.add(i)
+        used_b.add(j)
+        chosen.append((i, j, float(sims[i, j])))
+    total = len(chosen)
+    kept = sorted(chosen[:limit])
+    return [
+        PassageMatch(
+            text_a=texts_a[i],
+            text_b=texts_b[j],
+            score=round(min(score, 1.0), 3),
+            wording=_wording(texts_a[i], texts_b[j]),
+        )
+        for i, j, score in kept
+    ], total
 
 
 class _UnionFind:
@@ -867,7 +957,7 @@ def _flags(pages: Sequence[SemanticPage], config: SemanticConfig) -> Flags:
 
 
 def analyse_semantic(
-    records: Sequence[UrlRecord],
+    records: Iterable[UrlRecord],
     websites: Mapping[str, str],
     stamps: Mapping[str, PageStamp],
     embedder: Embedder,
@@ -895,13 +985,13 @@ def analyse_semantic(
     cross_series_pairs = 0
     unsupported_pairs = 0
     address_pairs: list[tuple[str, str, float]] = []
-    vectors_lru: dict[str, np.ndarray[Any, Any]] = {}
+    vectors_lru: dict[str, tuple[np.ndarray[Any, Any], list[str]]] = {}
 
-    def paragraph_vectors(page: SemanticPage) -> np.ndarray[Any, Any]:
+    def paragraph_vectors(page: SemanticPage) -> tuple[np.ndarray[Any, Any], list[str]]:
         if page.url not in vectors_lru:
             if len(vectors_lru) >= 400:
                 vectors_lru.pop(next(iter(vectors_lru)))
-            vectors_lru[page.url] = _page_vectors(page, embedder.model, cache)
+            vectors_lru[page.url] = _page_paragraphs(page, embedder.model, cache)
         return vectors_lru[page.url]
 
     for i, j, meaning in candidates:
@@ -930,10 +1020,13 @@ def analyse_semantic(
             cross_series_pairs += 1
             continue
         coverage_a = coverage_b = None
+        passages: list[PassageMatch] = []
+        passages_total = 0
         if tier != "Identical":
-            va, vb = paragraph_vectors(a), paragraph_vectors(b)
-            coverage_a = round(_coverage(va, vb, a.own, config.paragraph_match), 2)
-            coverage_b = round(_coverage(vb, va, b.own, config.paragraph_match), 2)
+            (va, ta), (vb, tb) = paragraph_vectors(a), paragraph_vectors(b)
+            coverage_a = round(_coverage(va, vb, ta, config.paragraph_match), 2)
+            coverage_b = round(_coverage(vb, va, tb, config.paragraph_match), 2)
+            passages, passages_total = _passages(va, vb, ta, tb, config.paragraph_match)
             supported = (
                 overlap >= config.evidence_overlap
                 or min(coverage_a, coverage_b) >= config.evidence_coverage
@@ -971,6 +1064,8 @@ def analyse_semantic(
             coverage_a=coverage_a,
             coverage_b=coverage_b,
             series_id=a.series_id if in_series else None,
+            passages=passages,
+            passages_total=passages_total,
         )
         duplicates.append(pair)
 

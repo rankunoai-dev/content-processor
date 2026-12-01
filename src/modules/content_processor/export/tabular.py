@@ -26,9 +26,11 @@ from __future__ import annotations
 import csv
 import json
 import math
+import time
 import zipfile
-from collections.abc import Iterable, Mapping, Sequence
-from dataclasses import dataclass, field, replace
+from collections.abc import Callable, Iterable, Iterator, Mapping, Sequence
+from dataclasses import dataclass, field
+from itertools import islice
 from pathlib import Path
 from xml.sax.saxutils import escape
 
@@ -36,9 +38,12 @@ __all__ = [
     "XLSX_CELL_LIMIT",
     "XLSX_MAX_ROWS",
     "Cell",
+    "StreamTable",
     "Table",
     "expand_split_column",
     "split_cell",
+    "split_columns",
+    "split_row",
     "utf16_len",
     "write_csv",
     "write_jsonl",
@@ -69,6 +74,23 @@ class Table:
     """XLSX only: column widths in characters."""
 
 
+@dataclass
+class StreamTable:
+    """A sheet whose rows are made while it is written: they are never all in memory.
+
+    `rows` gives a fresh iterator of exactly `count` rows each time it is called; the
+    caller has worked out `columns` (split text columns included) in an earlier pass.
+    `write_xlsx` takes it wherever it takes a `Table`.
+    """
+
+    name: str
+    columns: list[str]
+    rows: Callable[[], Iterable[dict[str, Cell]]]
+    count: int
+    wrap_columns: frozenset[str] = frozenset()
+    widths: Mapping[str, float] = field(default_factory=dict)
+
+
 def utf16_len(text: str) -> int:
     """Length as Excel counts it (UTF-16 code units)."""
     return sum(2 if ord(ch) > 0xFFFF else 1 for ch in text)
@@ -96,6 +118,26 @@ def split_cell(text: str, limit: int = XLSX_CELL_LIMIT) -> list[str]:
     return parts
 
 
+def split_row(row: dict[str, Cell], column: str, *, limit: int = XLSX_CELL_LIMIT) -> int:
+    """Split one row's text column in place (see `expand_split_column`); return its parts."""
+    value = row.get(column)
+    parts = split_cell(value if isinstance(value, str) else "", limit)
+    row[column] = parts[0]
+    for n, part in enumerate(parts[1:], start=2):
+        row[f"{column}_part_{n}"] = part
+    row[f"{column}_parts"] = len(parts)
+    row[f"{column}_split"] = len(parts) > 1
+    return len(parts)
+
+
+def split_columns(columns: Sequence[str], column: str, most: int) -> list[str]:
+    """The column order once `column` is split into at most `most` parts."""
+    extra = [f"{column}_part_{n}" for n in range(2, most + 1)]
+    position = list(columns).index(column) + 1
+    ordered = list(columns[:position]) + extra + list(columns[position:])
+    return [*ordered, f"{column}_parts", f"{column}_split"]
+
+
 def expand_split_column(
     rows: Sequence[dict[str, Cell]],
     columns: Sequence[str],
@@ -111,18 +153,8 @@ def expand_split_column(
     """
     most = 1
     for row in rows:
-        value = row.get(column)
-        parts = split_cell(value if isinstance(value, str) else "", limit)
-        row[column] = parts[0]
-        for n, part in enumerate(parts[1:], start=2):
-            row[f"{column}_part_{n}"] = part
-        row[f"{column}_parts"] = len(parts)
-        row[f"{column}_split"] = len(parts) > 1
-        most = max(most, len(parts))
-    extra = [f"{column}_part_{n}" for n in range(2, most + 1)]
-    position = list(columns).index(column) + 1
-    ordered = list(columns[:position]) + extra + list(columns[position:])
-    return [*ordered, f"{column}_parts", f"{column}_split"]
+        most = max(most, split_row(row, column, limit=limit))
+    return split_columns(columns, column, most)
 
 
 def _legal_xml_char(ch: str) -> bool:
@@ -230,13 +262,36 @@ class _Sheet:
         )
 
     def xml(self, table: Table) -> str:
-        rows: list[str] = []
+        """The whole sheet as one string (small sheets, tests); `pieces` streams it."""
+        return "".join(self.pieces(table))
+
+    def pieces(
+        self, table: Table | StreamTable, rows: Iterable[dict[str, Cell]] | None = None
+    ) -> Iterator[str]:
+        """The sheet's XML one row at a time: a huge sheet is never one string in memory.
+
+        `rows` (default: the table's own rows) are the rows of this sheet.
+        """
+        if rows is None:
+            rows = table.rows if isinstance(table, Table) else table.rows()
+        cols = "".join(
+            f'<col min="{i + 1}" max="{i + 1}" width="{table.widths[name]}" customWidth="1"/>'
+            for i, name in enumerate(table.columns)
+            if name in table.widths
+        )
         header = "".join(
             self.cell(f"{_column_letter(i)}1", name, style=1)
             for i, name in enumerate(table.columns)
         )
-        rows.append(f'<row r="1">{header}</row>')
-        for r, row in enumerate(table.rows, start=2):
+        yield (
+            '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+            '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+            '<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" '
+            'activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>'
+            + (f"<cols>{cols}</cols>" if cols else "")
+            + f'<sheetData><row r="1">{header}</row>'
+        )
+        for r, row in enumerate(rows, start=2):
             cells = "".join(
                 self.cell(
                     f"{_column_letter(i)}{r}",
@@ -245,20 +300,8 @@ class _Sheet:
                 )
                 for i, name in enumerate(table.columns)
             )
-            rows.append(f'<row r="{r}">{cells}</row>')
-        cols = "".join(
-            f'<col min="{i + 1}" max="{i + 1}" width="{table.widths[name]}" customWidth="1"/>'
-            for i, name in enumerate(table.columns)
-            if name in table.widths
-        )
-        return (
-            '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-            '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
-            '<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" '
-            'activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>'
-            + (f"<cols>{cols}</cols>" if cols else "")
-            + f"<sheetData>{''.join(rows)}</sheetData></worksheet>"
-        )
+            yield f'<row r="{r}">{cells}</row>'
+        yield "</sheetData></worksheet>"
 
 
 _CONTENT_TYPES_HEAD = (
@@ -299,18 +342,20 @@ _STYLES = (
 )
 
 
-def _sheet_parts(table: Table, max_rows: int) -> list[Table]:
-    """The table as one or more sheets of at most `max_rows` rows, header included."""
+def _sheet_parts(
+    table: Table | StreamTable, max_rows: int
+) -> list[tuple[Table | StreamTable, int]]:
+    """(table, rows on this sheet) for each sheet the table needs, header included."""
     per_sheet = max(1, max_rows - 1)
-    if len(table.rows) <= per_sheet:
-        return [table]
-    return [
-        replace(table, rows=table.rows[start : start + per_sheet])
-        for start in range(0, len(table.rows), per_sheet)
-    ]
+    total = len(table.rows) if isinstance(table, Table) else table.count
+    if total <= per_sheet:
+        return [(table, total)]
+    return [(table, min(per_sheet, total - start)) for start in range(0, total, per_sheet)]
 
 
-def write_xlsx(path: Path, tables: Sequence[Table], *, max_rows: int = XLSX_MAX_ROWS) -> int:
+def write_xlsx(
+    path: Path, tables: Sequence[Table | StreamTable], *, max_rows: int = XLSX_MAX_ROWS
+) -> int:
     """Write tables as sheets of one workbook. Returns characters replaced for XML.
 
     A table with more rows than one Excel sheet holds continues on further sheets
@@ -323,15 +368,17 @@ def write_xlsx(path: Path, tables: Sequence[Table], *, max_rows: int = XLSX_MAX_
     if not tables:
         msg = "an XLSX workbook needs at least one table"
         raise ValueError(msg)
+    # one row iterator per table, shared by its sheets (written one after the other)
+    sources: dict[int, Iterator[dict[str, Cell]]] = {}
     taken: set[str] = set()
-    sheets: list[tuple[str, str]] = []
+    # names first (cheap); each sheet's XML is then written into the archive row by row,
+    # so a sheet of hundreds of thousands of rows is never one string in memory
+    sheets: list[tuple[str, Table | StreamTable, int]] = [
+        (_sheet_name(table.name, taken), table, count)
+        for table in tables
+        for _table, count in _sheet_parts(table, max_rows)
+    ]
     replaced = 0
-    for table in tables:
-        for part in _sheet_parts(table, max_rows):
-            sheet = _Sheet()
-            body = sheet.xml(part)
-            replaced += sheet.replaced
-            sheets.append((_sheet_name(part.name, taken), body))
     overrides = "".join(
         f'<Override PartName="/xl/worksheets/sheet{i}.xml" '
         'ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'
@@ -339,7 +386,7 @@ def write_xlsx(path: Path, tables: Sequence[Table], *, max_rows: int = XLSX_MAX_
     )
     workbook_sheets = "".join(
         f'<sheet name="{escape(name, {chr(34): "&quot;"})}" sheetId="{i}" r:id="rId{i}"/>'
-        for i, (name, _) in enumerate(sheets, start=1)
+        for i, (name, _table, _count) in enumerate(sheets, start=1)
     )
     workbook = (
         '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
@@ -369,6 +416,18 @@ def write_xlsx(path: Path, tables: Sequence[Table], *, max_rows: int = XLSX_MAX_
         archive.writestr("xl/workbook.xml", workbook)
         archive.writestr("xl/_rels/workbook.xml.rels", workbook_rels)
         archive.writestr("xl/styles.xml", _STYLES)
-        for i, (_, body) in enumerate(sheets, start=1):
-            archive.writestr(f"xl/worksheets/sheet{i}.xml", body)
+        for i, (_name, table, count) in enumerate(sheets, start=1):
+            if id(table) not in sources:
+                sources[id(table)] = iter(table.rows if isinstance(table, Table) else table.rows())
+            sheet = _Sheet()
+            info = zipfile.ZipInfo(f"xl/worksheets/sheet{i}.xml", date_time=time.localtime()[:6])
+            info.compress_type = zipfile.ZIP_DEFLATED
+            with archive.open(info, "w", force_zip64=True) as out:
+                for piece in sheet.pieces(table, islice(sources[id(table)], count)):
+                    out.write(piece.encode("utf-8"))
+            replaced += sheet.replaced
+    for table in tables:  # a stream must give exactly the rows it promised
+        if isinstance(table, StreamTable) and next(sources[id(table)], None) is not None:
+            msg = f"sheet {table.name!r} gave more rows than its count {table.count}"
+            raise ValueError(msg)
     return replaced

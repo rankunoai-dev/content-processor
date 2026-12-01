@@ -30,9 +30,11 @@ from __future__ import annotations
 import hashlib
 import re
 from collections import defaultdict
-from collections.abc import Iterable, Sequence
+from collections.abc import Iterable, Iterator, Sequence
 from dataclasses import dataclass, field
-from typing import Literal
+from typing import Any, Literal
+
+import numpy as np
 
 from src.modules.content_processor.contracts import UrlRecord
 from src.modules.content_processor.export.content import (
@@ -117,18 +119,71 @@ class OverlapConfig:
         return max(0.05, self.threshold - 0.2)
 
 
+class ShingleSet:
+    """A page's distinct shingle hashes as one sorted array of 64-bit numbers.
+
+    A Python set of ints costs about 70 bytes per hash; this is 8. It answers what the
+    overlap code asks of it, like a frozen set: `len`, `in`, iteration, `&` and `|`
+    (with another ShingleSet or any iterable of ints), and `key()` for "the same set".
+    """
+
+    __slots__ = ("values",)
+
+    def __init__(self, values: Iterable[int] | np.ndarray[Any, Any]) -> None:
+        """Keep the distinct hashes, sorted."""
+        array = values if isinstance(values, np.ndarray) else np.fromiter(values, np.uint64)
+        self.values: np.ndarray[Any, np.dtype[np.uint64]] = np.unique(array.astype(np.uint64))
+
+    @staticmethod
+    def _of(other: object) -> np.ndarray[Any, np.dtype[np.uint64]]:
+        if isinstance(other, ShingleSet):
+            return other.values
+        return ShingleSet(other).values  # type: ignore[arg-type]
+
+    def __len__(self) -> int:
+        """How many distinct hashes."""
+        return int(self.values.size)
+
+    def __iter__(self) -> Iterator[int]:
+        """The hashes as Python ints, ascending."""
+        return iter(self.values.tolist())
+
+    def __contains__(self, item: object) -> bool:
+        """True when `item` is one of the hashes."""
+        if not isinstance(item, int | np.integer) or int(item) < 0:
+            return False
+        at = int(np.searchsorted(self.values, np.uint64(item)))
+        return at < self.values.size and int(self.values[at]) == int(item)
+
+    def __and__(self, other: object) -> ShingleSet:
+        """The hashes both have."""
+        return ShingleSet(np.intersect1d(self.values, self._of(other), assume_unique=True))
+
+    def __or__(self, other: object) -> ShingleSet:
+        """The hashes either has."""
+        return ShingleSet(np.union1d(self.values, self._of(other)))
+
+    def isin(self, seq: np.ndarray[Any, Any]) -> np.ndarray[Any, np.dtype[np.bool_]]:
+        """For each hash of `seq`, whether this set has it."""
+        return np.isin(seq, self.values, assume_unique=False)
+
+    def key(self) -> bytes:
+        """Equal for equal sets (an exact-duplicate cluster key)."""
+        return hashlib.blake2b(self.values.tobytes(), digest_size=16).digest()
+
+
 @dataclass
 class OverlapDoc:
-    """One URL prepared for comparison."""
+    """One URL prepared for comparison (its fingerprints packed in arrays: see ShingleSet)."""
 
     url: str
     run_id: str
     badge: str
     text: str
-    shingles: set[int]
-    shingle_starts: list[tuple[int, int]]
-    """Per shingle position: (start, end) character offsets in `text`."""
-    shingle_seq: list[int]
+    shingles: ShingleSet
+    shingle_starts: np.ndarray[Any, np.dtype[np.int64]]
+    """Per shingle position: (start, end) character offsets in `text`, shape (n, 2)."""
+    shingle_seq: np.ndarray[Any, np.dtype[np.uint64]]
     block_hashes: set[str]
     evidence_ids: list[str]
 
@@ -243,9 +298,9 @@ def docs_from_records(
                 run_id=record.run_id,
                 badge=record.badge.value,
                 text=text,
-                shingles=set(seq),
-                shingle_starts=spans,
-                shingle_seq=seq,
+                shingles=ShingleSet(np.array(seq, dtype=np.uint64)),
+                shingle_starts=np.array(spans, dtype=np.int64).reshape(-1, 2),
+                shingle_seq=np.array(seq, dtype=np.uint64),
                 block_hashes={_block_hash(b.normalized_text) for b in blocks},
                 evidence_ids=list(dict.fromkeys(e for b in blocks for e in b.evidence_ids)),
             )
@@ -266,7 +321,7 @@ def choose_bands(num_perm: int, floor: float) -> tuple[int, int]:
     return best
 
 
-def _signature(shingles: set[int], slots: int) -> list[int]:
+def _signature(shingles: Iterable[int], slots: int) -> list[int]:
     """One-permutation MinHash with rotation densification."""
     sig: list[int | None] = [None] * slots
     for h in shingles:
@@ -323,9 +378,9 @@ def find_overlaps(
     docs, skipped = docs_from_records(records, cfg)
     result = OverlapResult(config=cfg, pairs=[], groups=[], skipped=skipped)
 
-    clusters: dict[frozenset[int], list[OverlapDoc]] = defaultdict(list)
+    clusters: dict[bytes, list[OverlapDoc]] = defaultdict(list)
     for doc in docs:
-        clusters[frozenset(doc.shingles)].append(doc)
+        clusters[doc.shingles.key()].append(doc)
     reps: list[OverlapDoc] = []
     pairs: list[OverlapPair] = []
     for members in clusters.values():
@@ -438,20 +493,18 @@ def _shared_spans(
     may be before it is cut with "…" (None: never cut).
     """
     quotes: list[str] = []
-    i = 0
-    seq = a.shingle_seq
-    while i < len(seq) and (limit is None or len(quotes) < limit):
-        if seq[i] not in b.shingles:
-            i += 1
-            continue
-        j = i
-        while j + 1 < len(seq) and seq[j + 1] in b.shingles:
-            j += 1
-        start, end = a.shingle_starts[i][0], a.shingle_starts[j][1]
+    shared = b.shingles.isin(a.shingle_seq)
+    if not shared.any():
+        return quotes
+    # runs of consecutive shared positions: where the mask turns on, and where it turns off
+    edges = np.diff(np.concatenate(([0], shared.view(np.int8), [0])))
+    for i, stop in zip(np.flatnonzero(edges == 1), np.flatnonzero(edges == -1), strict=True):
+        if limit is not None and len(quotes) >= limit:
+            break
+        start, end = int(a.shingle_starts[i][0]), int(a.shingle_starts[stop - 1][1])
         quote = a.text[start:end]
         cut = max_chars is not None and len(quote) > max_chars
         quotes.append(quote[:max_chars] + "…" if cut else quote)
-        i = j + 1
     return quotes
 
 
