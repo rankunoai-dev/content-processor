@@ -1,11 +1,11 @@
 /** The home screen: every module as a tile; a tile opens the module's projects. */
-import { RightOutlined } from '@ant-design/icons';
+import { AuditOutlined, RightOutlined } from '@ant-design/icons';
 import { Card, Col, Row, Typography } from 'antd';
 import { Link } from 'react-router-dom';
 import { useModuleStatus } from '../api/workspace';
 import { PageHeading } from '../components/bits';
 import { MODULES } from '../modules';
-import { MODULES_TEXT } from '../vocabulary';
+import { CONTENT_AUDIT, MODULES_TEXT } from '../vocabulary';
 
 export default function HomePage() {
   const status = useModuleStatus();
@@ -45,6 +45,29 @@ export default function HomePage() {
             </Col>
           );
         })}
+        <Col xs={24} sm={12} xl={8}>
+          <Link to="/content-audit" className="module-tile-link" aria-label={CONTENT_AUDIT.title}>
+            <Card hoverable className="module-tile">
+              <div className="module-tile-head">
+                <span className="module-tile-icon" aria-hidden>
+                  <AuditOutlined />
+                </span>
+                <Typography.Title level={4} className="module-tile-title">
+                  {CONTENT_AUDIT.title}
+                </Typography.Title>
+              </div>
+              <Typography.Paragraph type="secondary" className="module-tile-text">
+                {CONTENT_AUDIT.tile}
+              </Typography.Paragraph>
+              <div className="module-tile-foot">
+                <Typography.Text type="secondary" />
+                <span className="module-tile-open">
+                  {MODULES_TEXT.open} <RightOutlined />
+                </span>
+              </div>
+            </Card>
+          </Link>
+        </Col>
       </Row>
     </>
   );

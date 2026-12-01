@@ -87,6 +87,9 @@ WRITE_HEADER_VALUE = "content-processor"
 _DECISIONS_PATH = re.compile(r"^/api/runs/[^/]+/decisions$")
 # Every project change lives under /api/projects; each route also checks the unlock token.
 _PROJECT_WRITE_PATH = re.compile(r"^/api/projects(/[A-Za-z0-9_.-]+)*$")
+# Content Auditor: guides, profiles, audits (editor role when accounts are on; scraping
+# missing pages also checks the project's unlock token).
+_CONTENT_AUDIT_PATH = re.compile(r"^/api/content-audit(/[A-Za-z0-9_.-]+)*$")
 # Read-only tool calls of the local MCP server (POST only to carry the arguments).
 _MCP_CALL_PATH = re.compile(r"^/api/mcp/call$")
 # Signing in and out, one's own password, and account management (admins).
@@ -330,6 +333,9 @@ def create_app(
         from src.modules.lite_scan.api import register_lite_routes
 
         register_lite_routes(app, projects=project_store, runner=runner, signer=signer)
+        from src.modules.content_auditor.api import register_content_audit_routes
+
+        register_content_audit_routes(app, projects=project_store, signer=signer, runner=runner)
         if analyst is not None:
             from src.modules.analyst.api import register_analyst_routes
 
@@ -499,6 +505,7 @@ def _write_refusal(request: Request, allowed_origins: Sequence[str]) -> JSONResp
         or _PROJECT_WRITE_PATH.match(path)
         or _MCP_CALL_PATH.match(path)
         or _ACCOUNT_PATH.match(path)
+        or _CONTENT_AUDIT_PATH.match(path)
     ):
         return JSONResponse({"detail": "This server is read-only."}, status_code=405)
     if request.headers.get(WRITE_HEADER) != WRITE_HEADER_VALUE:

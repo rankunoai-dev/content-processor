@@ -131,7 +131,7 @@ function ParameterField({ param, project }: { param: CardParameter; project: Pro
 function siteOfKey(project: Project, key: string): Site | undefined {
   const bare = key.replace(/^www\./, '').toLowerCase();
   return project.sites.find((s) =>
-    s.domains.some((d) => d.split('/')[0].replace(/^www\./, '').toLowerCase() === bare),
+    s.domains.some((d) => (d.split('/')[0] ?? '').replace(/^www\./, '').toLowerCase() === bare),
   );
 }
 

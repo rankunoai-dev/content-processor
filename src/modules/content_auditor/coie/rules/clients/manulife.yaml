@@ -1,0 +1,31 @@
+# Client layer — Manulife
+# Fills the global placeholders and holds Manulife-only rules.
+# Anything not listed here falls through to rules/global/rulebook.yaml.
+
+version: 1.0.0
+layer: client
+client_id: manulife
+
+placeholders:
+  client_name: Manulife
+  client_team_tag: "@ManulifeTeam"
+  brand_suffix: null               # OPEN: confirm brand name/format after the pipe (META-003)
+  brand_in_title_limit: null       # OPEN: does the brand count toward the 60–65 limit? (META-001)
+  file_naming_pattern: null        # OPEN: agree naming convention (FMT-006)
+  accent6_hex: "4EA72E"            # Accent 6 in the client's Word theme (checked in the template document); Lighter 40% = 95CA82
+
+overrides:
+  - id: HDR-001
+    params:
+      proper_nouns: [Manulife, Hong Kong, Macau, Singapore, Asia, MPF, ORSO, VHIS, QDAP, HKD]
+
+rules:
+  - id: MLF-001
+    modules: [DELIVERABLE]
+    text: >-
+      Manulife project POCs (e.g. Amruta, Ankita, Lara) approve the recommendations document
+      before the L&C version is produced. The L&C, Product and Market teams are reached
+      through @ManulifeTeam.
+    enforcement: human_process
+    severity: blocker
+    overridable: true

@@ -1,0 +1,676 @@
+# COIE Global Rulebook (Default layer)
+# Source: Content Optimization Rulebook v1 — SEO Team Guidelines + Content Team Guidelines.
+#
+# Each rule is one checkable statement.
+#   modules:      COIE modules that load this rule (see README module list). "*" = all modules.
+#   enforcement:  deterministic  -> checked in code (counts, regex, formatting)
+#                 llm_judgment   -> evaluated by the module's model
+#                 human_process  -> workflow step for people; the system only records or reminds
+#   severity:     blocker | major | minor   (how QA in Module 9 treats a violation)
+#   overridable:  true  -> client, project or module uploads may replace or disable it
+#                 false -> locked; see preamble "Rule handling"
+#   params:       values that higher layers may change without rewriting the rule text
+
+version: 1.0.0
+layer: global
+
+# Strict rulebook-only mode (default ON): rules tagged `origin: extension` are not loaded unless a
+# client/project layer sets `settings: {strict_rulebook_only: false}` or lists them under `enables:`,
+# or the environment sets COIE_STRICT_RULEBOOK=0. Rules also tagged `strict_exempt: true` always load.
+settings:
+  strict_rulebook_only: true
+
+rules:
+
+  # ---------------------------------------------------------------- Headers (Module 1)
+  - id: HDR-001
+    modules: [M1, M9]      # M9 re-checks headers that were added or changed in the document
+    text: Write headers in sentence case unless brand or editorial guidelines require another case.
+    enforcement: deterministic
+    severity: major
+    overridable: true
+    params:
+      case: sentence
+      # Words/phrases that keep their capitals inside a sentence-case heading. Clients extend this.
+      proper_nouns: ["{{client_name}}"]
+
+  - id: HDR-002
+    modules: [M1, M9]
+    text: Format all recommended headers in bold.
+    enforcement: deterministic
+    severity: minor
+    overridable: true
+
+  - id: HDR-003
+    modules: [M1, M5, M9]
+    text: Mark every recommended header with its level in angle brackets (<H1>, <H2>, <H3>).
+    enforcement: deterministic
+    severity: major
+    overridable: false
+
+  - id: HDR-004
+    modules: [M1, M5]
+    text: Put proposed new section headers directly in the document. Put changes to existing headers in a comment.
+    enforcement: deterministic
+    severity: major
+    overridable: false
+
+  # HDR-005..007 are not in Content Optimization Rulebook v1. They implement the "H1-H3
+  # hierarchy" scope the architecture README gives Module 1. Flagged for the SEO team to confirm.
+  - id: HDR-005
+    origin: extension          # not in rulebook v1; off in strict rulebook-only mode unless a layer enables it
+    modules: [M1]
+    text: The page has exactly one H1.
+    enforcement: deterministic
+    severity: major
+    overridable: true
+    note: Added for Module 1; not in source rulebook v1.
+
+  - id: HDR-006
+    origin: extension          # not in rulebook v1; off in strict rulebook-only mode unless a layer enables it
+    modules: [M1]
+    text: Heading levels do not skip (an H2 is not followed directly by an H4).
+    enforcement: deterministic
+    severity: minor
+    overridable: true
+    note: Added for Module 1; not in source rulebook v1.
+
+  - id: HDR-007
+    origin: extension          # not in rulebook v1; off in strict rulebook-only mode unless a layer enables it
+    modules: [M1]
+    text: No two headings on the page have the same text.
+    enforcement: deterministic
+    severity: minor
+    overridable: true
+    note: Added for Module 1; not in source rulebook v1.
+
+  # ---------------------------------------------------------------- Comments (cross-cutting)
+  - id: CMT-001
+    modules: ["*"]
+    text: Write comments in simple, grammatically correct, concise, actionable language.
+    enforcement: llm_judgment
+    severity: major
+    overridable: false
+
+  - id: CMT-002
+    modules: ["*"]
+    text: Every comment states what must change and, where relevant, how.
+    enforcement: llm_judgment
+    severity: major
+    overridable: false
+
+  - id: CMT-003
+    modules: ["*"]
+    text: Anchor every comment to the exact existing text it refers to.
+    enforcement: deterministic
+    severity: major
+    overridable: false
+
+  - id: CMT-004
+    modules: ["*"]
+    text: Structure recommendations as Change required / Format / Rationale / Inspiration (optional).
+    enforcement: deterministic
+    severity: major
+    overridable: true
+    params: { required_fields: [change_required, format, rationale], optional_fields: [inspiration] }
+
+  - id: CMT-005
+    modules: ["*"]
+    text: Start every comment that needs client input or action with the client team tag.
+    enforcement: deterministic
+    severity: blocker
+    overridable: true
+    params: { client_team_tag: "{{client_team_tag}}" }
+
+  - id: CMT-006
+    modules: [M9]
+    text: Use standard document formatting in comments. No colour coding and no decorative bold.
+    enforcement: deterministic
+    severity: minor
+    overridable: true
+
+  # ---------------------------------------------------------------- Meta (Module 3)
+  - id: META-001
+    modules: [M3, M9]
+    text: Keep meta titles within the target character range, including spaces.
+    enforcement: deterministic
+    severity: major
+    overridable: true
+    params: { min_chars: 60, max_chars: 65, brand_counts_toward_limit: "{{brand_in_title_limit}}" }
+
+  - id: META-002
+    modules: [M3]
+    text: Include the primary keyword naturally in the meta title.
+    enforcement: llm_judgment
+    severity: major
+    overridable: true
+
+  - id: META-003
+    modules: [M3, M9]
+    text: Use the client-approved brand name and format after the pipe (|).
+    enforcement: deterministic
+    severity: blocker
+    overridable: true
+    params: { brand_suffix: "{{brand_suffix}}" }
+
+  - id: META-004
+    modules: [M3]
+    text: Avoid needless repetition in the meta title, especially of the brand name.
+    enforcement: deterministic
+    severity: minor
+    overridable: true
+
+  - id: META-005
+    modules: [M3]
+    text: The meta title must reflect the page content and search intent accurately.
+    enforcement: llm_judgment
+    severity: major
+    overridable: false
+
+  - id: META-006
+    modules: [M3, M9]
+    text: Keep meta descriptions within the target character range, including spaces.
+    enforcement: deterministic
+    severity: major
+    overridable: true
+    params: { min_chars: 160, max_chars: 165 }
+
+  - id: META-007
+    modules: [M3]
+    text: Include relevant secondary keyword(s) naturally in the meta description where they fit.
+    enforcement: llm_judgment
+    severity: minor
+    overridable: true
+
+  - id: META-008
+    modules: [M3]
+    text: The meta description tells users what they will find on the page, without unsupported claims or sales-heavy wording.
+    enforcement: llm_judgment
+    severity: major
+    overridable: true
+
+  - id: META-009
+    modules: [M3]
+    text: Use at most one clear CTA in the meta description, and only when a CTA fits.
+    enforcement: deterministic
+    severity: minor
+    overridable: true
+    params: { max_ctas: 1 }
+
+  - id: META-010
+    modules: [M3]
+    text: Flag the document when its Suggested (new) meta title field is empty or missing.
+    enforcement: deterministic
+    severity: major
+    overridable: true
+    note: Added in rulebook update of 2026-10-16 (§3 Meta Title item 3, "If Suggested Title field is empty, flag").
+
+  - id: META-011
+    modules: [M3]
+    text: Flag the document when its Suggested (new) meta description field is empty or missing.
+    enforcement: deterministic
+    severity: major
+    overridable: true
+    note: Added in rulebook update of 2026-10-16 (§3 Meta Description item 2, "Flag if suggested meta-description field is empty").
+
+  # ---------------------------------------------------------------- FAQs (Module 4)
+  - id: FAQ-001
+    modules: [M4]
+    text: Recommend a small set of highly relevant FAQs that add genuine value.
+    enforcement: deterministic
+    severity: major
+    overridable: true
+    params: { min_count: 4, max_count: 5 }
+
+  - id: FAQ-002
+    modules: [M4, M8]
+    text: FAQs must not duplicate questions the optimized page content already answers.
+    enforcement: llm_judgment
+    severity: major
+    overridable: false
+
+  - id: FAQ-003
+    modules: [M4]
+    text: Map relevant prompts from the Prompt Research file to FAQs where they fit, and record which prompts were mapped.
+    enforcement: llm_judgment
+    severity: minor
+    overridable: true
+
+  - id: FAQ-004
+    modules: [M4]
+    text: For each FAQ, state what information the answer should cover.
+    enforcement: deterministic
+    severity: minor
+    overridable: true
+
+  - id: FAQ-005
+    modules: [M4]
+    text: FAQs must fit the page's purpose, audience and user journey. Never add an FAQ only to carry keywords.
+    enforcement: llm_judgment
+    severity: major
+    overridable: false
+
+  # ---------------------------------------------------------------- New sections (Module 5)
+  - id: SEC-001
+    modules: [M5]
+    text: A new section must meet a genuine user need, information gap or relevant search intent.
+    enforcement: llm_judgment
+    severity: major
+    overridable: false
+
+  - id: SEC-002
+    modules: [M5, M8]
+    text: A new section must not repeat information already on the page.
+    enforcement: llm_judgment
+    severity: major
+    overridable: false
+
+  - id: SEC-003
+    modules: [M5]
+    text: A new section must be directly relevant to the page's primary topic. No broad or tangential topics added to carry keywords.
+    enforcement: llm_judgment
+    severity: major
+    overridable: false
+
+  - id: SEC-004
+    modules: [M5]
+    text: State where the section fits in the user journey (research, consideration, decision).
+    enforcement: llm_judgment
+    severity: minor
+    overridable: true
+
+  - id: SEC-005
+    modules: [M5, M2]
+    text: If a topic fits better on another existing or new page, recommend that page and do not force the topic into this one. Check for cannibalization or overlap.
+    enforcement: llm_judgment
+    severity: major
+    overridable: false
+
+  # SEC-006 and GAP-001 are not in Content Optimization Rulebook v1. SEC-006 gives Module 5 a
+  # measurable starting point (expected sections per page type); GAP-001 is the
+  # CLIENT_INTERNAL_GAP concept from the architecture, stated as a rule.
+  - id: SEC-006
+    origin: extension          # not in rulebook v1; off in strict rulebook-only mode unless a layer enables it
+    modules: [M5]
+    text: The page covers the sections a reader expects for its page type. Missing ones are gap candidates, not automatic recommendations.
+    enforcement: deterministic
+    severity: minor
+    overridable: true
+    params:
+      # Each entry is a label with "or"-separated alternatives; a heading matches when it
+      # carries every content word of any alternative. Keep alternatives in the client's voice.
+      templates:
+        product:
+          - how it works
+          - who it is for or who should consider or suitable for or right for you
+          - benefits or why choose or advantages or key features
+          - cost or premium or price or how much
+          - how to apply or get a quote or how to buy or next steps
+          - what is not covered or exclusions or limitations
+          - faqs or frequently asked questions
+        blog: [introduction or overview, key takeaways or summary, conclusion, faqs or frequently asked questions]
+        landing: [benefits or why choose, how it works, proof or testimonials or results, how to apply or get started, faqs]
+        other: []
+    note: Added for Module 5; not in source rulebook v1. Clients should replace the templates with their own.
+
+  - id: GAP-001
+    origin: extension
+    strict_exempt: true        # safety / process rule: stays on in strict mode (it never comments on page content)
+    modules: [M5, M4]
+    text: When filling a gap needs information only the client holds, raise a CLIENT_INTERNAL_GAP brief for the client to resolve instead of guessing or researching it externally.
+    enforcement: deterministic
+    severity: blocker
+    overridable: false
+    params:
+      client_internal_topics: [exclusion, excluded, not covered, not cover, doesn't cover, claim, premium, price, pricing, cost, fee,
+                               eligibility, underwriting, policy terms, rider, waiting period, surrender, cancellation, refund]
+      resolution_actions: [PROVIDE_CONTENT_BRIEF, APPROVE_EXTERNAL_RESEARCH, DEFER, MARK_AS_INTENTIONAL_GAP]
+    note: From the architecture (CLIENT_INTERNAL_GAP); not in source rulebook v1. The topic list is a client-overridable param.
+
+  # ---------------------------------------------------------------- Keywords (Module 2)
+  - id: KW-001
+    modules: [M2]
+    text: Use the keywords supplied by the SEO team naturally. Close variants are acceptable.
+    enforcement: llm_judgment
+    severity: major
+    overridable: true
+
+  - id: KW-002
+    modules: [M2, M8]
+    text: Never force a keyword where it hurts readability, accuracy or user experience.
+    enforcement: llm_judgment
+    severity: major
+    overridable: false
+
+  - id: KW-003
+    modules: [M2]
+    text: Keyword use must match the page's topic and search intent.
+    enforcement: llm_judgment
+    severity: major
+    overridable: false
+
+  # KW-004 / KW-005 are not in Content Optimization Rulebook v1. They are the checkable
+  # side of KW-001/KW-002 for the "semantic keyword placement" scope Module 2 is given.
+  - id: KW-004
+    origin: extension          # not in rulebook v1; off in strict rulebook-only mode unless a layer enables it
+    modules: [M2]
+    text: No keyword phrase is used so often that it reads as forced. Density above the threshold is flagged for review.
+    enforcement: deterministic
+    severity: major
+    overridable: true
+    params: { max_density_pct: 2.5, min_body_words: 300 }   # below min_body_words density is too noisy to judge
+    note: Added for Module 2 as a measurable proxy for KW-002; not in source rulebook v1.
+
+  - id: KW-005
+    origin: extension          # not in rulebook v1; off in strict rulebook-only mode unless a layer enables it
+    modules: [M2]
+    text: The primary keyword, or a close variant, appears in the H1 and in the opening paragraph.
+    enforcement: deterministic
+    severity: major
+    overridable: true
+    params: { opening_words: 100 }
+    note: Added for Module 2 (keyword placement); not in source rulebook v1.
+
+  # ---------------------------------------------------------------- Statistics (Module 6)
+  - id: STAT-006
+    origin: extension          # not in rulebook v1; off in strict rulebook-only mode unless a layer enables it
+    modules: [M6]
+    text: Every statistic in the content carries a date or a citation so its freshness and source can be checked.
+    enforcement: deterministic
+    severity: minor
+    overridable: true
+    note: Added for Module 6 so STAT-002 has something to measure; not in source rulebook v1.
+
+  - id: STAT-001
+    modules: [M6]
+    text: Event-specific statistics may stay where they give the user important context. Add more recent data alongside them where relevant.
+    enforcement: llm_judgment
+    severity: minor
+    overridable: true
+
+  - id: STAT-002
+    modules: [M6]
+    text: Flag research-based statistics older than the freshness threshold and recommend recent, credible replacements.
+    enforcement: deterministic
+    severity: major
+    overridable: true
+    params: { max_age_years: 2 }
+
+  - id: STAT-003
+    modules: [M6, M8]
+    text: Do not change thought-leadership or expert-written content unless the job asks for it.
+    enforcement: llm_judgment
+    severity: blocker
+    overridable: true
+
+  - id: STAT-004
+    modules: [M6, M10]
+    text: Every new statistic must have a credible, relevant source. Attach the source in a comment for client review.
+    enforcement: deterministic
+    severity: blocker
+    overridable: false
+
+  - id: STAT-005
+    modules: [M6]
+    text: Never introduce a statistic whose source and relevance have not been validated.
+    enforcement: llm_judgment
+    severity: blocker
+    overridable: false
+
+  # ---------------------------------------------------------------- Citations (Module 7)
+  - id: CIT-001
+    modules: [M7]
+    text: When a statistic or the content it supports changes, check whether its citation is still relevant and update it if needed.
+    enforcement: llm_judgment
+    severity: major
+    overridable: false
+
+  - id: CIT-002
+    modules: [M7, M9]
+    text: Highlight every citation change for review.
+    enforcement: deterministic
+    severity: major
+    overridable: true
+
+  - id: CIT-003
+    modules: [M7]
+    text: Check every reference at the bottom of the page. It must be relevant to its claim, accessible and not return a 404 or other error.
+    enforcement: deterministic
+    severity: major
+    overridable: false
+
+  - id: CIT-004
+    modules: [M7]
+    text: Replace or remove irrelevant or broken sources and highlight the change.
+    enforcement: llm_judgment
+    severity: major
+    overridable: false
+
+  - id: CIT-005
+    origin: extension          # not in rulebook v1; off in strict rulebook-only mode unless a layer enables it
+    modules: [M7, M10]
+    text: Every in-text citation marker has a matching reference entry, and every reference entry is cited in the text.
+    enforcement: deterministic
+    severity: minor
+    overridable: true
+    note: Added for Module 7 as the checkable half of CIT-003 "relevant to the claim"; not in source rulebook v1.
+
+  # ---------------------------------------------------------------- Content flow (Module 8)
+  - id: FLOW-001
+    modules: [M8]
+    text: Review the whole page after recommendations are applied, not just the sections SEO commented on.
+    enforcement: llm_judgment
+    severity: major
+    overridable: false
+
+  - id: FLOW-002
+    modules: [M8]
+    text: Check for repetition, abrupt transitions, missing context, redundant sections, inconsistent messaging and gaps left by removal or restructuring.
+    enforcement: llm_judgment
+    severity: major
+    overridable: false
+
+  - id: FLOW-003
+    modules: [M8]
+    text: Raise any change needed beyond the SEO recommendations in a separate comment for review.
+    enforcement: deterministic
+    severity: minor
+    overridable: true
+
+  - id: FLOW-004
+    origin: extension          # not in rulebook v1; off in strict rulebook-only mode unless a layer enables it
+    modules: [M8]
+    text: Sentences and paragraphs stay readable; over-long ones are flagged for the Content team.
+    enforcement: deterministic
+    severity: minor
+    overridable: true
+    params: { max_sentence_words: 35, max_paragraph_words: 150 }
+    note: Added for Module 8 ("readability" in its scope); not in source rulebook v1.
+
+  # ---------------------------------------------------------------- Document formatting (Module 9 / Deliverable)
+  - id: FMT-001
+    modules: [M9, DELIVERABLE]
+    text: Set the document font and size.
+    enforcement: deterministic
+    severity: major
+    overridable: true
+    params: { font: Calibri, size_pt: 11 }
+
+  - id: FMT-002
+    modules: [M9, DELIVERABLE]
+    text: Existing content is Black, Text 1. New or changed headers and paragraphs are Green, Accent 6, Lighter 40%.
+    enforcement: deterministic
+    severity: major
+    overridable: true
+    params:
+      existing_color: { theme: "Text 1", hex: "#000000" }
+      # Office 2013+ default theme: Accent 6 = 70AD47, Lighter 40% = themeTint 99 ≈ A9D18E.
+      # Written as theme colour + tint so Word shows it as "Green, Accent 6, Lighter 40%";
+      # hex is the fallback. Confirm against the client's Word template.
+      # Written as a theme reference (themeColor=accent6, themeTint=99). The client's theme decides
+      # what Accent 6 is (placeholder accent6_hex); the hex fallback is computed as Lighter 40% of it.
+      new_color: { theme: "Accent 6, Lighter 40%", theme_tint: "99", accent6_hex: "{{accent6_hex}}" }
+
+  - id: FMT-003
+    modules: [M0, M9]
+    text: Reformat content copied from the website to the document standard. Remove the site's original fonts and styling.
+    enforcement: deterministic
+    severity: major
+    overridable: false
+    # Applies to content COIE itself copies into a rebuilt document (web page input). When the input is the
+    # client's own Word document, the deliverable is a copy of that file: existing text, charts, images and
+    # layout are left exactly as they are and any formatting that departs from FMT-001/FMT-002 is raised as
+    # one comment on the H1 for the authoring stage (decision: Gaurav, 2026-10-14, after the reviewer's F-arch).
+
+  - id: FMT-004
+    modules: [M9]
+    text: Remove unnecessary spaces and keep formatting consistent throughout.
+    enforcement: deterministic
+    severity: minor
+    overridable: false
+
+  - id: FMT-005
+    modules: [M9, M10, DELIVERABLE]
+    text: Make all content changes as tracked changes.
+    enforcement: deterministic
+    severity: blocker
+    overridable: true
+
+  - id: FMT-006
+    modules: [DELIVERABLE]
+    text: Follow the agreed file naming convention.
+    enforcement: deterministic
+    severity: minor
+    overridable: true
+    params: { pattern: "{{file_naming_pattern}}" }
+
+  # ---------------------------------------------------------------- Baseline capture (Module 0)
+  - id: BASE-001
+    modules: [M0]
+    text: Capture existing content section by section and keep its original structure.
+    enforcement: deterministic
+    severity: major
+    overridable: false
+
+  - id: BASE-002
+    modules: [M0]
+    text: 'Capture CTAs by label and type only, without styling or functional markup. Example: "CTA Button: Book Now".'
+    enforcement: deterministic
+    severity: minor
+    overridable: true
+
+  - id: BASE-003
+    modules: [M0]
+    text: Count words in core content only. Exclude citations and references, consent text, important or related-information modules and other non-core elements. For blogs, count from the H1 to the end of the conclusion.
+    enforcement: deterministic
+    severity: major
+    overridable: true
+    params:
+      exclude: [citations, consent, important_info_modules, related_info_modules, non_core]
+      blog_range: [H1, conclusion]
+
+  - id: BASE-004
+    origin: extension
+    strict_exempt: true        # safety / process rule: stays on in strict mode (it never comments on page content)
+    modules: [M0, M10, DELIVERABLE]
+    text: Record the baseline word count and the final word count in the Content Tracker.
+    enforcement: deterministic
+    severity: minor
+    overridable: true
+
+  # ---------------------------------------------------------------- Regression (Module 10)
+  - id: REG-001
+    modules: [M10]
+    text: No comment counts as resolved until the requested action has been carried out and checked.
+    enforcement: deterministic
+    severity: blocker
+    overridable: false
+
+  # REG-002..004 are not in Content Optimization Rulebook v1. They are the architecture's
+  # "regression safety net" (core keywords / CTAs not accidentally removed) stated as rules.
+  - id: REG-002
+    origin: extension
+    strict_exempt: true        # safety / process rule: stays on in strict mode (it never comments on page content)
+    modules: [M10]
+    text: Every keyword in the brief is still present after editing; the primary keyword stays in the H1 and the opening.
+    enforcement: deterministic
+    severity: blocker
+    overridable: true
+    note: Added for Module 10; not in source rulebook v1.
+
+  - id: REG-003
+    origin: extension
+    strict_exempt: true        # safety / process rule: stays on in strict mode (it never comments on page content)
+    modules: [M10]
+    text: Every CTA on the original page is still present after editing unless its removal was recommended.
+    enforcement: deterministic
+    severity: blocker
+    overridable: true
+    note: Added for Module 10; not in source rulebook v1.
+
+  - id: REG-004
+    origin: extension
+    strict_exempt: true        # safety / process rule: stays on in strict mode (it never comments on page content)
+    modules: [M10]
+    text: Page structure is preserved — headings are not dropped, and important-information and reference blocks are unchanged — unless a recommendation asked for it.
+    enforcement: deterministic
+    severity: major
+    overridable: true
+    note: Added for Module 10; not in source rulebook v1.
+
+  # ---------------------------------------------------------------- Deliverable cleanup
+  - id: DLV-001
+    modules: [DELIVERABLE]
+    text: Generate the L&C version only after the client project POC approves the recommendations.
+    enforcement: human_process
+    severity: blocker
+    overridable: true
+
+  - id: DLV-002
+    modules: [DELIVERABLE]
+    text: In the L&C version, remove resolved and internal comments. Keep only client-actionable comments (tagged) and source/reference comments that L&C must review.
+    enforcement: deterministic
+    severity: blocker
+    overridable: true
+
+  - id: DLV-003
+    modules: [DELIVERABLE]
+    text: In the L&C version, the meta table shows only Existing URL, Suggested URL, New Meta Title and New Meta Description.
+    enforcement: deterministic
+    severity: major
+    overridable: true
+    params: { keep_columns: [existing_url, suggested_url, new_meta_title, new_meta_description] }
+
+  - id: DLV-004
+    modules: [DELIVERABLE]
+    text: Generate the Authoring version only after L&C approval. Keep only comments relevant to authoring. Remove L&C source/reference comments.
+    enforcement: deterministic
+    severity: blocker
+    overridable: true
+
+  - id: DLV-005
+    modules: [DELIVERABLE]
+    text: Before generating each stage's document, accept or reject every tracked change and re-check font, colour and strikethrough formatting.
+    enforcement: human_process
+    severity: major
+    overridable: false
+
+  - id: DLV-006
+    modules: [DELIVERABLE]
+    text: Store each stage's document in its own folder.
+    enforcement: deterministic
+    severity: minor
+    overridable: true
+    params:
+      folders: { lc: "Content Recos for L&C Team", authoring: "Content Recos for Authoring Team" }
+
+  # ---------------------------------------------------------------- Content team workflow (HITL)
+  - id: HITL-001
+    origin: extension
+    strict_exempt: true        # safety / process rule: stays on in strict mode (it never comments on page content)
+    modules: [DELIVERABLE]
+    text: Content team replies "Done" once they have addressed a comment. If they need clarification, they tag the relevant person or the client team.
+    enforcement: human_process
+    severity: minor
+    overridable: true
+    note: In COIE this becomes a status change on the recommendation object. REG-001 checks it.

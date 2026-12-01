@@ -121,6 +121,10 @@ class Settings(BaseSettings):
     # 150 pages is about 3 minutes of polite requests and a few MB; safe in a container.
     cp_lite_scan_max_pages: int = Field(default=150, ge=10, le=1000)
     cp_lite_scan_per_section: int = Field(default=3, ge=1, le=50)
+    # Content Auditor: the most pages one audit reads (stored pages, no new requests), and
+    # how many are audited at once (CPU only; 2 suits a 1-2 GB container).
+    cp_content_audit_max_pages: int = Field(default=500, ge=1, le=5000)
+    cp_content_audit_workers: int = Field(default=2, ge=1, le=8)
     # A focused scan scrapes only a competitor's pages that matter now (its ranking pages,
     # its most linked pages, pages a person picks): a minute or two, not a full scrape.
     cp_focus_scan_max_pages: int = Field(default=20, ge=1, le=200)
