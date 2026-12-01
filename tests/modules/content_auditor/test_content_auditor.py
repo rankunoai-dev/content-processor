@@ -358,3 +358,80 @@ def test_api_end_to_end(env: Env) -> None:
         ).status_code
         == 404
     )
+
+
+def test_api_guideline_for_all_projects_and_for_one_project(env: Env) -> None:
+    signer = TokenSigner(b"k" * 32)
+    exports = env.root / "exports"
+    exports.mkdir()
+    client = TestClient(
+        create_app(exports, projects=(env.store, ScrapeRunner(env.store), signer)),
+        base_url="http://127.0.0.1",
+    )
+    base = "/api/content-audit"
+
+    def upload(name: str, text: str, **extra: object) -> dict[str, object]:
+        body = {
+            "profile_name": name,
+            "file_name": "guide.md",
+            "content_base64": base64.b64encode(text.encode()).decode(),
+            **extra,
+        }
+        response = client.post(f"{base}/guides", json=body, headers=WRITE)
+        assert response.status_code == 200, response.text
+        return dict(response.json())
+
+    house = upload("House", "# Meta\nMeta titles must be 20 characters or fewer.\n")
+    saved = client.post(
+        f"{base}/guides/{house['import_id']}/confirm", json={"make_house": True}, headers=WRITE
+    ).json()
+    assert saved["house"] is True and saved["scope"] == "all"
+    listed = {p["profile_id"]: p for p in client.get(f"{base}/profiles").json()}
+    assert listed["house"]["house"] and not listed["default"]["house"]
+
+    refused = client.post(
+        f"{base}/guides",
+        json={
+            "profile_name": "Own",
+            "file_name": "guide.md",
+            "content_base64": base64.b64encode(b"Never use exclamation marks.").decode(),
+            "scope": "project",
+            "project_id": "nope",
+        },
+        headers=WRITE,
+    )
+    assert refused.status_code == 422 and "Choose the project" in refused.json()["detail"]
+    own = upload(
+        "Own",
+        "# Meta\nMeta descriptions must be 40 characters or fewer.\n",
+        scope="project",
+        project_id=env.project_id,
+    )
+    assert own["scope"] == "project" and own["project_id"] == env.project_id
+    mine = client.post(f"{base}/guides/{own['import_id']}/confirm", json={}, headers=WRITE).json()
+    assert mine["scope"] == "project" and mine["house"] is False
+    assert (
+        client.post(
+            f"{base}/profiles/{mine['profile_id']}/house", json={}, headers=WRITE
+        ).status_code
+        == 409
+    )
+
+    started = client.post(
+        f"{base}/audits",
+        json={
+            "profile_id": "house",
+            "target": {"project_id": env.project_id, "urls": [CLIENT + "/term"]},
+        },
+        headers=WRITE,
+    ).json()
+    assert started["guides"] == ["House", "Own"]
+    for _ in range(200):
+        one = client.get(f"{base}/audits/{started['audit_id']}").json()
+        if one["status"] == "finished":
+            break
+        time.sleep(0.05)
+    assert one["pages"][0]["project_guide"] == "Own"
+
+    reset = client.post(f"{base}/profiles/default/house", json={}, headers=WRITE).json()
+    assert [p["profile_id"] for p in reset if p["house"]] == ["default"]

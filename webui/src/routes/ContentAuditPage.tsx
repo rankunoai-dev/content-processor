@@ -176,6 +176,26 @@ function RulesCard({ profileId, setProfileId }: { profileId: string | null; setP
             ) : null}
           </Space>
         ) : null}
+        {house && house.profile_id !== 'default' ? (
+          <Space wrap>
+            <Typography.Text type="secondary">{T.houseNow(house.name)}</Typography.Text>
+            <Button
+              size="small"
+              onClick={() =>
+                contentAuditApi
+                  .setHouse('default')
+                  .then(() => {
+                    setProfileId('default');
+                    void message.success(T.resetDone);
+                    return client.invalidateQueries({ queryKey: contentAuditKeys.profiles });
+                  })
+                  .catch((e: Error) => void message.error(e.message))
+              }
+            >
+              {T.resetHouse}
+            </Button>
+          </Space>
+        ) : null}
         {perProject.length ? (
           <Typography.Text type="secondary">
             {T.projectGuides(perProject.map((p) => `${p.name} (${projectName(p.project_id)})`).join(', '))}

@@ -169,4 +169,46 @@ describe('content auditor', () => {
     expect(screen.getByText('https://www.johnhancock.com/term')).toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole('button', { name: /scrape them/ })).toBeInTheDocument());
   }, 40_000);
+
+  it('shows the default guideline for all projects and resets it to the rulebook', async () => {
+    const posts: string[] = [];
+    const withHouse: AuditProfile[] = [
+      { ...profiles[0]!, house: false },
+      {
+        ...profiles[0]!,
+        profile_id: 'rankuno-fundamental',
+        name: 'RankUno Fundamental',
+        kind: 'imported',
+        client_layer: 'rankuno-fundamental',
+        active_rules: 90,
+        house: true,
+      },
+      { ...profiles[0]!, profile_id: 'jh-own', name: 'JH own', kind: 'imported', scope: 'project', project_id: 'jh', house: false },
+    ];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const path = new URL(String(input), 'http://127.0.0.1').pathname;
+        if (init?.method === 'POST') posts.push(path);
+        const routes: Record<string, unknown> = {
+          '/api/content-audit/profiles': withHouse,
+          '/api/content-audit/profiles/default/house': withHouse,
+          '/api/content-audit/catalog': { projects: repo },
+          '/api/content-audit/audits': [],
+        };
+        const body = path in routes ? routes[path] : { detail: 'Not here.' };
+        return new Response(JSON.stringify(body), {
+          status: path in routes ? 200 : 404,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }),
+    );
+    renderApp('/content-audit');
+    expect(
+      await screen.findByText('RankUno Fundamental · 90 rules · default for all projects', {}, { timeout: 15_000 }),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/Project guidelines \(applied by themselves\): JH own \(John Hancock\)/)).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Reset the default to the RankUno rulebook' }));
+    await waitFor(() => expect(posts).toContain('/api/content-audit/profiles/default/house'));
+  }, 40_000);
 });
