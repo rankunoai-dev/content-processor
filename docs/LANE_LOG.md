@@ -1390,3 +1390,8 @@ git worktree add ../content-processor-lane4 -b lane/L4-verify
 
 - **Records:** four captured pages were missing from the run's records (U+2028 in their text broke `splitlines()`); fixed in six JSONL readers (`f493291`), the run's records, scrape reports and knowledge space rebuilt: 676 of 676 pages.
 - **Project report:** the topic workbook stopped the bundle ("cell O2 exceeds 32767 characters": the fund notices' Other versions, 76,956 characters); long topic columns now continue in `_part_2`... columns (`36e82c3`). Bundle `reports/20261127-142457` built: duplication 926 pairs, similar content 98 duplicate pairs (57 Identical, 9 Copy, 32 High) and 420 Moderate, topic contradictions 15 (read by hand: 2 real, Trust & Will 10% vs 20% and accelerated benefit 50% vs 50% or 100%; 4 product conditions; 9 unrelated figures under one heading), statement audit 23 / 7 / 61 before the tuning in MODULE_STATEMENT_AUDIT.md.
+
+## [2026-12-01] Guide fixes: shuffled sections restored
+
+- **Branch / worktree:** `fix/guide-shuffled-sections` at `../content-processor-guidefix` (from main `bfb2f75`; not merged).
+- **What:** the Team accounts and Reviewing verdicts sections had empty headings and their text, with Semantic similarity's, was mixed into Downloads in sorted order (found while building the capability review pack). The 33 lines are back under their headings, Semantic similarity is renumbered Step 25 (Step 23 was used twice), and the safety note on platform keys now covers the encrypted key vault. A script checked that every moved line was placed exactly once. Word guide rebuilt.

@@ -580,34 +580,42 @@ Everything the modules show can be taken away as a file. Each module tab (Themes
 
 A project's **Downloads** tab lists every report at once (project overview with its websites and scrapes, themes, monitoring, monitoring history, search data, suggested competitors, gaps, analyst card runs), says which are ready and, for the others, what to do first ("Build the theme map in the Themes tab first"), and has **Download everything (zip)**: every ready report in all five formats, with a short read-me. Each analyst card result can also be downloaded as a Word document next to the Markdown file. Reports are made on request from each module's latest results: nothing is scraped, pulled or paid for to make them. The page-by-page scrape reports stay in the Reports and Project reports tabs.
 
-How it works:
-For each page a reviewer either **approves** the verdict, or **rejects** it. A rejection needs a reason, for example "the rate table at the bottom is missing", and a next step:
-Every page of a scrape gets a verdict from the engine: fully captured, partly captured, needs a check, site blocked us, couldn't load or excluded. The project's **Review** tab lists them per website and scrape. It opens on the pages that need attention: anything not fully captured, or already rejected. You can also show all pages, the undecided ones or the decided ones, with files and images included or not.
-The workbook has sheets for every page (own words, furniture words, series, published date, robots setting), the tiered pairs, topic hubs, recurring series, **repeated blocks** (a long paragraph pasted on several pages of one section, such as one guest's summary on every podcast episode page), flags (cut-off titles, pages hidden from search, placeholder text, duplicate addresses), the furniture removed and the method in plain words. It is also offered in the Downloads tab as Excel, CSV or Word.
-The tiers, on each page's own content: **Identical** (the same text, often at a second address), **Copy** (0.95 and above: the same content with small changes), **High** (0.85 to 0.95: the same content said again, in other words or with other figures), **Moderate** (0.70 to 0.85: the same topic with different content, pages that should point to each other or share a hub rather than be merged). A typical pair of unrelated editorial pages scores about 0.5. The scores are not percentages of shared text: 0.82 means the pages' own content points nearly the same way.
-The duplication reports above compare wording. The **semantic similarity** workbook, built with every project report, compares **meaning**: it finds pages that say the same thing in different words, and it does not mistake pages that merely share a template for copies. It was built from a hand analysis of a 303-page news room and keeps the four safeguards that analysis needed:
+### Step 23: Team accounts (sign in from anywhere, each person with a role)
+
 The app can be used by the whole team, from anywhere, once it is put online: everyone signs in with their own user name and password, and what they may do depends on their **role**:
-Each decision is saved with who made it and when, and earlier decisions are kept as its history (shown when you hover over the name). A decision can be undone. The scrape's own review report reads the decisions too. With team accounts the reviewer is the signed-in person; reviewers, editors and admins may decide, viewers only read. Without accounts, the project must be unlocked and the reviewer types their name.
-| Viewer | read everything and download reports |
+
 | Role | May |
+|---|---|
+| Viewer | read everything and download reports |
 | Reviewer | also approve or reject verdicts and findings |
 | Editor | also create and change projects, scrape, pull search data, build analyses |
 | Admin | also manage accounts and delete projects |
-|---|---|
+
 - **Until the first admin exists,** the app works as before, but only on this computer: it refuses to listen to other machines without accounts.
 - **The first admin** is created on the server with one command (`accounts create-admin`). From that moment sign-in is required everywhere: nothing is shown and nothing can be downloaded without it.
+- **Admins add people** on the Accounts page, with a temporary password. At their first sign-in, each person must choose their own password, which nobody else knows.
+- **Changing a role, disabling an account or resetting a password** signs that person out on every device at once. The last admin can never be removed.
 - **Sign-ins last 12 hours** (adjustable). Passwords are stored only in scrambled form, and wrong passwords are slowed down.
-- **The door stays locked if the account list goes missing.** On a server that other machines can reach (Railway), if the list of accounts cannot be found while the app is running (for example the storage disk was not attached), the app refuses every request with a message saying why, instead of opening up to anyone. It works again as soon as an admin exists.
-- **A record of who signed in and who downloaded what.** Every sign-in, wrong password, sign-out and download (reports, workbooks, archives, deliverables) is written with the person, the time and the address it came from, never the password. The record and the app's log are kept on Railway's permanent disk, so a redeploy does not erase them.
-- **Scrape again:** the next scrape of that website captures the page again in full. It does not reuse the earlier capture, even when the website says nothing changed.
 - **Project passwords and the Unlock button disappear:** the role decides. Every change is tied to a named person.
 - **Programs such as the Claude Desktop connector** use a personal access token instead of a password, created on the server with the role it may use (usually Viewer).
+- **The door stays locked if the account list goes missing.** On a server that other machines can reach (Railway), if the list of accounts cannot be found while the app is running (for example the storage disk was not attached), the app refuses every request with a message saying why, instead of opening up to anyone. It works again as soon as an admin exists.
+- **A record of who signed in and who downloaded what.** Every sign-in, wrong password, sign-out and download (reports, workbooks, archives, deliverables) is written with the person, the time and the address it came from, never the password. The record and the app's log are kept on Railway's permanent disk, so a redeploy does not erase them.
+
+### Step 24: Reviewing the engine's verdicts in the app
+
+Every page of a scrape gets a verdict from the engine: fully captured, partly captured, needs a check, site blocked us, couldn't load or excluded. The project's **Review** tab lists them per website and scrape. It opens on the pages that need attention: anything not fully captured, or already rejected. You can also show all pages, the undecided ones or the decided ones, with files and images included or not.
+
+How it works:
+For each page a reviewer either **approves** the verdict, or **rejects** it. A rejection needs a reason, for example "the rate table at the bottom is missing", and a next step:
+
+- **Scrape again:** the next scrape of that website captures the page again in full. It does not reuse the earlier capture, even when the website says nothing changed.
 - **Get it by hand:** the page is marked for someone to collect its content.
 - **Exclude from reports:** the page is left out of the project reports.
-- **Changing a role, disabling an account or resetting a password** signs that person out on every device at once. The last admin can never be removed.
-- **Admins add people** on the Accounts page, with a temporary password. At their first sign-in, each person must choose their own password, which nobody else knows.
-### Step 24: Reviewing the engine's verdicts in the app
-### Step 23: Team accounts (sign in from anywhere, each person with a role)
+
+Each decision is saved with who made it and when, and earlier decisions are kept as its history (shown when you hover over the name). A decision can be undone. The scrape's own review report reads the decisions too. With team accounts the reviewer is the signed-in person; reviewers, editors and admins may decide, viewers only read. Without accounts, the project must be unlocked and the reviewer types their name.
+
+On the John Hancock scrape the Review tab opens on four pages out of 306: a PDF that needs a check, the error page, the newsletter page and a placeholder. Images, tracking pixels and pages left out on purpose are hidden until asked for.
+
 ### Connections: platform accounts saved once and chosen per project
 
 Clients often share one login to a platform: one agency Semrush account, one Ahrefs team plan, one Google service account for analytics. Entering that login again for every project would be slow and risky. The **Connections** page (for administrators, in the account menu) keeps each platform account once.
@@ -620,14 +628,21 @@ Clients often share one login to a platform: one agency Semrush account, one Ahr
 - Search Console and Analytics accounts can be saved and chosen now. Their pulls are not yet connected to the app, so the choice has no effect until those connections are built.
 - Each connection can have its own **monthly unit cap** (Semrush or Ahrefs units). It counts only the calls made by the projects that use that connection, so one client's account cannot use up another client's allowance. The server-wide cap still applies on top of it. A cap of 0 means only the server cap applies.
 
-### Step 23: Semantic similarity (same content, different words)
-It uses the knowledge base's meaning model (the small CPU model on a workstation, bge-m3 on a model server) and never the words-only stand-in; paragraph vectors are kept in a small cache so a rebuild only reads new text. On the 303-page John Hancock scrape it finds the two podcast pages on ageing at 0.82 by meaning with 14% of words in common, the republished correction as a Copy, 32 identical form pages, one guest's summary pasted on 17 episode pages, and sets 243 recurring fund notices aside in 6 series; it takes about 10 seconds once the vectors are cached. Switch it off with `CP_SEMANTIC_ENABLED=false`.
-On the John Hancock scrape the Review tab opens on four pages out of 306: a PDF that needs a check, the error page, the newsletter page and a placeholder. Images, tracking pixels and pages left out on purpose are hidden until asked for.
-2. **Three numbers per pair, never one.** The *meaning score* (0 to 1) says how close the two pages' own content is in meaning. The *word overlap* says how many words they share. The *same-text ratio* says how much is literally the same. Same meaning with few shared words is a rewrite or a shared topic; same meaning with most words shared is a copy.
+### Step 25: Semantic similarity (same content, different words)
+
+The duplication reports above compare wording. The **semantic similarity** workbook, built with every project report, compares **meaning**: it finds pages that say the same thing in different words, and it does not mistake pages that merely share a template for copies. It was built from a hand analysis of a 303-page news room and keeps the four safeguards that analysis needed:
+
 1. **Site furniture is removed first.** A paragraph that appears on many pages (menus, footers, disclaimers, sign-up blocks) is dropped before any score. Without this, two unrelated press releases score about 0.90 on the shared furniture alone, which is how an earlier tool was fooled.
+2. **Three numbers per pair, never one.** The *meaning score* (0 to 1) says how close the two pages' own content is in meaning. The *word overlap* says how many words they share. The *same-text ratio* says how much is literally the same. Same meaning with few shared words is a rewrite or a shared topic; same meaning with most words shared is a copy.
 3. **Recurring series are not duplicates.** Monthly declarations, quarterly notices, the same disclosure for five funds: pages whose titles match once dates, numbers and amounts are replaced are a *recurring series*. Their pairs go to a sheet of their own with the series' typical scores and never count as duplicate content, unless the text is literally the same on the same date (a correction republished, for example). This is the "same content published on different dates" trap, closed.
 4. **Evidence before a verdict.** A pair is called a Copy or High match only when the pages share most of their words or at least half of each page's own content has a matching paragraph on the other page; pairs between two different templates are set aside.
 5. **A full SEO and cannibalisation check on every pair (since 27 November).** Each pair says whether it is already consolidated (one page's canonical points to the other) or competing (both stand on their own), whether either page is hidden from search (noindex), both H1s and how much the two titles overlap (the same title or H1 means both pages target the same search: marked urgent), each page's type and buying stage from the theme map, and, when the project has search or GA4 data, each page's keywords, best position, visits, Search Console clicks and impressions, conversions and internal links. It then names the **page to keep** and why (the canonical already chosen, else the page open to search, else more conversions, clicks, visits, keywords or links, else more content) and the **SEO action**: keep, 301 redirect, merge or rewrite, link the pages, or, when the two pages serve different buying stages (a guide and a quote page), differentiate and never merge.
+
+The tiers, on each page's own content: **Identical** (the same text, often at a second address), **Copy** (0.95 and above: the same content with small changes), **High** (0.85 to 0.95: the same content said again, in other words or with other figures), **Moderate** (0.70 to 0.85: the same topic with different content, pages that should point to each other or share a hub rather than be merged). A typical pair of unrelated editorial pages scores about 0.5. The scores are not percentages of shared text: 0.82 means the pages' own content points nearly the same way.
+
+The workbook has sheets for every page (own words, furniture words, series, published date, robots setting), the tiered pairs, topic hubs, recurring series, **repeated blocks** (a long paragraph pasted on several pages of one section, such as one guest's summary on every podcast episode page), flags (cut-off titles, pages hidden from search, placeholder text, duplicate addresses), the furniture removed and the method in plain words. It is also offered in the Downloads tab as Excel, CSV or Word.
+
+It uses the knowledge base's meaning model (the small CPU model on a workstation, bge-m3 on a model server) and never the words-only stand-in; paragraph vectors are kept in a small cache so a rebuild only reads new text. On the 303-page John Hancock scrape it finds the two podcast pages on ageing at 0.82 by meaning with 14% of words in common, the republished correction as a Copy, 32 identical form pages, one guest's summary pasted on 17 episode pages, and sets 243 recurring fund notices aside in 6 series; it takes about 10 seconds once the vectors are cached. Switch it off with `CP_SEMANTIC_ENABLED=false`.
 
 ### Knowing how long things take (ETAs)
 
@@ -643,7 +658,7 @@ In Claude Desktop, Claude first asks the app how long the lookups it plans shoul
 - Polite: robots rules and requested delays are respected; a struggling site is paused, not hammered.
 - Free by default: every run starts at $0. Paid access (Bright Data) needs your explicit approval per website, with caps of $5 per run and $25 per day, a monthly cap and a kill switch.
 - The Claude Desktop connection is read-only and local: it reaches the app only on this computer, cannot scrape, spend or change anything, and no web page can use it.
-- Platform keys: a saved connection stores only the name of its key's setting. A project using a connection with no key stops with a message; it never uses another account's key.
+- Platform keys: a saved connection keeps its key either in the server's settings (the app stores only the setting's name) or in the app, locked with the server's vault key (`CP_VAULT_KEY`) and never shown again. A project using a connection with no usable key stops with a message; it never uses another account's key.
 - Semrush pulls are off until an operator sets a key and a monthly unit cap; each pull is checked against the per-pull and monthly limits before the first request, and every unit is logged. Importing a Semrush export is always free.
 - Ahrefs pulls follow the same rules: off until a key and a monthly unit cap are set, every request priced at its most (at least 50 units) and refused before it is sent if it would go over a limit, every unit logged, and the key sent only to Ahrefs or to the stand-in on this computer. Importing an Ahrefs export is always free.
 - How paid access works: when a website blocks every free method, the engine stops and asks. An operator can approve that one website, for a set amount (for example $5 per run), with one command; nothing else changes. Before every paid request the engine checks the kill switch, the approval and every limit (per run, per day, per month, per website and per page), and refuses rather than overspend. Every paid request is written to a spending log, and one command shows what has been spent and which websites are approved. Prices are counted on the high side, so the log never understates the bill.
@@ -708,6 +723,7 @@ In Claude Desktop, Claude first asks the app how long the lookups it plans shoul
 
 | Date | Significant change |
 |---|---|
+| 2026-12-01 | Guide fixes: the Team accounts, Reviewing verdicts and Semantic similarity sections are back under their own headings (their text had been mixed into Downloads), Semantic similarity is renumbered Step 25, and the safety note on platform keys now covers the encrypted key vault. |
 | 2026-11-26 | Portfolio page: every project's urgent gaps, open gaps, high, medium and low alerts, last scrape and most urgent gap, most urgent first. Read-only; confidential projects show counts and titles only. |
 | 2026-11-26 | Internal link audit that needs only the scrape: orphan pages, pages with one link in, pages linking to nothing and the most linked pages (PageRank). Shown in the Research tab and available to analysts through Claude Desktop, with no search data needed. |
 | 2026-11-27 | Statement contradictions in the project report: statements (with or without numbers) on two or more pages that say different things about the same subject, found by meaning and judged by rules and a free local contradiction model; dates and conditions checked first; outdated pages still live listed apart; every breaking point shown. |
