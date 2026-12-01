@@ -330,6 +330,9 @@ def create_app(
         from src.modules.lite_scan.api import register_lite_routes
 
         register_lite_routes(app, projects=project_store, runner=runner, signer=signer)
+        from src.modules.geo.api import register_geo_routes
+
+        register_geo_routes(app, projects=project_store, signer=signer)
         if analyst is not None:
             from src.modules.analyst.api import register_analyst_routes
 
