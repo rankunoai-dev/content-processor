@@ -9,6 +9,7 @@ import type { Project } from '../api/projects';
 import { DownloadMenu } from '../components/DownloadMenu';
 import { QueryState } from '../components/QueryState';
 import { RECRAWL } from '../vocabulary';
+import { ActionEta } from '../components/Eta';
 
 function Pages({ site }: { site: SitePlan }) {
   return (
@@ -89,6 +90,7 @@ export function RecrawlCard({ project, token }: { project: Project; token: strin
               {RECRAWL.now}
             </Button>
           </Tooltip>
+          <ActionEta kind="recrawl_plan" pending={make.isPending} />
           {plan.data ? <DownloadMenu projectId={project.project_id} reportKey="recrawl" /> : null}
         </Space>
         <QueryState query={plan} rows={3}>

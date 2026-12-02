@@ -83,6 +83,7 @@ import { StatusBar, StatusLegend } from '../components/StatusBar';
 import { PageHeading } from '../components/bits';
 import { moduleByTab } from '../modules';
 import { LITE, MODULES_TEXT, PROJECTS, PROJECT_REPORTS, QUEUE, formatDate, reportKind, roughDuration, ANALYST, EXPORTS, GAPS, MONITORING, RESEARCH, THEMES, AUTH, REVIEW_TAB } from '../vocabulary';
+import { ActionEta } from '../components/Eta';
 
 const STATUS_COLOR: Record<string, string> = {
   queued: 'default',
@@ -412,6 +413,7 @@ function AddressInput({
             </Button>
           </Upload>
         </Guarded>
+        {busy ? <ActionEta kind="urls_import" pending /> : null}
         <Typography.Text type="secondary">{PROJECTS.importHelp}</Typography.Text>
       </Space>
     </Space>

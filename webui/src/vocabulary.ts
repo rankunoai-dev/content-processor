@@ -2662,6 +2662,18 @@ export const ETA = {
   reportsUsually: (label: string) => `A new build usually takes ${label}`,
 };
 
+/** The progress notice of every download (the server builds the file when asked). */
+export const DOWNLOADING = {
+  title: (name: string) => `Downloading ${name}`,
+  preparing: 'The server is preparing the file…',
+  receiving: (got: string, total: string) => `Receiving ${got} of ${total} MB`,
+  receivingUnknown: (got: string) => `Receiving: ${got} MB so far`,
+  saved: (name: string) => `Saved ${name}`,
+  handedOver: (name: string) => `${name} is large: your browser is downloading it and shows its progress.`,
+  failed: (name: string) => `Could not download ${name}`,
+  failedStatus: (status: number) => `The server answered with an error (${status}).`,
+};
+
 
 /** Internal link audit card (Research tab): from the scrape alone. */
 export const LINKS = {
@@ -2680,6 +2692,28 @@ export const LINKS = {
   outLinks: 'Links out',
   more: 'and {n} more',
   empty: 'No internal links yet: scrape the client website first.',
+};
+
+/** Core Web Vitals card (Research tab): PageSpeed Insights on the most linked pages. */
+export const VITALS = {
+  title: 'Core Web Vitals',
+  help: 'How fast and stable the client website’s most linked pages are, from Google PageSpeed Insights: real visitors over 28 days when Google has them, else one simulated load.',
+  off: 'Core Web Vitals is switched off: an operator sets PAGESPEED_API_KEY and CP_PSI_ENABLED=true.',
+  mobile: 'Mobile',
+  desktop: 'Desktop',
+  measure: 'Measure now',
+  measuring: 'Measuring…',
+  needsUnlock: 'Unlock the project (as an editor) to measure.',
+  done: (ok: number, asked: number) => `Measured ${ok} of ${asked} pages`,
+  empty: 'Not measured yet.',
+  latest: (when: string, strategy: string, pages: number) => `Latest run: ${when}, ${strategy}, ${pages} pages`,
+  standin: 'Stand-in data',
+  page: 'Page',
+  score: 'Score (lab)',
+  none: '–',
+  fromField: 'from real visitors',
+  fromLab: 'from one simulated load',
+  ratings: { good: 'Good', needs_improvement: 'Needs improvement', poor: 'Poor' } as Record<'good' | 'needs_improvement' | 'poor', string>,
 };
 
 /** Portfolio: one read-only view across every project (directors). */

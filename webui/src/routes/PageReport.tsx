@@ -22,6 +22,7 @@ import {
 } from '../api/research';
 import { QueryState } from '../components/QueryState';
 import { RESEARCH } from '../vocabulary';
+import { ActionEta } from '../components/Eta';
 
 const C = RESEARCH.pageColumns;
 
@@ -88,6 +89,7 @@ export function GscCard({ project, token }: { project: Project; token: string | 
               {RESEARCH.gscChoose}
             </Button>
           </Upload>
+          {run.isPending ? <ActionEta kind="gsc_import" pending /> : null}
         </Space>
       </Space>
     </Card>

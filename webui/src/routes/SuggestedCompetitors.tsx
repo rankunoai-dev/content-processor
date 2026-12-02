@@ -14,6 +14,7 @@ import {
 import { DownloadMenu } from '../components/DownloadMenu';
 import { QueryState } from '../components/QueryState';
 import { COMPETITORS } from '../vocabulary';
+import { ActionEta } from '../components/Eta';
 
 type Action = 'add' | 'dismiss' | 'restore';
 
@@ -90,6 +91,7 @@ export function SuggestedCompetitors({ projectId, token }: { projectId: string; 
             {COMPETITORS.importExport}
           </Button>
           </Upload>
+          {upload.isPending ? <ActionEta kind="competitors_import" pending /> : null}
         </Space>
       }
     >

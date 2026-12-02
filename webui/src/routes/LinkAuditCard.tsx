@@ -12,7 +12,7 @@ export function LinkAuditCard({ projectId }: { projectId: string }) {
     <Card size="small" title={LINKS.title}>
       <Space direction="vertical" style={{ width: '100%' }}>
         <Typography.Text type="secondary">{LINKS.help}</Typography.Text>
-        <QueryState query={audit} rows={4}>
+        <QueryState query={audit} rows={4} etaKind="link_audit">
           {(a) => <AuditBody audit={a} />}
         </QueryState>
         <Typography.Text type="secondary">{LINKS.scope}</Typography.Text>

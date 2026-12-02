@@ -1399,3 +1399,11 @@ git worktree add ../content-processor-lane4 -b lane/L4-verify
 ## 2026-12-01 docs/guide-vitals-and-limits (guide)
 
 - Guide: Core Web Vitals section added (it was on main without one); three stale limits corrected (sign-in and Review tab exist, contradictions by meaning exist, Bright Data remote browser is on a branch). Word guide rebuilt. Docs only.
+
+## 2026-12-01 feat/eta-everywhere (web app, ETAs)
+
+- Every download now goes through `DownloadWatcher`: a notice with the server-measured ETA while the file is built (`GET /api/eta/download?path=`), then a byte progress bar, then save. Ctrl/Cmd-click keeps the browser default.
+- New route timing (`webapi/eta_timing.py`): lite scan, recrawl plan, every import, link audit and every attachment download are recorded in the ETA book (downloads per route + file name; ids dropped). Core Web Vitals records per page in its service. Defaults for the new kinds in `src/core/eta.py`.
+- ActionEta on lite scan / focused scan, recrawl plan and Vitals; countdown-only while importing (Semrush, GSC, Ahrefs, GA4, competitors, address lists); `QueryState etaKind` for the link audit load.
+- New Core Web Vitals card in the Research tab (status, Measure now mobile/desktop, latest run with ratings). No backend change to the vitals API.
+- Guide updated and Word guide rebuilt. Note: `webui/src/vocabulary.ts` also has uncommitted edits in the main folder (another lane); the additions here are two new blocks after ETA and LINKS.

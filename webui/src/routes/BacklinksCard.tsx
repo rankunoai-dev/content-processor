@@ -94,6 +94,7 @@ function ImportRow({ project, token }: { project: Project; token: string | null 
             {BACKLINKS.chooseFile}
           </Button>
         </Upload>
+        {run.isPending ? <ActionEta kind="backlinks_import" pending /> : null}
       </Space>
     </Space>
   );

@@ -7,6 +7,7 @@ import { App as AntApp, Button, Card, Space, Table, Tag, Typography } from 'antd
 import { useLiteScan, useStartLiteScan, type LiteSection } from '../api/lite';
 import type { Project, Site } from '../api/projects';
 import { LITE } from '../vocabulary';
+import { ActionEta } from '../components/Eta';
 
 export function LiteScanCard({
   project,
@@ -55,6 +56,7 @@ export function LiteScanCard({
         >
           {LITE.focus}
         </Button>
+        <ActionEta kind="lite_scan" pending={start.isPending} />
         <Typography.Text type="secondary">{LITE.focusHelp}</Typography.Text>
         {token === null ? <Typography.Text type="secondary">{LITE.needsUnlock}</Typography.Text> : null}
         {found ? (

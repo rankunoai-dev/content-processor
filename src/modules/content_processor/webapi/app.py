@@ -404,6 +404,9 @@ def create_app(
     from src.modules.content_processor.webapi.eta_api import register_eta_routes
 
     eta_root = Path(str(projects[0].root)) if projects is not None else None
+    from src.modules.content_processor.webapi.eta_timing import register_eta_timing
+
+    register_eta_timing(app, book=lambda: eta_book(eta_root))
     register_eta_routes(app, book=lambda: eta_book(eta_root))
 
     @app.get("/api/{rest:path}")
