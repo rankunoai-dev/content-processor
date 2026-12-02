@@ -734,22 +734,25 @@ class CardRunner:
 
         folder = self.runs.folder(record.run_id)
         budget = self._budget()
+        from src.modules.analyst.provider import claude_route, make_client
+
+        route = claude_route(self.settings.model, self.settings.fallbacks)
         if self._client_factory is not None:
             client = self._client_factory()
         else:
-            import anthropic
+            from src.core.config import get_settings
 
-            client = anthropic.Anthropic(max_retries=4)
+            client = make_client(route, get_settings())
         agent = ClaudeAgent(
             client,
-            model=self.settings.model,
+            model=route.model,
             effort=self.settings.effort,
             budget=budget,
             spend=self.spend,
             run_id=record.run_id,
             card_id=card.id,
             max_tool_calls=self.settings.max_tool_calls,
-            fallbacks=self.settings.fallbacks,
+            fallbacks=route.fallbacks,
             emit=lambda event: (
                 None if event.get("type") == "text" else self.runs.event(record.run_id, event)
             ),

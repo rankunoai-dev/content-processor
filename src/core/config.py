@@ -87,6 +87,8 @@ class Settings(BaseSettings):
     gemini_api_key: SecretStr | None = None
     openai_api_key: SecretStr | None = None
     anthropic_api_key: SecretStr | None = None
+    # Claude models through OpenRouter (src/modules/analyst/provider.py).
+    openrouter_api_key: SecretStr | None = None
 
     # -- Google Search Console --------------------------------------------
     google_search_console_client_email: str | None = None
@@ -283,6 +285,9 @@ class Settings(BaseSettings):
         default=0.0, ge=0.0, description="0 means unset: Claude runs refuse to start until set."
     )
     cp_claude_max_tool_calls: int = Field(default=40, ge=1, le=200)
+    # anthropic, openrouter, or auto (Anthropic when its key is set, else OpenRouter).
+    cp_claude_provider: Literal["auto", "anthropic", "openrouter"] = "auto"
+    cp_openrouter_base_url: str = "https://openrouter.ai/api"
 
     # -- Research module (Semrush, src/modules/research) --------------------
     # Off until switched on; a monthly unit cap of 0 means unset and refuses every pull.

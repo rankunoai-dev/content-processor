@@ -1455,6 +1455,18 @@ git worktree add ../content-processor-lane4 -b lane/L4-verify
 - **Checked on real data:** John Hancock (6 prompts on the real knowledge base): correct page matches, 403 from johnhancock.com reported as "refuses checks"; Manulife HK (416 rows, no scrape): 21 actions in 66 s, off-site led by bowtie.com.hk, all AI crawlers allowed.
 - **Tests:** `tests/modules/geo/test_geo_build.py` 8 (matching, causes and plan, winning pages and briefs, technical / off-site / measurement / media, compliance, full build + API + pack draft through the analyst worker + background build + media + capture refusal, capture through a mocked Bright Data with budget limits, the `get_geo_brief` tool); card, tool and MCP counts; `geo.test.tsx` 3.
 
+## 2026-12-02 integrate/to-main (Content Auditor + GEO onto main; GSC status fix)
+
+- Merged `feat/content-auditor` (930fdf5) and `feat/geo-content` (ff29153) into main. Conflicts were all "both sides added here": guide Last-updated line and change log, lane log, `vocabulary.ts` (PUSH_NOTIFICATIONS, CONTENT_AUDIT, GEO blocks), `App.tsx` imports, `ProjectPage.tsx` import line, `webapi/app.py` (content-audit routes, then the GEO routes with the analyst worker). Word guide rebuilt.
+- Fixed `/api/research/gsc/status` and `/gsc/pull`: they passed the Semrush `ResearchSettings` to `GscSettings.from_env`, so every `CP_GSC_*` value read as its default and a switched-on pull showed as off. New test `test_gsc_status_route_reads_the_app_settings`.
+- Checked: full Python suite, 105 UI tests (4 that timed out under load pass alone), `tsc -b`, eslint, production build. App started on port 8780 from main.
+
+## 2026-12-02 Claude through OpenRouter (analyst cards)
+
+- New `src/modules/analyst/provider.py`: `claude_route` picks Anthropic or OpenRouter (`CP_CLAUDE_PROVIDER` auto/anthropic/openrouter; auto = Anthropic when its key is set, else OpenRouter), maps model names (`claude-opus-5-5` <-> `anthropic/claude-opus-5.5`); `make_client` points the Anthropic SDK at `CP_OPENROUTER_BASE_URL` with the key as a bearer token. `runs.py` uses it; `price_for` maps OpenRouter names back so caps and the spend log are unchanged. New settings `OPENROUTER_API_KEY`, `CP_CLAUDE_PROVIDER`, `CP_OPENROUTER_BASE_URL`.
+- Probed live with two tiny prompts (no client data): OpenRouter's Messages endpoint accepts streaming, tools, `output_config.effort` and top-level `cache_control`; it rejects the server-side fallback beta (400), so fallbacks are off on that route.
+- Tests: `tests/modules/analyst/test_provider.py` (4). Claude is still off (`CP_CLAUDE_ENABLED=false`, monthly cap 0) until the user sets a cap.
+
 ## [2026-12-02] Content reports in the analysts' layout: standing text, first review, Summary and Logic used (`feat/report-refinement`)
 
 - **Branch / worktree:** `feat/report-refinement` at `../content-processor-refine`, from main `25357e9`.
