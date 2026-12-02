@@ -94,6 +94,8 @@ DEFAULTS: Final[dict[str, float]] = {
     "card:*:claude": 120.0,
     "tool:*": 3.0,
     "claude:compose": 20.0,
+    "geo_build": 4.0,
+    "geo_capture": 45.0,
 }
 
 UNITS: Final[dict[str, str]] = {
@@ -126,6 +128,8 @@ UNITS: Final[dict[str, str]] = {
     "card:*:claude": "runs",
     "tool:*": "calls",
     "claude:compose": "answers",
+    "geo_build": "prompts",
+    "geo_capture": "answers",
 }
 """What one unit of each kind is (for people reading the estimates list)."""
 

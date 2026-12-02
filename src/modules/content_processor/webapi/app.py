@@ -336,10 +336,21 @@ def create_app(
         from src.modules.content_auditor.api import register_content_audit_routes
 
         register_content_audit_routes(app, projects=project_store, signer=signer, runner=runner)
+        analyst_worker = None
         if analyst is not None:
             from src.modules.analyst.api import register_analyst_routes
 
-            register_analyst_routes(app, runner=analyst, signer=signer)
+            analyst_worker = register_analyst_routes(app, runner=analyst, signer=signer)
+        from src.modules.geo.api import register_geo_routes
+
+        register_geo_routes(
+            app,
+            projects=project_store,
+            signer=signer,
+            access=knowledge,
+            analyst=analyst,
+            worker=analyst_worker,
+        )
         if knowledge is not None:
             from src.modules.theming.api import register_theming_routes
 

@@ -672,6 +672,86 @@ exchanges.
 ## Limits of this analysis
 """,
     ),
+    ActionCard(
+        id="geo-answer-draft",
+        version=1,
+        title="AI Answer Content Draft (GEO)",
+        module="geo",
+        category="AI answers",
+        icon="message",
+        summary="Writes the content one action of the GEO plan asks for (a new answer page, a "
+        "rewritten passage, an off-site pitch), from the client's own pages only, shaped for AI "
+        "engines to cite it and name the brand, and checked for compliance before review.",
+        deliverable="GEO Content Draft",
+        parameters=[
+            _PROJECT,
+            _CLIENT,
+            CardParameter(
+                name="action",
+                label="Action of the GEO plan",
+                kind="keyword",
+                description="The action's id in the AI answers tab, for example A001",
+            ),
+            CardParameter(
+                name="topic",
+                label="Main prompt",
+                kind="topic",
+                description="The prompt the content must answer first",
+            ),
+            CardParameter(
+                name="url",
+                label="Client page to change",
+                kind="url",
+                required=False,
+                description="The page to rewrite (empty for new content)",
+            ),
+        ],
+        persona="You are a senior content strategist for regulated financial services who "
+        "writes answer-first content that AI search engines cite and that passes compliance "
+        "review on the first read.",
+        prompt_template="""\
+Write the content action {{action}} of the GEO plan asks for. The brief (get_geo_brief,
+already called) says what to do, why, for which prompts and platforms, what the winning
+pages do, and the rules. Main prompt: {{topic}}.
+
+Rules that override everything else:
+- Every statement of fact comes from the client's own pages: cite the ref of the passage
+  (search_knowledge, get_page) after it. A fact the client's pages do not give goes under
+  "Needs a source from the client", never into the draft.
+- Never copy or closely paraphrase the winning pages: they show what is missing, not words.
+- Follow the brief's rules: the brand names, the approved claims word for word, never the
+  claims to avoid, no superlatives or comparisons with competitors unless the client's
+  pages substantiate them, the compliance profile.
+
+Phase 1 - Where it goes: the page (or the new page and its place in the site) and the
+passage to replace, from the brief.
+Phase 2 - The draft: the direct answer in the first two sentences under a question-shaped
+heading worded like the prompt; then the detail; name the brand and the product in the
+answer passage with what sets it apart and its proof; figures with their refs; a line
+saying when it was checked. For a new page, one section per prompt of the brief.
+Phase 3 - What changed and why: against the current passage and the winning pages, in
+short bullets.
+Phase 4 - Internal links to add (to and from), from the brief and the client's pages.
+""",
+        required_tools=["get_geo_brief", "search_knowledge"],
+        optional_tools=["get_page", "get_page_facts", "get_page_report", "get_theme_map"],
+        prefetch=[
+            Prefetch(tool="get_geo_brief", args={"action": "{{action}}"}),
+            Prefetch(
+                tool="search_knowledge", args={"query": "{{topic}}", "websites": ["{{client}}"]}
+            ),
+            Prefetch(tool="get_page", args={"url": "{{url}}"}),
+        ],
+        output_format="""\
+# GEO Content Draft: {topic}
+## Where it goes
+## The draft
+## What changed and why
+## Internal links
+## Needs a source from the client
+## Limits of this analysis
+""",
+    ),
     # -- Module 4: Monitoring ---------------------------------------------------------------
     ActionCard(
         id="competitor-strategy-radar",

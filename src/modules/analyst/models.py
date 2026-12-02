@@ -74,7 +74,7 @@ class ActionCard(StrictModel):
     id: str = Field(pattern=r"^[a-z0-9][a-z0-9-]*$")
     version: int = Field(ge=1, description="Raise when the prompt changes; runs record it")
     title: str
-    module: Literal["content", "theming", "research", "monitoring", "gap", "playground"]
+    module: Literal["content", "theming", "research", "monitoring", "gap", "geo", "playground"]
     category: str
     icon: str
     summary: str = Field(description="What the card produces, in plain words")

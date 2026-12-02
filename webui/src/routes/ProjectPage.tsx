@@ -67,6 +67,7 @@ import {
 } from '../api/projects';
 import { QueryState } from '../components/QueryState';
 import { AnalystTab } from './AnalystTab';
+import { GeoTab } from './GeoTab';
 import { ConfidentialCard } from './ConfidentialCard';
 import { ConnectionsCard } from './ConnectionsCard';
 import { DownloadsTab } from './DownloadsTab';
@@ -82,7 +83,7 @@ import { RunProgressPanel } from './project/RunProgressPanel';
 import { StatusBar, StatusLegend } from '../components/StatusBar';
 import { PageHeading } from '../components/bits';
 import { moduleByTab } from '../modules';
-import { LITE, MODULES_TEXT, PROJECTS, PROJECT_REPORTS, QUEUE, formatDate, reportKind, roughDuration, ANALYST, EXPORTS, GAPS, MONITORING, RESEARCH, THEMES, AUTH, REVIEW_TAB } from '../vocabulary';
+import { LITE, MODULES_TEXT, PROJECTS, PROJECT_REPORTS, QUEUE, formatDate, reportKind, roughDuration, ANALYST, EXPORTS, GAPS, MONITORING, RESEARCH, THEMES, AUTH, REVIEW_TAB, GEO } from '../vocabulary';
 import { ActionEta } from '../components/Eta';
 
 const STATUS_COLOR: Record<string, string> = {
@@ -1417,6 +1418,7 @@ export default function ProjectPage() {
                 { key: 'research', label: RESEARCH.tab, children: <ResearchTab project={p} token={token} /> },
                 { key: 'gaps', label: GAPS.tab, children: <GapsTab project={p} token={token} /> },
                 { key: 'analyst', label: ANALYST.tab, children: <AnalystTab project={p} token={token} /> },
+                { key: 'geo', label: GEO.tab, children: <GeoTab project={p} token={token} /> },
                 { key: 'downloads', label: EXPORTS.tab, children: <DownloadsTab project={p} /> },
                 { key: 'settings', label: PROJECTS.tabs.settings, children: <SettingsTab project={p} token={token} /> },
               ]}
