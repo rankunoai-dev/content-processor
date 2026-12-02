@@ -8,13 +8,15 @@ the newest import.
 
 from __future__ import annotations
 
+import json
 import re
 import threading
 from pathlib import Path
 
 from src.modules.geo.models import GeoSetup, TrackerImport
+from src.modules.geo.technical import MediaOutlet
 
-__all__ = ["GeoStore"]
+__all__ = ["GeoStore", "read_text_retry", "write_atomic"]
 
 _ID = re.compile(r"^[a-z0-9][a-z0-9-]{0,80}$")
 _IMPORT_ID = re.compile(r"^geo-\d{8}-\d{6}-\d{3}$")
@@ -96,6 +98,62 @@ class GeoStore:
             return []
         return sorted((p.name for p in folder.iterdir() if _IMPORT_ID.match(p.name)), reverse=True)
 
+    def media(self, project_id: str) -> list[MediaOutlet]:
+        """The outlets of the uploaded media-mention reports (empty when none)."""
+        path = self.folder(project_id) / "media.json"
+        if not path.exists():
+            return []
+        with self._lock:
+            data = json.loads(path.read_text(encoding="utf-8"))
+        return [MediaOutlet.model_validate(x) for x in data]
+
+    def save_media(self, project_id: str, outlets: list[MediaOutlet]) -> None:
+        """Keep the outlets of a media-mention report (replacing the earlier ones)."""
+        folder = self.folder(project_id)
+        folder.mkdir(parents=True, exist_ok=True)
+        tmp = folder / "media.json.tmp"
+        with self._lock:
+            tmp.write_text(
+                json.dumps([o.model_dump() for o in outlets], ensure_ascii=False), encoding="utf-8"
+            )
+            tmp.replace(folder / "media.json")
+
     def workbook(self, project_id: str, import_id: str) -> Path:
         """Where an import's workbook is written."""
         return self.import_folder(project_id, import_id) / "geo.xlsx"
+
+
+def write_atomic(path: Path, text: str, attempts: int = 20) -> None:
+    """Write through a temporary file swapped in.
+
+    Retried while a reader holds the file: Windows refuses to replace an open file.
+    """
+    import time
+
+    path.parent.mkdir(parents=True, exist_ok=True)
+    tmp = path.with_name(f"{path.name}.{threading.get_ident()}.tmp")
+    tmp.write_text(text, encoding="utf-8")
+    for attempt in range(attempts):
+        try:
+            tmp.replace(path)
+            return
+        except PermissionError:
+            if attempt == attempts - 1:
+                raise
+            time.sleep(0.05)
+
+
+def read_text_retry(path: Path, attempts: int = 20) -> str | None:
+    """The file's text, retried while it is being swapped; None when it is missing."""
+    import time
+
+    for attempt in range(attempts):
+        try:
+            return path.read_text(encoding="utf-8")
+        except FileNotFoundError:
+            return None
+        except PermissionError:
+            if attempt == attempts - 1:
+                raise
+            time.sleep(0.05)
+    return None

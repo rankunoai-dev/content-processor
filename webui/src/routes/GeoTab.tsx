@@ -41,6 +41,7 @@ import {
 import type { Project } from '../api/projects';
 import { QueryState } from '../components/QueryState';
 import { GEO } from '../vocabulary';
+import { GeoPlan } from './GeoPlan';
 
 const tags = { mode: 'tags' as const, tokenSeparators: [','], open: false, allowClear: true };
 const lines = (v: string[] | undefined) => (v ?? []).join('\n');
@@ -109,6 +110,9 @@ function SetupForm({ project, token, setup }: { project: Project; token: string 
                 </Form.Item>
                 <Form.Item name="languages" label={GEO.f.languages}>
                   <Select {...tags} style={{ width: 260 }} aria-label={GEO.f.languages} />
+                </Form.Item>
+                <Form.Item name="country" label={GEO.f.country} rules={[{ pattern: /^([A-Za-z]{2})?$/, message: GEO.f.countryBad }]}>
+                  <Input style={{ width: 90 }} maxLength={2} />
                 </Form.Item>
                 <Form.Item name="compliance" label={GEO.f.compliance}>
                   <Select style={{ width: 280 }} options={Object.entries(GEO.compliance).map(([value, label]) => ({ value, label }))} />
@@ -377,6 +381,9 @@ export function GeoTab({ project, token }: { project: Project; token: string | n
           <>
             <Card title={GEO.trackerTitle}>
               <Results project={project} token={token} setup={s} />
+            </Card>
+            <Card title={GEO.planTitle}>
+              <GeoPlan project={project} token={token} />
             </Card>
             <Card title={GEO.setupTitle}>
               <SetupForm project={project} token={token} setup={s} />

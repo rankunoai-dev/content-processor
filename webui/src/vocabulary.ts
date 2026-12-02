@@ -1854,6 +1854,7 @@ export const ANALYST = {
     research: 'Keyword research',
     monitoring: 'Monitoring',
     gap: 'Gap analysis',
+    geo: 'AI answers (GEO)',
     playground: 'Across modules',
   } as Record<string, string>,
   needs: (modules: string[]) =>
@@ -2759,6 +2760,8 @@ export const GEO = {
     market: 'Market',
     languages: 'Answer languages',
     compliance: 'Compliance profile',
+    country: 'Country (2 letters)',
+    countryBad: 'Two letters, for example HK or US.',
     compName: 'Name',
     compDomains: 'Domains',
     compAliases: 'Other names',
@@ -2813,5 +2816,61 @@ export const GEO = {
   },
   output: { diagnosis: 'Diagnosis only', briefs: 'Plus briefs', drafts: 'Plus briefs and drafts' },
   writer: { context_pack: 'Context pack ($0)', claude: 'Claude Opus 5.5' },
+  planTitle: 'Plan: causes, actions, briefs and drafts',
+  plan: {
+    help:
+      'Builds the full report from the latest tracker report: every prompt matched to the client\'s own pages and rankings, the cause of every gap, a plan in priority order, the pages that win each answer read and compared, a brief per top action, the off-site sources, technical checks (AI crawlers, failing addresses, Copilot readiness) and a measurement plan. Free: it reads what the app holds, the cited pages and the client\'s robots.txt.',
+    build: 'Build the full report',
+    none: 'Not built yet: upload a tracker report, then build the full report.',
+    state: (state: string, step: string, msg: string) =>
+      state === 'running' ? `Building: ${step}` : state === 'done' ? `Built: ${msg}` : state === 'failed' ? `The build failed: ${msg}` : '',
+    built: (when: string, actions: number, briefs: number, held: number, seconds: number) =>
+      `Built ${when} in ${Math.round(seconds)} s: ${actions} actions, ${briefs} briefs; ${held} prompt x platform rows held back to measure results.`,
+    blocked: (bot: string, domain: string, effect: string) => `${bot} is blocked on ${domain}: ${effect}.`,
+    broken: (url: string, status: number | null, n: number) =>
+      `The engines cite a failing client address ${n} time(s): ${url} (${status ?? 'no answer'}).`,
+    action: 'Action',
+    priority: 'Priority',
+    type: 'Type',
+    what: 'What to do',
+    platforms: 'Platforms',
+    brief: 'Brief',
+    types: {
+      fix: 'Fix',
+      ranking: 'Ranking',
+      update: 'Rewrite',
+      create: 'Create',
+      offsite: 'Off-site',
+      defend: 'Defend',
+    } as Record<string, string>,
+    promptsOf: (prompts: string[]) => `Prompts: ${prompts.slice(0, 8).join(' | ')}${prompts.length > 8 ? ` (+${prompts.length - 8})` : ''}`,
+    factors: (text: string) => `Priority factors: ${text}`,
+    briefTitle: (id: string) => `Brief ${id}`,
+    briefHelp:
+      'The brief is the context pack ($0): give it to a writer or to Claude. It quotes the winning pages only to compare them; never copy them.',
+    loading: 'Loading...',
+    draftPack: (n: number) => `Draft as context packs (${n})`,
+    draftClaude: (n: number) => `Draft with Claude (${n})`,
+    draftsStarted: (n: number) => `${n} draft(s) started; follow them in the Analyst cards tab too.`,
+    drafts: 'Drafts',
+    draftsHelp:
+      'Drafts run as the "AI Answer Content Draft (GEO)" analyst card: every statement must cite the client\'s own pages. Claude drafts are checked for compliance (superlatives, competitor comparisons, claims never to make, figures without a source) before review.',
+    status: 'Status',
+    compliance: 'Compliance check',
+    noFlags: 'nothing flagged',
+    run: 'Run',
+    media: 'Add a media-mention report',
+    mediaDone: (outlets: number, mentioning: number) =>
+      `${outlets} outlets read (${mentioning} mention the client); the off-site sheet uses them on the next build.`,
+    capture: 'Capture answers in the app (backup)',
+    captureHelp:
+      'Asks the tracker\'s prompts on the ticked platforms through Bright Data, several runs each, and reads the answers like an uploaded report. Paid: off until a token, each platform\'s dataset and a monthly cap are set; ChatGPT is captured as users see it (a decision of 1 December 2026).',
+    captureSize: (prompts: number, platforms: number, runs: number, answers: number, usd: number) =>
+      `${prompts} prompts x ${platforms} platforms x ${runs} runs = ${answers} answers, at most ${usd.toFixed(2)} USD.`,
+    captureOff: (why: string) => `Capture cannot start: ${why}.`,
+    captureStart: 'Start the capture',
+    captureStarted: 'Capture started.',
+    captureState: (state: string, done: number, total: number, usd: number) => `${state}: ${done} of ${total} answers, ${usd.toFixed(2)} USD.`,
+  },
 };
 

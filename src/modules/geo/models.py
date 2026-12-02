@@ -125,6 +125,9 @@ class GeoSetup(StrictModel):
     market: str = Field(default="", max_length=80)
     languages: list[str] = Field(default_factory=list, max_length=10)
     compliance: Compliance = "none"
+    country: str = Field(
+        default="", pattern=r"^([A-Za-z]{2})?$", description="Two letters, for captures (HK, US)"
+    )
     # B. competitors
     competitors: list[Competitor] = Field(default_factory=list, max_length=60)
     # C. prompts

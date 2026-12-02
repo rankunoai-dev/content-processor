@@ -90,6 +90,7 @@ SCOPES: Final[dict[str, tuple[str, str]]] = {
     "monitoring": ("monitoring", "Monitoring"),
     "research": ("research", "Research"),
     "gaps": ("gap", "Gaps"),
+    "geo": ("geo", "AI answers (GEO)"),
 }
 _KEY_OF_MODULE: Final = {module: key for key, (module, _label) in SCOPES.items()}
 

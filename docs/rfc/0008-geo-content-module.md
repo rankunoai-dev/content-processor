@@ -1,6 +1,6 @@
 # RFC 0008: GEO content module (from prompt-tracker gaps to content and off-site actions)
 
-**Status**: Investigation and proposed design, nothing built · **Date**: 2026-12-01
+**Status**: Built (steps 0-7) on `feat/geo-content`, 1-2 December 2026; see `docs/app/MODULE_GEO.md` · **Date**: 2026-12-01
 
 ## 1. The question
 

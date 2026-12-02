@@ -1,6 +1,6 @@
 # Module: AI answers (GEO content)
 
-Status: **step 1 built 2026-12-01** on `feat/geo-content` (`src/modules/geo/`). Design and later steps: [RFC 0008](../rfc/0008-geo-content-module.md).
+Status: **steps 1-7 built 2026-12-01/02** on `feat/geo-content` (`src/modules/geo/`). Design: [RFC 0008](../rfc/0008-geo-content-module.md).
 
 The analyst uploads the team's **prompt-tracker report**. It holds, for every prompt on every AI platform, run twice:
 
@@ -120,12 +120,40 @@ The project tab **AI answers (GEO)** has two parts.
 
 **Setup.** The form in sections A–G.
 
-## Not yet (RFC 0008 steps 2–7)
+## The full build (steps 2-6): `build.full_build`, in the background from the tab
 
-- Prompt-to-page matching on the knowledge base, and the ranking diagnosis from Search Console and Semrush.
-- The cause trees and a priority-scored action plan.
-- Cited competitor passages through the live reader.
-- Briefs and drafts (Claude Opus 5.5 or a context pack), citation-checked, with compliance flags.
-- The off-site and technical sheets: AI-crawler robots check, broken cited URLs, Bing indexing.
-- The measurement plan.
-- In-app capture through Bright Data, off until keys and caps are set.
+Started with **Build the full report** (`POST .../geo/build`), it runs in a thread with its status and an ETA (kind `geo_build`, per prompt) and writes `build.json`, `briefs/A###.md` and the workbook next to the import. Network: the cited third-party pages (live reader, `CP_GEO_MAX_LIVE_READS`, 30), the client's robots.txt and its cited addresses (`CP_GEO_MAX_URL_CHECKS`, 60); nothing to any AI platform.
+
+| Step | Module | What it does |
+|---|---|---|
+| 2. Matching | `match.py`, `context.py` | Each prompt searched in the client's knowledge base (the analyst retriever: meaning + keywords + reranker; without a reranker, a meaning score of 0.5 at least); the best page, its passage, whether it is in the first 30% of the page; the prompt's searches = Semrush keywords and Search Console queries sharing at least two content words (60%+ of the search's words); the client's best position and whether its ranking page is the matched page; the page's facts from the page report, GA4 (conversions, AI-assistant sessions), the theme map (buying stage) and the stamps (noindex, canonical elsewhere) |
+| 3. Causes and plan | `diagnose.py` | Each row down its state's cause tree: a failing cited client address -> **fix**; cited and mentioned -> **defend** (unsteady noted); cited, not mentioned -> **update** (name the brand in the cited passage; third-party mentions as a second cause); otherwise no page -> **create**, a page that does not rank for the prompt's searches -> **ranking** ("ranking unknown" when the project has no search data), not extractable (answer below the first third, noindex, canonical elsewhere, thin, no question heading) -> **update**, third-party sources win -> **offsite**, else **update** (compare with the winners). Actions merged (one per page, one create and one off-site per topic) and scored `demand x value x severity x steadiness x winnability / effort` (all factors kept; 0-100 relative). The holdout (`holdout_share`, a stable hash of the prompt) gets no action. |
+| 4. Winning pages | `sources.py` | For create, update and ranking actions: up to three cited non-client pages per action (best positions, one per domain) read live; when a page refuses the free reader and Bright Data is configured, through the Web Unlocker (`paid.unlocker_reader`); the passage answering the prompt, its position, figures, question headings, the brands it names, whether it is dated; compared with the client's passage |
+| 5. Briefs | `briefs.py` | One Markdown brief per top action (`CP_GEO_BRIEFS`, 20): why, the prompts and platforms, the client's page and passage (and its text), the client's other passages, the searches, what the winning pages do (theirs: compared, never copied), the setup's rules and compliance profile, and the shape per action type |
+| 6. Off-site, technical, measurement | `technical.py` | Off-site: every third-party source cited, by topic, with rows where the client is absent, competitors it names, Domain Rating and links from the backlink data, the media-mention reports (`POST .../geo/media`) and an honest angle per kind. Technical: robots.txt per owned domain for OAI-SearchBot, ChatGPT-User, GPTBot, Googlebot, Google-Extended, Bingbot, PerplexityBot, Perplexity-User, ClaudeBot, Claude-SearchBot, Claude-User, Applebot-Extended, CCBot (what blocking each does); cited client addresses checked (404/410/5xx = broken; 401/403/429 = "refuses automated checks"); Copilot readiness of the matched pages. Measurement: each prompt's group (acted on / held back), its rates now, the matched page's GA4 AI-assistant sessions, the next tracker run; changes since the previous import |
+
+New sheets after the step-1 sheets: Action plan, Cause per row, Winning pages, Briefs, Off-site, AI crawlers (robots.txt), Cited client addresses, Copilot readiness, Measurement plan, Changes since last report, Build notes.
+
+## Drafts (step 5): the `geo-answer-draft` analyst card
+
+**Draft as context packs** or **Draft with Claude** on the chosen actions (`POST .../geo/drafts`) starts one run of the card per action through the analyst module (its budget caps, data policy and citation check apply). The card prefetches `get_geo_brief` (a new analyst tool, module `geo`; also in Claude Desktop under the new `geo` scope), `search_knowledge` on the main prompt in the client's website, and the target page. Every statement must cite a client passage; a fact without one goes under "Needs a source from the client". `GET .../geo/drafts` shows each run and the compliance flags of its draft (`compliance.check_text`: superlatives and absolute promises, comparisons naming a competitor, the setup's claims never to make, figures without a source reference, the profile's reminders, no reviewer named; "must fix" for regulated profiles).
+
+## Capture in the app (step 7): `capture.py`, Bright Data
+
+Off until `CP_GEO_CAPTURE_ENABLED=true`, `BRIGHTDATA_API_TOKEN`, a dataset id per surface (`CP_BRIGHTDATA_DATASET_CHATGPT`, `_AI_MODE`, `_AI_OVERVIEW`, `_COPILOT`, `_PERPLEXITY`, `_GEMINI`) and `CP_GEO_CAPTURE_MONTHLY_CAP_USD` (0 = unset) are set. Each prompt asked `CP_GEO_CAPTURE_RUNS` (3) times per ticked surface in the setup's country through `POST /datasets/v3/scrape` (an asynchronous snapshot is followed); every call priced at `CP_GEO_CAPTURE_USD_PER_ANSWER` before it is sent and reserved under a file lock (`paid.GeoBudget`, cents, `<app data>/geo/units.jsonl`) against the run cap and the month; a pacer and 429 retries; requests only to `api.brightdata.com` or a stand-in on this computer. Raw records are kept (`geo/<project>/captures/<time>/`); the answers become an import (`method = captured_ui`) read like an upload. chatgpt.com is captured as users see it: a decision of 1 December 2026, accepting the conflict with OpenAI's terms.
+
+## More routes
+
+| Route | What |
+|---|---|
+| `POST /api/projects/{id}/geo/build`, `GET .../geo/build` | Start the full build (unlock token), its status and ETA |
+| `GET .../geo/actions` | The plan, briefs, notes, blocked crawlers, broken addresses, holdout, changes |
+| `GET .../geo/briefs/{A###}` | One brief |
+| `POST .../geo/drafts`, `GET .../geo/drafts` | Draft actions (`pack` or `claude`); the runs and their compliance flags |
+| `POST .../geo/media` | A media-mention workbook or CSV (outlets, mentioned, last 12 months, sentiment) |
+| `GET .../geo/capture`, `POST .../geo/capture` | The capture's size, cost and refusal; start it (unlock token) |
+
+## Checked on real data (1-2 December 2026)
+
+- **John Hancock** (six prompts, against the real knowledge base): four answered prompts matched to the right client pages (beneficiary change -> the life-insurance help centre; claim payouts -> the payouts article), two new-content actions (long-term care costs, term life for seniors), a defend action for Vitality; johnhancock.com answers 403 to the checker, reported as "refuses automated checks", not broken; most winning pages (NerdWallet, Policygenius, Forbes, Investopedia) refuse the free reader: the Bright Data unlocker reads them once configured.
+- **Manulife Hong Kong** (416 rows, no scrape of manulife.com.hk yet): 21 actions in 66 s (8 create per topic, 7 defend, 6 update), off-site led by bowtie.com.hk (162 citations, 53 rows where Manulife is absent), the Insurance Authority and 10life; every AI crawler allowed on manulife.com.hk; 52 rows held back as the comparison.

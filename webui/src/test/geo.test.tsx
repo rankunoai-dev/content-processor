@@ -48,6 +48,7 @@ const setup: GeoSetup = {
   draft_languages: [],
   holdout_share: 0.2,
   saved: false,
+  country: '',
   updated_at: null,
   updated_by: '',
 };
@@ -67,6 +68,27 @@ const summary: GeoSummary = {
   setup_saved: false,
 };
 
+const actions = {
+  import_id: 'geo-20261201-100000-000',
+  built_at: '2026-12-01T10:05:00Z',
+  seconds: 42,
+  actions: [
+    {
+      action_id: 'A001', type: 'create', title: 'Create content answering 3 prompt(s) on Estate planning',
+      target_url: '', topic: 'Estate planning', prompts: ['how can life insurance help legacy planning'],
+      platforms: ['ChatGPT Search'], rows: 4, causes: ['no client page answers this prompt'], details: [],
+      competitor_urls: [], priority: 100, factors: { demand: 1, value: 1, severity: 1.3, steadiness: 1, winnability: 0.5, effort: 3 },
+    },
+  ],
+  types: { create: 1 },
+  briefs: [{ action_id: 'A001', file: 'briefs/A001.md', words: 400, draft_run: '' }],
+  notes: ["no search data (Semrush): the prompts' searches and rankings are missing"],
+  blocked_crawlers: [{ domain: 'example.com', bot: 'OAI-SearchBot', used_by: 'ChatGPT Search', effect: 'blocking it keeps pages out of ChatGPT Search' }],
+  broken_addresses: [],
+  held_back: 2,
+  changes: [],
+};
+
 function serve(withReport: boolean) {
   vi.stubGlobal(
     'fetch',
@@ -78,7 +100,16 @@ function serve(withReport: boolean) {
         '/api/queue': { running: [], waiting: [], ready: [], seconds_per_url: 5, email_sends: false, ready_hours: 4 },
         '/api/projects/p1/geo/setup': setup,
       };
-      if (withReport) found['/api/projects/p1/geo'] = summary;
+      found['/api/projects/p1/geo/build'] = { state: 'idle', import_id: '', started_at: null, finished_at: null, step: '', message: '', eta_seconds: null };
+      found['/api/projects/p1/geo/drafts'] = { drafts: [] };
+      found['/api/projects/p1/geo/capture'] = {
+        estimate: { prompts: 104, platforms: ['ChatGPT Search'], runs: 3, answers: 312, worst_case_usd: 3.12, refused: 'capture is switched off (CP_GEO_CAPTURE_ENABLED=false)' },
+        status: { state: 'idle', done: 0, total: 0, spent_usd: 0, message: '', started_at: null, eta_seconds: null },
+      };
+      if (withReport) {
+        found['/api/projects/p1/geo'] = summary;
+        found['/api/projects/p1/geo/actions'] = actions;
+      }
       const body = path in found ? found[path] : { detail: 'No prompt-tracker report has been added yet.' };
       return new Response(JSON.stringify(body), {
         status: path in found ? 200 : 404,
@@ -106,5 +137,15 @@ describe('GEO tab', () => {
     expect(await screen.findByText(/tracker.xlsx, uploaded/, {}, { timeout: 20_000 })).toBeInTheDocument();
     expect(screen.getByText('aia.com.hk')).toBeInTheDocument();
     expect(screen.getByText('Neither cited nor mentioned')).toBeInTheDocument();
+  });
+
+  it('shows the plan, its warnings and why capture is off', async () => {
+    serve(true);
+    renderApp('/projects/p1?tab=geo');
+    expect(await screen.findByText(/Create content answering 3 prompt/, {}, { timeout: 20_000 })).toBeInTheDocument();
+    expect(screen.getByText(/OAI-SearchBot is blocked on example.com/)).toBeInTheDocument();
+    expect(screen.getByText(/2 prompt x platform rows held back/)).toBeInTheDocument();
+    expect(screen.getByText(/Capture cannot start: capture is switched off/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Build the full report/ })).toBeDisabled();
   });
 });

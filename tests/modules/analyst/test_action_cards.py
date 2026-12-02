@@ -64,7 +64,7 @@ def call(play: Playground, name: str, args: dict[str, Any] | None = None) -> dic
 
 
 def test_every_card_is_consistent() -> None:
-    assert len({c.id for c in CARDS}) == len(CARDS) == 17
+    assert len({c.id for c in CARDS}) == len(CARDS) == 18
     for c in CARDS:
         names = {p.name for p in c.parameters} | {"item"}
         tools = set(c.required_tools) | set(c.optional_tools)
@@ -598,7 +598,7 @@ WRITE = {"X-Requested-With": "content-processor"}
 def test_api_lists_preflights_and_runs_cards(api: tuple[TestClient, TokenSigner, World]) -> None:
     client, signer, world = api
     cards = client.get("/api/analyst/cards").json()
-    assert len(cards) == 17 and all(c["available"] for c in cards)
+    assert len(cards) == 18 and all(c["available"] for c in cards)
     assert client.get("/api/analyst/cards/eeat-trust-audit").json()["version"] == 1
     assert client.get("/api/analyst/cards/nope").status_code == 404
     base = f"/api/projects/{world.project_id}/analyst"

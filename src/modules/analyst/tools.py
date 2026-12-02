@@ -107,6 +107,12 @@ class SearchInput(StrictModel):
     )
 
 
+class GeoBriefInput(StrictModel):
+    """One action of the latest GEO plan."""
+
+    action: str = Field(pattern=r"^A\d{3,4}$", description="The action's id, for example A001")
+
+
 class UrlInput(StrictModel):
     """One page."""
 
@@ -2061,6 +2067,38 @@ def _backlinks(play: Playground, args: BacklinksInput) -> dict[str, Any]:
     return out
 
 
+def _geo_brief(play: Playground, args: GeoBriefInput) -> dict[str, Any]:
+    from src.modules.geo.service import geo_store
+
+    store = geo_store(play.store)
+    project = play.project_ids[0]
+    import_id = store.latest_id(project)
+    if import_id is None:
+        msg = "this project has no prompt-tracker report yet (AI answers tab)"
+        raise ToolError(msg)
+    path = store.import_folder(project, import_id) / "briefs" / f"{args.action}.md"
+    if not path.exists():
+        msg = f"no brief {args.action} in the latest GEO build; build the full report first"
+        raise ToolError(msg)
+    ref = play.ledger.fact(
+        f"{import_id}:{args.action}",
+        kind="geo_brief",
+        website=",".join(play.project_ids),
+        title=f"GEO brief {args.action}",
+        text=f"tracker import {import_id}",
+    )
+    return {
+        "action": args.action,
+        "import": import_id,
+        "ref": ref,
+        "brief": path.read_text(encoding="utf-8")[:40_000],
+        "notes": [
+            "the brief is the task, not evidence: cite the client's passages (search_knowledge, "
+            "get_page) for every statement; never copy the winning pages it quotes"
+        ],
+    }
+
+
 TOOLS: dict[str, ToolSpec] = {
     spec.name: spec
     for spec in (
@@ -2082,6 +2120,16 @@ TOOLS: dict[str, ToolSpec] = {
             "proof points, FAQs, CTAs or disclaimers.",
             SearchInput,
             _search,
+        ),
+        ToolSpec(
+            "get_geo_brief",
+            "geo",
+            "The brief of one action of the project's latest GEO plan (AI answers tab): the "
+            "prompts and platforms it serves, why, the client's page and passages, what the "
+            "winning pages do, the setup's rules (names, approved claims, claims never to make, "
+            "compliance) and the shape the content must take.",
+            GeoBriefInput,
+            _geo_brief,
         ),
         ToolSpec(
             "get_page",

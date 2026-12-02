@@ -6,6 +6,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Any
 
 from src.modules.content_processor.export.tabular import write_xlsx
 from src.modules.content_processor.projects.store import ProjectStore
@@ -152,3 +153,106 @@ def summary_of(analysis: Analysis) -> GeoSummary:
         warnings=list(analysis.imported.warnings),
         setup_saved=analysis.setup.saved,
     )
+
+
+def save_capture(projects: ProjectStore, imported: TrackerImport) -> tuple[Analysis, Path]:
+    """Keep a capture as an import (its rows as the 'original') and build its workbook."""
+    raw = imported.model_dump_json().encode("utf-8")
+    geo_store(projects).save_import(imported.model_copy(update={"file_name": "capture.json"}), raw)
+    return build_report(projects, imported)
+
+
+DRAFT_CARD = "geo-answer-draft"
+
+
+def start_drafts(
+    projects: ProjectStore,
+    runner: Any,
+    submit: Any,
+    project_id: str,
+    action_ids: list[str],
+    backend: str,
+) -> list[dict[str, str]]:
+    """Start one `geo-answer-draft` card run per action (context pack or Claude)."""
+    from src.modules.analyst.library import card
+    from src.modules.geo.build import load_build
+
+    store = geo_store(projects)
+    import_id = store.latest_id(project_id)
+    if import_id is None:
+        raise ValueError("No prompt-tracker report has been added yet.")
+    build = load_build(projects, project_id, import_id)
+    if build is None:
+        raise ValueError("Build the full report first (it writes the briefs).")
+    chosen = card(DRAFT_CARD)
+    by_id = {a.action_id: a for a in build.actions}
+    briefs = {b.action_id: b for b in build.briefs}
+    started: list[dict[str, str]] = []
+    for action_id in action_ids:
+        action = by_id.get(action_id)
+        if action is None or action_id not in briefs:
+            started.append({"action": action_id, "run": "", "status": "no brief for this action"})
+            continue
+        inputs: dict[str, object] = {
+            "project": project_id,
+            "action": action_id,
+            "topic": action.prompts[0][:300],
+        }
+        if action.target_url:
+            inputs["url"] = action.target_url
+        record = runner.start(chosen, inputs, backend)
+        if record.status == "queued":
+            submit(chosen, record)
+        briefs[action_id].draft_run = record.run_id
+        started.append(
+            {
+                "action": action_id,
+                "run": record.run_id,
+                "status": record.status,
+                "message": record.message,
+            }
+        )
+    build.briefs = list(briefs.values())
+    folder = store.import_folder(project_id, import_id)
+    (folder / "build.json").write_text(build.model_dump_json(), encoding="utf-8")
+    return started
+
+
+def drafts_status(projects: ProjectStore, runner: Any, project_id: str) -> list[dict[str, object]]:
+    """Each brief's draft run, its state, and the compliance flags of its text."""
+    from src.modules.geo.build import load_build
+    from src.modules.geo.compliance import check_text
+
+    store = geo_store(projects)
+    import_id = store.latest_id(project_id)
+    build = load_build(projects, project_id, import_id) if import_id else None
+    if build is None:
+        return []
+    setup = setup_for(projects, project_id)
+    out: list[dict[str, object]] = []
+    for b in build.briefs:
+        item: dict[str, object] = {
+            "action": b.action_id,
+            "brief": b.file,
+            "run": b.draft_run,
+            "status": "",
+            "flags": [],
+        }
+        if b.draft_run:
+            try:
+                record = runner.runs.get(b.draft_run)
+            except (KeyError, FileNotFoundError, ValueError):
+                item["status"] = "missing"
+                out.append(item)
+                continue
+            item["status"] = record.status
+            item["backend"] = record.backend
+            text_file = record.files.get("deliverable")
+            if text_file:
+                path = runner.runs.folder(b.draft_run) / text_file
+                if path.exists():
+                    flags = check_text(path.read_text(encoding="utf-8"), setup)
+                    item["flags"] = [f.model_dump() for f in flags]
+                    item["must_fix"] = sum(1 for f in flags if f.severity == "must fix")
+        out.append(item)
+    return out

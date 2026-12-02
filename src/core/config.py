@@ -322,6 +322,42 @@ class Settings(BaseSettings):
     )
     cp_psi_base_url: str = "https://www.googleapis.com/pagespeedonline/v5/"
 
+    # -- GEO content module (src/modules/geo, RFC 0008) ---------------------
+    # Reading a tracker report makes no paid call. The full build reads the client's
+    # knowledge base, Search Console, Semrush, GA4 and Ahrefs data already in the app, the
+    # competitor pages the answers cite (live reads, capped), and the client's robots.txt.
+    cp_geo_max_prompts: int = Field(
+        default=400, ge=1, le=5000, description="Prompts matched per build"
+    )
+    cp_geo_max_live_reads: int = Field(
+        default=30, ge=0, le=500, description="Cited competitor pages read live per build"
+    )
+    cp_geo_max_url_checks: int = Field(
+        default=60, ge=0, le=1000, description="Cited client URLs checked for errors per build"
+    )
+    cp_geo_briefs: int = Field(default=20, ge=0, le=200, description="Briefs written per build")
+    # Capture in the app (a backup to the uploaded tracker): Bright Data's Web Scraper API.
+    # Off until switched on with a token, the dataset of each surface and a monthly cap.
+    cp_geo_capture_enabled: bool = False
+    brightdata_api_token: SecretStr | None = None
+    cp_brightdata_api_base: str = "https://api.brightdata.com"
+    cp_brightdata_dataset_chatgpt: str = ""
+    cp_brightdata_dataset_ai_mode: str = ""
+    cp_brightdata_dataset_ai_overview: str = ""
+    cp_brightdata_dataset_copilot: str = ""
+    cp_brightdata_dataset_perplexity: str = ""
+    cp_brightdata_dataset_gemini: str = ""
+    cp_geo_capture_monthly_cap_usd: float = Field(
+        default=0.0, ge=0.0, description="0 means unset: capture refuses to start"
+    )
+    cp_geo_capture_run_cap_usd: float = Field(default=20.0, ge=0.0)
+    cp_geo_capture_usd_per_answer: float = Field(
+        default=0.01, gt=0.0, description="Worst-case price of one captured answer (priced high)"
+    )
+    cp_geo_capture_runs: int = Field(default=3, ge=1, le=10, description="Runs per prompt")
+    cp_geo_capture_interval_ms: int = Field(default=1000, ge=0, le=60000)
+    cp_geo_capture_timeout_s: float = Field(default=180.0, ge=10.0, le=900.0)
+
     # -- Analytics module (GA4, src/modules/analytics) -----------------------
     # CSV import is always free. Data API pulls are off until switched on; they sign in with
     # a service account whose email is added to the GA4 property as a Viewer.
