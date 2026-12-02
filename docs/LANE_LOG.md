@@ -1408,3 +1408,19 @@ git worktree add ../content-processor-lane4 -b lane/L4-verify
 - **Also fixed:** a shared line over 32,767 characters crashed the project report (the by-line sheet now splits `Text`); `cli.main` writes UTF-8 to a redirected stdout (on Windows one URL with an accent made a finished report step exit 1, shown as "reports could not be written"); last night's pair-counting fix (only phrases on at most 200 pages propose a pair) drops 6,761 template-only pairs on JH, every other pair unchanged.
 - **Checked:** JH scrape bundle rebuilt and compared file by file: explorer, R1, review queue, R2, R4 byte-identical; project report differs only by those 6,761 pairs. Content-processor suite passes; ruff, format, mypy clean on the changed files.
 - **Not done:** the project report bundle still holds all page stamps (twice, semantic and statements) and the statement audit's vectors; 3.3 GB is under 4 GB but not under 2. Runner time limits `REPORT_TIMEOUT_S` (1,800 s) and `KNOWLEDGE_TIMEOUT_S` (3,600 s) are still constants, not `CP_*` settings.
+
+## 2026-12-01 feat/eta-everywhere (web app, ETAs)
+
+- Every download now goes through `DownloadWatcher`: a notice with the server-measured ETA while the file is built (`GET /api/eta/download?path=`), then a byte progress bar, then save. Ctrl/Cmd-click keeps the browser default.
+- New route timing (`webapi/eta_timing.py`): lite scan, recrawl plan, every import, link audit and every attachment download are recorded in the ETA book (downloads per route + file name; ids dropped). Core Web Vitals records per page in its service. Defaults for the new kinds in `src/core/eta.py`.
+- ActionEta on lite scan / focused scan, recrawl plan and Vitals; countdown-only while importing (Semrush, GSC, Ahrefs, GA4, competitors, address lists); `QueryState etaKind` for the link audit load.
+- New Core Web Vitals card in the Research tab (status, Measure now mobile/desktop, latest run with ratings). No backend change to the vitals API.
+- Guide updated and Word guide rebuilt. Note: `webui/src/vocabulary.ts` also has uncommitted edits in the main folder (another lane); the additions here are two new blocks after ETA and LINKS.
+
+## 2026-12-02 feat/gsc-api (Research: Google Search Console API pull)
+
+- Added src/modules/research/gsc_api.py (GscSettings, GscClient, candidate_site_urls) to pull queries, pages, and query-page pairs from the Google Search Console Search Analytics API using a service account (GSC_CREDENTIALS_FILE, falling back to GA4_CREDENTIALS_FILE, gated by CP_GSC_ENABLED).
+- Wired gsc_status / pull_gsc in src/modules/research/service.py, GET /api/research/gsc/status and POST /api/projects/{project_id}/research/gsc/pull in src/modules/research/api.py, and gsc_pull ETA in src/core/eta.py.
+- Updated webui/src/api/research.ts, webui/src/routes/PageReport.tsx (GscCard with optional property URL, Pull button, and ActionEta), and webui/src/vocabulary.ts.
+- Added backend and UI tests (	ests/modules/research/test_gsc_api.py, webui/src/test/research.test.tsx) and updated docs/guide/GUIDE.md + Content_Processor_Guide.docx.
+

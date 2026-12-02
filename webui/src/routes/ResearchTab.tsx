@@ -40,6 +40,7 @@ import { AnalyticsCard } from './AnalyticsCard';
 import { BacklinksCard } from './BacklinksCard';
 import { GscCard, PageReportCard } from './PageReport';
 import { LinkAuditCard } from './LinkAuditCard';
+import { VitalsCard } from './VitalsCard';
 import { SuggestedCompetitors } from './SuggestedCompetitors';
 import { ActionEta } from '../components/Eta';
 
@@ -91,6 +92,7 @@ function ImportCard({ project, token }: { project: Project; token: string | null
               {RESEARCH.chooseFile}
             </Button>
           </Upload>
+          {run.isPending ? <ActionEta kind="research_import" pending /> : null}
         </Space>
       </Space>
     </Card>
@@ -327,6 +329,7 @@ export function ResearchTab({ project, token }: { project: Project; token: strin
       <GscCard project={project} token={token} />
       <SuggestedCompetitors projectId={project.project_id} token={token} />
       <LinkAuditCard projectId={project.project_id} />
+      <VitalsCard projectId={project.project_id} token={token} />
       <PageReportCard projectId={project.project_id} />
       <BacklinksCard project={project} token={token} />
       <AnalyticsCard projectId={project.project_id} token={token} />

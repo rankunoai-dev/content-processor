@@ -8,6 +8,7 @@ import { AuthGate } from './components/AuthGate';
 import { AccountsPage } from './routes/AccountsPage';
 import { ConnectionsPage } from './routes/ConnectionsPage';
 import { PortfolioPage } from './routes/PortfolioPage';
+import { DownloadWatcher } from './components/DownloadWatcher';
 import { ErrorBoundary } from './components/ErrorBoundary';
 import { usePreferences } from './state/preferences';
 
@@ -87,6 +88,7 @@ export default function App({ client }: { client?: QueryClient }) {
     <QueryClientProvider client={queryClient}>
       <ThemeProvider>
         <ErrorBoundary>
+          <DownloadWatcher />
           <BrowserRouter>
             <AppRoutes />
           </BrowserRouter>

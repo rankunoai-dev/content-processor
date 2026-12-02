@@ -3,6 +3,7 @@ import type { UseQueryResult } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { ApiError } from '../api/client';
 import { APP } from '../vocabulary';
+import { ActionEta } from './Eta';
 
 export interface QueryStateProps<T> {
   query: Pick<UseQueryResult<T>, 'data' | 'error' | 'isPending' | 'isError' | 'refetch' | 'isFetching'>;
@@ -12,6 +13,8 @@ export interface QueryStateProps<T> {
   empty?: ReactNode;
   /** Number of skeleton rows while loading. */
   rows?: number;
+  /** A slow read: the ETA kind whose countdown shows while it loads. */
+  etaKind?: string;
   children: (data: T) => ReactNode;
 }
 
@@ -19,10 +22,11 @@ export interface QueryStateProps<T> {
  * The four states of every data view: loading, error (with retry), empty
  * (with a sentence) and data. Every screen renders its server data through it.
  */
-export function QueryState<T>({ query, isEmpty, empty, rows = 6, children }: QueryStateProps<T>) {
+export function QueryState<T>({ query, isEmpty, empty, rows = 6, etaKind, children }: QueryStateProps<T>) {
   if (query.isPending) {
     return (
       <div role="status" aria-live="polite" aria-label="Loading">
+        {etaKind ? <ActionEta kind={etaKind} pending /> : null}
         <Skeleton active paragraph={{ rows }} />
       </div>
     );

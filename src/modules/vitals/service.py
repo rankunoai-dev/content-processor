@@ -9,6 +9,7 @@ are the pages the site itself treats as most important. Each run is kept with it
 from __future__ import annotations
 
 import json
+import time
 import uuid
 from dataclasses import dataclass
 from datetime import UTC, datetime
@@ -18,6 +19,7 @@ from urllib.parse import urlsplit
 
 import httpx
 
+from src.core.eta import eta_book
 from src.modules.content_processor.projects.store import ProjectStore
 from src.modules.content_processor.webapi.projects_api import KnowledgeAccess
 from src.modules.vitals.client import PsiClient
@@ -169,7 +171,9 @@ def run_vitals(
         min_interval_ms=settings.min_interval_ms,
     )
     moment = now or datetime.now(UTC)
+    started = time.monotonic()
     pages = [client.measure(url, strategy, now=moment) for url in urls]
+    eta_book(projects.root).record("vitals", time.monotonic() - started, len(urls))
     host = (urlsplit(settings.base_url).hostname or "").casefold()
     notes = [
         "Field data is what real Chrome visitors saw over 28 days; lab data is one simulated "

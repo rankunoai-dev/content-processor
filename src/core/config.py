@@ -340,6 +340,23 @@ class Settings(BaseSettings):
         default=28, ge=7, le=366, description="Days per period (compared with the one before)"
     )
 
+    # -- Google Search Console API (src/modules/research/gsc_api.py) -----------
+    # Performance ZIP/CSV import is always free. API pulls are off until switched on;
+    # they sign in with a service account (GSC_CREDENTIALS_FILE, or GA4_CREDENTIALS_FILE)
+    # whose email is added to the Search Console property as a Restricted or Full user.
+    gsc_credentials_file: Path | None = None
+    cp_gsc_enabled: bool = False
+    cp_gsc_base_url: str = "https://www.googleapis.com/webmasters/v3/"
+    cp_gsc_token_url: str = "https://oauth2.googleapis.com/token"  # noqa: S105 - an address
+    cp_gsc_period_days: int = Field(
+        default=90, ge=7, le=480, description="Days of Search Console data per pull"
+    )
+    cp_gsc_row_limit: int = Field(
+        default=5000, ge=100, le=25000, description="Max rows per Search Console table"
+    )
+    cp_gsc_max_requests: int = Field(default=10, ge=1, le=200, description="Most per pull")
+    cp_gsc_min_interval_ms: int = Field(default=300, ge=0, le=10000)
+
     # -- Content Scraper: the shared scrape queue and its emails ------------
     # One scrape runs at a time on the instance; the others wait in one queue.
     # Without an SMTP host, emails are written to <app data>/outbox/ instead of sent.

@@ -446,6 +446,40 @@ def import_gsc(projects: ProjectStore, project_id: str, website: str, data: byte
     return snapshot
 
 
+def gsc_status(settings: object | None = None) -> dict[str, object]:
+    """Whether Search Console API pulls are switched on and configured."""
+    from src.modules.research.gsc_api import GscSettings
+
+    cfg = GscSettings.from_env(settings)
+    refusal = cfg.refusal()
+    return {
+        "enabled": refusal is None,
+        "credentials_set": cfg.credentials_file is not None and cfg.credentials_file.is_file(),
+        "period_days": cfg.period_days,
+        "row_limit": cfg.row_limit,
+        "refusal": refusal,
+    }
+
+
+def pull_gsc(
+    projects: ProjectStore,
+    project_id: str,
+    website: str,
+    *,
+    site_url: str | None = None,
+    settings: object | None = None,
+) -> GscSnapshot:
+    """Pull queries, pages, and query-page pairs from the Search Console API."""
+    from src.modules.research.gsc_api import GscClient, GscSettings
+
+    started = time.monotonic()
+    cfg = GscSettings.from_env(settings)
+    snapshot = GscClient(cfg).pull(website, project_id=project_id, site_url=site_url)
+    research_store(projects).save_gsc(snapshot)
+    _record(projects, "gsc_pull", started)
+    return snapshot
+
+
 def _paragraphs(path: Path) -> dict[str, list[str]]:
     """Body paragraphs per page from a run's knowledge chunks (one line, one paragraph)."""
     import json

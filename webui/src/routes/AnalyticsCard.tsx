@@ -192,6 +192,7 @@ export function AnalyticsCard({ projectId, token }: { projectId: string; token: 
               {ANALYTICS.choose}
             </Button>
           </Upload>
+          {importer.isPending ? <ActionEta kind="ga4_import" pending /> : null}
           <Input
             aria-label={ANALYTICS.property}
             placeholder={settings.data?.property_id ?? ANALYTICS.property}
