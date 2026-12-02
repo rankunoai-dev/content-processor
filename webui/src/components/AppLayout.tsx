@@ -7,6 +7,7 @@ import {
   FileSearchOutlined,
   FolderOpenOutlined,
   HomeOutlined,
+  AuditOutlined,
   DashboardOutlined,
   HourglassOutlined,
   MoonOutlined,
@@ -21,7 +22,7 @@ import { Link, Outlet, useLocation, useMatch, useNavigate } from 'react-router-d
 import { useOverview, useRuns } from '../api/queries';
 import { usePreferences } from '../state/preferences';
 import { MODULES } from '../modules';
-import { APP, MODULES_TEXT, PORTFOLIO, PROJECTS, QUEUE, RUNS } from '../vocabulary';
+import { APP, CONTENT_AUDIT, MODULES_TEXT, PORTFOLIO, PROJECTS, QUEUE, RUNS } from '../vocabulary';
 import { ErrorBoundary } from './ErrorBoundary';
 import { PushNotificationBell } from './PushNotifications';
 import { RouteFallback } from './RouteFallback';
@@ -137,6 +138,7 @@ export function AppLayout() {
     if (location.pathname.startsWith('/projects')) return 'projects';
     if (location.pathname.startsWith('/queue')) return 'queue';
     if (location.pathname.startsWith('/portfolio')) return 'portfolio';
+    if (location.pathname.startsWith('/content-audit')) return 'content-audit';
     if (!runId) return 'runs';
     const section = location.pathname.split('/')[3];
     return section ?? 'overview';
@@ -162,6 +164,7 @@ export function AppLayout() {
     },
     { key: 'queue', icon: <HourglassOutlined />, label: <Link to="/queue">{QUEUE.nav}</Link> },
     { key: 'portfolio', icon: <DashboardOutlined />, label: <Link to="/portfolio">{PORTFOLIO.nav}</Link> },
+    { key: 'content-audit', icon: <AuditOutlined />, label: <Link to="/content-audit">{CONTENT_AUDIT.nav}</Link> },
     { key: 'runs', icon: <AppstoreOutlined />, label: <Link to="/runs">{APP.nav.runs}</Link> },
     ...(runId
       ? [

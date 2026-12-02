@@ -28,6 +28,8 @@ dependencies = [
 dev = ["pytest>=8.2", "pytest-asyncio>=0.23", "pytest-cov>=5.0", "pytest-testmon>=2.1", "pytest-xdist>=3.5", "ruff>=0.5.0", "mypy>=1.10", "pre-commit>=3.7"]
 browser = ["playwright>=1.44"]
 docs = ["pymupdf>=1.24", "pypdf>=4.2", "pdfplumber>=0.11", "pytesseract>=0.3.10", "pillow>=10.3"]
+# the Content Auditor engine (COIE): page parsing, rule files, its own small database, links
+auditor = ["beautifulsoup4>=4.13", "lxml>=5", "PyYAML>=6", "requests>=2.32", "sqlalchemy>=2.0", "python-docx>=1.2,<2", "pypdf>=4.2"]
 unblock = ["curl_cffi>=0.7"]
 office = ["python-docx>=1.2,<2", "openpyxl>=3.1,<4", "python-pptx>=1.0,<2"]
 pdf = ["reportlab>=4.2,<6"]
@@ -42,6 +44,8 @@ packages = ["src"]
 line-length = 100
 target-version = "py311"
 src = ["src", "tests", "fixtures"]
+# the COIE engine is vendored as written in the content-auditor project (see its PLATFORM.md)
+extend-exclude = ["src/modules/content_auditor/coie"]
 
 [tool.ruff.lint]
 select = ["E", "W", "F", "I", "B", "UP", "ANN", "S", "T20", "RET", "SIM", "C4", "D"]
@@ -64,15 +68,20 @@ python_version = "3.11"
 strict = true
 warn_unreachable = true
 plugins = ["pydantic.mypy"]
-exclude = ["^build/", "^dist/"]
+exclude = ["^build/", "^dist/", "^src/modules/content_auditor/coie/"]
 mypy_path = "."
+
+[[tool.mypy.overrides]]
+module = ["src.modules.content_auditor.coie", "src.modules.content_auditor.coie.*"]
+ignore_errors = true
+follow_imports = "silent"
 
 [[tool.mypy.overrides]]
 module = "tests.*"
 disallow_untyped_defs = false
 
 [[tool.mypy.overrides]]
-module = ["selectolax.*", "pytesseract.*", "pdfplumber.*", "pypdf.*", "reportlab.*", "onnxruntime.*"]
+module = ["selectolax.*", "pytesseract.*", "pdfplumber.*", "pypdf.*", "reportlab.*", "onnxruntime.*", "yaml", "yaml.*"]
 ignore_missing_imports = true
 
 [[tool.mypy.overrides]]
