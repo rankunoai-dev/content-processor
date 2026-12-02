@@ -2740,3 +2740,18 @@ export const PORTFOLIO = {
   confidential: 'Confidential',
   empty: 'No projects yet.',
 };
+
+/** Browser push notifications for human-in-the-loop reviews and approvals. */
+export const PUSH_NOTIFICATIONS = {
+  ariaLabel: 'Browser notifications',
+  on: 'Browser alerts on (click to pause)',
+  off: 'Enable browser alerts for human-in-the-loop approvals',
+  blocked: 'Browser notifications are blocked in your browser settings',
+  unsupported: 'Browser notifications are not supported here',
+  enabledTitle: 'Browser alerts enabled',
+  enabledBody: 'You will be notified whenever a scrape or approval needs a human reviewer.',
+  readyTitle: (project: string) => `Ready for review: ${project}`,
+  readyBody: (site: string) => `${site} reached its turn and is waiting for human approval to start.`,
+  attentionTitle: (project: string) => `Human input needed: ${project}`,
+  attentionBody: (site: string) => `${site} paused for review (approval, CAPTCHA, or block check).`,
+};

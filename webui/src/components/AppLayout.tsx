@@ -23,6 +23,7 @@ import { usePreferences } from '../state/preferences';
 import { MODULES } from '../modules';
 import { APP, MODULES_TEXT, PORTFOLIO, PROJECTS, QUEUE, RUNS } from '../vocabulary';
 import { ErrorBoundary } from './ErrorBoundary';
+import { PushNotificationBell } from './PushNotifications';
 import { RouteFallback } from './RouteFallback';
 import { UserMenu } from './UserMenu';
 
@@ -206,6 +207,7 @@ export function AppLayout() {
             )}
           </Space>
           <Space>
+            <PushNotificationBell />
             <UserMenu />
             <Tooltip title={dark ? APP.toLight : APP.toDark}>
               <Button

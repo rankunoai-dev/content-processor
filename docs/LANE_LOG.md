@@ -1424,3 +1424,8 @@ git worktree add ../content-processor-lane4 -b lane/L4-verify
 - Updated webui/src/api/research.ts, webui/src/routes/PageReport.tsx (GscCard with optional property URL, Pull button, and ActionEta), and webui/src/vocabulary.ts.
 - Added backend and UI tests (	ests/modules/research/test_gsc_api.py, webui/src/test/research.test.tsx) and updated docs/guide/GUIDE.md + Content_Processor_Guide.docx.
 
+## 2026-12-02 integrate/to-main (passages + ETA + GSC + push notifications onto main)
+
+- Merged main (ETA everywhere 3c27ba6, GSC API a0c689c) into feat/passages-and-streaming's accd529 on `integrate/to-main`; guide and lane-log conflicts kept both sides, Word guide rebuilt.
+- Committed the push-notification work that was left uncommitted in the main folder by a session that no longer runs (no live session owned it): `PushNotificationBell` (Web Notification API, polls the shared queue, alerts on `ready` runs and on run messages that ask for a human), mounted in `AppLayout`; `PUSH_NOTIFICATIONS` vocabulary; one UI test. Fixed before committing: the bell polled `/api/queue` on every page even with alerts off (broke `queue.test.tsx`, and undid the queue-only-when-needed design); it now asks only while alerts are on. Guide paragraph under the shared queue and a change-log row.
+- Limits: alerts only while a tab is open (no service worker, no Web Push); on first load every run already waiting raises one alert; the "needs a human" test is a keyword match on the run message.
