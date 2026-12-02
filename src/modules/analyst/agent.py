@@ -64,7 +64,10 @@ Emit = Callable[[dict[str, Any]], None]
 def _api_error(exc: anthropic.APIError) -> str:
     """A plain message for an API failure (most specific class first)."""
     if isinstance(exc, anthropic.AuthenticationError):
-        return "Claude rejected the credentials: set ANTHROPIC_API_KEY or run `ant auth login`"
+        return (
+            "Claude rejected the credentials: set ANTHROPIC_API_KEY (or OPENROUTER_API_KEY) "
+            "or run `ant auth login`"
+        )
     if isinstance(exc, anthropic.PermissionDeniedError):
         return "this API key may not use the requested model or feature"
     if isinstance(exc, anthropic.NotFoundError):

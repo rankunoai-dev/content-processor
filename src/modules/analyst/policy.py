@@ -162,8 +162,13 @@ _MOST_EXPENSIVE: Final = max(PRICES.values(), key=lambda p: p.output)
 
 
 def price_for(model: str) -> Price:
-    """The model's price; an unknown model is charged at the most expensive known price."""
-    return PRICES.get(model, _MOST_EXPENSIVE)
+    """The model's price; an unknown model is charged at the most expensive known price.
+
+    OpenRouter names (`anthropic/claude-opus-5.5`) are priced as Anthropic's.
+    """
+    from src.modules.analyst.provider import anthropic_model_name
+
+    return PRICES.get(anthropic_model_name(model), _MOST_EXPENSIVE)
 
 
 class UsageCost(StrictModel):
