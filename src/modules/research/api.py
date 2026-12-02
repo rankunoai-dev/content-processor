@@ -273,7 +273,8 @@ def register_research_routes(
 
     @app.get("/api/research/gsc/status")
     def search_console_status() -> dict[str, object]:
-        return gsc_status(settings())
+        # The Search Console settings live in the app settings, not in the Semrush ones.
+        return gsc_status()
 
     @app.post("/api/projects/{project_id}/research/gsc/pull")
     def pull_search_console(
@@ -286,7 +287,6 @@ def register_research_routes(
                 project_id,
                 body.website,
                 site_url=body.site_url,
-                settings=settings(),
             )
         except GscApiError as exc:
             raise HTTPException(status_code=409, detail=str(exc)) from None

@@ -180,6 +180,27 @@ def test_gsc_routes_status_and_disabled_pull(
     assert "switched off" in res.json()["detail"]
 
 
+def test_gsc_status_route_reads_the_app_settings(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Switched on in the environment shows as switched on (it once read the Semrush settings)."""
+    from src.core.config import reset_settings_cache
+
+    key_path = _write_sa_key(tmp_path / "sa.json")
+    monkeypatch.setenv("CP_GSC_ENABLED", "true")
+    monkeypatch.setenv("GSC_CREDENTIALS_FILE", str(key_path))
+    reset_settings_cache()
+    try:
+        app = FastAPI()
+        store = ProjectStore(tmp_path / "projects")
+        register_research_routes(app, projects=store, access=None, signer=TokenSigner(b"k" * 32))  # type: ignore[arg-type]
+        status = TestClient(app).get("/api/research/gsc/status").json()
+    finally:
+        reset_settings_cache()
+    assert status["enabled"] is True and status["credentials_set"] is True
+    assert status["refusal"] is None
+
+
 def test_gsc_client_raises_on_all_candidates_failing(tmp_path: Path) -> None:
     key_path = _write_sa_key(tmp_path / "sa.json")
 
