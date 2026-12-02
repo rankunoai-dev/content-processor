@@ -2293,9 +2293,14 @@ export const RESEARCH = {
   intentColumn: 'Intent',
   buyerColumn: 'Buyer searches',
   buyerHelp: 'Searches of commercial and transactional keywords (by rules on their words)',
-  gscTitle: 'Import a Search Console export (free)',
+  gscTitle: 'Google Search Console',
   gscHelp:
-    "In Search Console, open Performance → Search results, choose the dates, then Export → Download CSV (a zip). Choose the client's website, then the zip or one of its CSV files. It gives real clicks, impressions and CTR per page and query.",
+    "Pull queries, pages and query-page pairs directly from the Google Search Console API (when enabled), or upload a Performance → Search results export (.zip or .csv).",
+  gscSiteUrlPlaceholder: 'Property URL (optional, e.g. sc-domain:example.com)',
+  gscPull: 'Pull from Search Console',
+  gscPulling: 'Pulling from Search Console…',
+  gscPulled: (queries: number, pages: number) =>
+    `Pulled ${queries} queries and ${pages} pages from Search Console.`,
   gscChoose: 'Choose the zip or CSV',
   gscImported: (queries: number, pages: number) =>
     `Imported ${queries} queries and ${pages} pages from Search Console.`,

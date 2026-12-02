@@ -1407,3 +1407,11 @@ git worktree add ../content-processor-lane4 -b lane/L4-verify
 - ActionEta on lite scan / focused scan, recrawl plan and Vitals; countdown-only while importing (Semrush, GSC, Ahrefs, GA4, competitors, address lists); `QueryState etaKind` for the link audit load.
 - New Core Web Vitals card in the Research tab (status, Measure now mobile/desktop, latest run with ratings). No backend change to the vitals API.
 - Guide updated and Word guide rebuilt. Note: `webui/src/vocabulary.ts` also has uncommitted edits in the main folder (another lane); the additions here are two new blocks after ETA and LINKS.
+
+## 2026-12-02 feat/gsc-api (Research: Google Search Console API pull)
+
+- Added src/modules/research/gsc_api.py (GscSettings, GscClient, candidate_site_urls) to pull queries, pages, and query-page pairs from the Google Search Console Search Analytics API using a service account (GSC_CREDENTIALS_FILE, falling back to GA4_CREDENTIALS_FILE, gated by CP_GSC_ENABLED).
+- Wired gsc_status / pull_gsc in src/modules/research/service.py, GET /api/research/gsc/status and POST /api/projects/{project_id}/research/gsc/pull in src/modules/research/api.py, and gsc_pull ETA in src/core/eta.py.
+- Updated webui/src/api/research.ts, webui/src/routes/PageReport.tsx (GscCard with optional property URL, Pull button, and ActionEta), and webui/src/vocabulary.ts.
+- Added backend and UI tests (	ests/modules/research/test_gsc_api.py, webui/src/test/research.test.tsx) and updated docs/guide/GUIDE.md + Content_Processor_Guide.docx.
+

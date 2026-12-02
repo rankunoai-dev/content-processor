@@ -3,15 +3,17 @@
  * performance, competing pages, pages stuck at 4-20, internal link suggestions,
  * Search Console CTR, unlinked and unranked pages).
  */
-import { DownloadOutlined, UploadOutlined } from '@ant-design/icons';
-import { Alert, App as AntApp, Button, Card, Select, Space, Table, Tabs, Tag, Typography, Upload } from 'antd';
+import { CloudDownloadOutlined, DownloadOutlined, UploadOutlined } from '@ant-design/icons';
+import { Alert, App as AntApp, Button, Card, Input, Select, Space, Table, Tabs, Tag, Typography, Upload } from 'antd';
 import { useMemo, useState } from 'react';
 import type { Project } from '../api/projects';
 import {
   researchApi,
   useGsc,
+  useGscStatus,
   useImportGsc,
   usePageReport,
+  usePullGsc,
   type Cannibalisation,
   type ConsolidationPair,
   type CtrOpportunity,
@@ -47,13 +49,20 @@ export function GscCard({ project, token }: { project: Project; token: string | 
     [project],
   );
   const [website, setWebsite] = useState<string | undefined>(options[0]?.value);
+  const [siteUrl, setSiteUrl] = useState('');
   const saved = useGsc(project.project_id);
+  const gscStatus = useGscStatus();
+  const pull = usePullGsc(project.project_id);
   const run = useImportGsc(project.project_id);
   const { message } = AntApp.useApp();
+  const apiEnabled = gscStatus.data?.enabled ?? false;
   return (
     <Card size="small" title={RESEARCH.gscTitle}>
       <Space direction="vertical" style={{ width: '100%' }}>
         <Typography.Text type="secondary">{RESEARCH.gscHelp}</Typography.Text>
+        {gscStatus.data && !apiEnabled && gscStatus.data.refusal ? (
+          <Alert type="info" showIcon message={gscStatus.data.refusal} />
+        ) : null}
         {saved.data ? (
           <Typography.Text>
             {RESEARCH.gscSaved(saved.data.website, saved.data.period, saved.data.clicks, saved.data.impressions)}
@@ -68,6 +77,34 @@ export function GscCard({ project, token }: { project: Project; token: string | 
             options={options}
             disabled={token === null}
           />
+          <Input
+            aria-label={RESEARCH.gscSiteUrlPlaceholder}
+            placeholder={RESEARCH.gscSiteUrlPlaceholder}
+            style={{ minWidth: 260 }}
+            value={siteUrl}
+            onChange={(e) => setSiteUrl(e.target.value)}
+            disabled={!apiEnabled || token === null || pull.isPending}
+          />
+          <Button
+            type="primary"
+            icon={<CloudDownloadOutlined />}
+            loading={pull.isPending}
+            disabled={!apiEnabled || token === null || website === undefined}
+            onClick={() => {
+              if (website !== undefined) {
+                pull.mutate(
+                  { website, siteUrl: siteUrl.trim() || undefined, token },
+                  {
+                    onSuccess: (s) => void message.success(RESEARCH.gscPulled(s.queries, s.pages)),
+                    onError: (e) => void message.error(e.message),
+                  },
+                );
+              }
+            }}
+          >
+            {pull.isPending ? RESEARCH.gscPulling : RESEARCH.gscPull}
+          </Button>
+          {apiEnabled ? <ActionEta kind="gsc_pull" pending={pull.isPending} /> : null}
           <Upload
             accept=".zip,.csv,application/zip,text/csv"
             showUploadList={false}

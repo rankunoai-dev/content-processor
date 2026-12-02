@@ -491,7 +491,12 @@ describe('page report', () => {
         'GET /api/projects/p1/research/movers': () => [404, { detail: 'Add research again later to compare.' }],
         'GET /api/projects/p1/research/competitors': () => [200, { ...book, suggestions: [] }],
         'GET /api/projects/p1/research/gsc': () => [404, { detail: 'No Search Console data yet.' }],
+        'GET /api/research/gsc/status': () => [200, { enabled: true, credentials_set: true, period_days: 90, row_limit: 5000, refusal: null }],
         'GET /api/projects/p1/research/pages': () => [200, pageReport],
+        'POST /api/projects/p1/research/gsc/pull': () => [
+          200,
+          { website: 'example.com', imported_at: '2026-12-02T10:00:00Z', period: '2026-09-02..2026-11-30', queries: 50, pages: 15, pairs: 20, clicks: 400, impressions: 12000 },
+        ],
         'POST /api/projects/p1/research/gsc/import': () => [
           200,
           { website: 'example.com', imported_at: '2026-11-26T10:00:00Z', period: 'Last 3 months', queries: 40, pages: 12, pairs: 0, clicks: 300, impressions: 9000 },
@@ -516,6 +521,11 @@ describe('page report', () => {
       const posted = sent.find((s) => s.path.endsWith('/gsc/import'));
       expect(posted?.headers['X-Project-Token']).toBe('tok-1');
       expect((posted?.body as { website: string }).website).toBe('example.com');
+      fireEvent.click(screen.getByRole('button', { name: /Pull from Search Console/i }));
+      expect(await screen.findByText('Pulled 50 queries and 15 pages from Search Console.')).toBeInTheDocument();
+      const pulled = sent.find((s) => s.path.endsWith('/gsc/pull'));
+      expect(pulled?.headers['X-Project-Token']).toBe('tok-1');
+      expect((pulled?.body as { website: string }).website).toBe('example.com');
     },
     TIMEOUT,
   );

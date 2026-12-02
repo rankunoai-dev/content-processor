@@ -340,6 +340,17 @@ export const researchApi = {
   pagesWorkbookUrl: (projectId: string) => `${path(projectId)}/pages/workbook`,
   gsc: (projectId: string, signal?: AbortSignal) =>
     orNull(moduleRequest<GscSummary>(`${path(projectId)}/gsc`, { signal }), 'No Search Console'),
+  gscStatus: (signal?: AbortSignal) =>
+    moduleRequest<GscStatus>('/api/research/gsc/status', { signal }),
+  pullGsc: (projectId: string, website: string, siteUrl: string | undefined, token: string | null) =>
+    moduleRequest<GscSummary>(
+      `${path(projectId)}/gsc/pull`,
+      {
+        method: 'POST',
+        body: JSON.stringify(siteUrl ? { website, site_url: siteUrl } : { website }),
+      },
+      token,
+    ),
   importGsc: async (projectId: string, website: string, file: File, token: string | null) =>
     moduleRequest<GscSummary>(
       `${path(projectId)}/gsc/import`,
@@ -351,8 +362,17 @@ export const researchApi = {
     ),
 };
 
+export interface GscStatus {
+  enabled: boolean;
+  credentials_set: boolean;
+  period_days: number;
+  row_limit: number;
+  refusal: string | null;
+}
+
 export const researchKeys = {
   status: ['research', 'status'] as const,
+  gscStatus: ['research', 'gsc', 'status'] as const,
   latest: (projectId: string) => ['research', projectId] as const,
   estimate: (projectId: string, keywords: number) => ['research', projectId, 'estimate', keywords] as const,
   movers: (projectId: string) => ['research', projectId, 'movers'] as const,
@@ -372,6 +392,25 @@ export function useGsc(projectId: string) {
   return useQuery({
     queryKey: researchKeys.gsc(projectId),
     queryFn: ({ signal }) => researchApi.gsc(projectId, signal),
+  });
+}
+
+export function useGscStatus() {
+  return useQuery({
+    queryKey: researchKeys.gscStatus,
+    queryFn: ({ signal }) => researchApi.gscStatus(signal),
+  });
+}
+
+export function usePullGsc(projectId: string) {
+  const client = useQueryClient();
+  return useMutation({
+    mutationFn: (args: { website: string; siteUrl?: string; token: string | null }) =>
+      researchApi.pullGsc(projectId, args.website, args.siteUrl, args.token),
+    onSuccess: (summary: GscSummary) => {
+      client.setQueryData(researchKeys.gsc(projectId), summary);
+      void client.invalidateQueries({ queryKey: researchKeys.pages(projectId) });
+    },
   });
 }
 

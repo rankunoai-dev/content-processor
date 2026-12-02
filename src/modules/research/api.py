@@ -49,6 +49,7 @@ from src.modules.research.competitors import (
     read_competitors_csv,
 )
 from src.modules.research.gsc import GscError, GscSnapshot
+from src.modules.research.gsc_api import GscApiError
 from src.modules.research.importer import ImportError_
 from src.modules.research.models import Mover, ResearchSnapshot
 from src.modules.research.page_models import PageReport
@@ -58,10 +59,12 @@ from src.modules.research.service import (
     competitor_book,
     competitors_store,
     estimate_units,
+    gsc_status,
     import_competitors,
     import_csv,
     import_gsc,
     page_report,
+    pull_gsc,
     pull_project,
     research_store,
     unit_log,
@@ -96,6 +99,17 @@ class GscImportIn(StrictModel):
     website: str = Field(min_length=3, max_length=300)
     file_name: str = Field(max_length=300)
     content_base64: str = Field(max_length=_MAX_FILE * 2)
+
+
+class GscPullIn(StrictModel):
+    """Pull Search Console Performance data for one website via the Google API."""
+
+    website: str = Field(min_length=3, max_length=300)
+    site_url: str | None = Field(
+        default=None,
+        max_length=300,
+        description="Optional GSC property URL (e.g. sc-domain:example.com or https://www.example.com/)",
+    )
 
 
 class GscSummary(StrictModel):
@@ -256,6 +270,27 @@ def register_research_routes(
             clicks=sum(r.clicks for r in rows),
             impressions=sum(r.impressions for r in rows),
         )
+
+    @app.get("/api/research/gsc/status")
+    def search_console_status() -> dict[str, object]:
+        return gsc_status(settings())
+
+    @app.post("/api/projects/{project_id}/research/gsc/pull")
+    def pull_search_console(
+        project_id: str, body: GscPullIn, token: TokenHeader = None
+    ) -> GscSummary:
+        unlocked(project_id, token)
+        try:
+            snapshot = pull_gsc(
+                projects,
+                project_id,
+                body.website,
+                site_url=body.site_url,
+                settings=settings(),
+            )
+        except GscApiError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from None
+        return gsc_summary(snapshot)
 
     @app.post("/api/projects/{project_id}/research/gsc/import")
     def import_search_console(
