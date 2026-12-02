@@ -65,13 +65,24 @@ from src.modules.content_processor.analysis.claims import (
     split_sentences,
 )
 from src.modules.content_processor.analysis.nli_local import NliScores
+from src.modules.content_processor.analysis.review import (
+    FALSE,
+    LOW,
+    REASON_COLUMN,
+    REVIEW,
+    VERDICT_COLUMN,
+    WORTH,
+    statement_verdict,
+)
 from src.modules.content_processor.analysis.semantic import (
     SemanticConfig,
     SemanticPage,
     VectorCache,
+    _assign_series,
     _pages_from,
     _remove_furniture,
 )
+from src.modules.content_processor.analysis.standing_text import StandingText
 from src.modules.content_processor.analysis.topics import (
     facts_in_sentence,
     is_time_bound_url,
@@ -261,6 +272,11 @@ class Statement:
     geography: str
     audience: str
     tokens: tuple[str, ...]
+    series: str = ""
+    """The page's recurring series (fund notices and the like), '' if none."""
+    standing: str = ""
+    """The kind of standing text the sentence sits in (a disclaimer ...), '' if own content."""
+    standing_family: int = -1
 
     @property
     def dated(self) -> bool:
@@ -334,7 +350,10 @@ def _set_aside(result: AuditResult, reason: str, text: str) -> None:
 
 
 def _statements(
-    pages: Sequence[SemanticPage], config: AuditConfig, result: AuditResult
+    pages: Sequence[SemanticPage],
+    config: AuditConfig,
+    result: AuditResult,
+    standing: StandingText | None = None,
 ) -> list[Statement]:
     out: list[Statement] = []
     for page in pages:
@@ -343,6 +362,7 @@ def _statements(
             continue
         seen: set[str] = set()
         for paragraph in page.own:
+            family = standing.family(paragraph) if standing is not None else None
             for start, end in split_sentences(paragraph):
                 text = paragraph[start:end].strip()
                 words = len(text.split())
@@ -395,6 +415,9 @@ def _statements(
                             sorted({m.group(0).lower() for m in _AUDIENCE.finditer(text.lower())})
                         ),
                         tokens=_tokens(text),
+                        series=page.series_id or "",
+                        standing=family.kind if family else "",
+                        standing_family=family.family_id if family else -1,
                     )
                 )
                 if len(out) >= config.max_statements:
@@ -768,15 +791,21 @@ def audit_statements(
     judge: Judge | None = None,
     judge_name: str = "",
     config: AuditConfig | None = None,
+    standing: StandingText | None = None,
 ) -> AuditResult:
-    """Run the audit over the client's records (one entry per page, latest scrape)."""
+    """Run the audit over the client's records (one entry per page, latest scrape).
+
+    Standing text is kept (only exact site-wide repeats are dropped), labelled from
+    `standing`, so two versions of one disclaimer that disagree are still found.
+    """
     cfg = config or AuditConfig()
     result = AuditResult(model=embedder.model, judge=judge_name or "none")
     semantic = SemanticConfig()
     pages = _pages_from(records, websites, stamps, semantic)
     _remove_furniture(pages, semantic)
+    _assign_series(pages, semantic)
     result.pages = len(pages)
-    statements = _statements(pages, cfg, result)
+    statements = _statements(pages, cfg, result, standing)
     result.statements = len(statements)
     if len(statements) < 2:
         result.notes.append("fewer than two statements: nothing to compare")
@@ -888,17 +917,14 @@ AUDIT_COLUMNS = [
     "Statement B",
     "Page B",
     "URL B",
-    "Why",
     "Rule signals",
     "Model: contradiction",
     "Model: agreement",
     "Meaning similarity",
     "Severity",
-    "Dated A",
-    "Dated B",
     "Recommended action",
-    "Approved answer (team to fill)",
-    "Pair ID",
+    VERDICT_COLUMN,
+    REASON_COLUMN,
 ]
 _ACTIONS: dict[Verdict, str] = {
     "contradiction": "Decide the one correct statement, write it in Approved answer and correct the other page(s).",
@@ -952,7 +978,25 @@ _HOW_TO_READ: list[tuple[str, str]] = [
 ]
 
 
+def review_of(p: AuditPair) -> tuple[str, str]:
+    """The first review of a pair: (verdict, reason)."""
+    same_family = p.a.standing_family >= 0 and p.a.standing_family == p.b.standing_family
+    found = statement_verdict(
+        verdict=p.verdict,
+        text_a=p.a.text,
+        text_b=p.b.text,
+        signals=p.signals,
+        why=p.reason,
+        same_series=bool(p.a.series) and p.a.series == p.b.series,
+        both_news=is_time_bound_url(p.a.url) and is_time_bound_url(p.b.url),
+        standing_a=p.a.standing if same_family else None,
+        standing_b=p.b.standing if same_family else None,
+    )
+    return found.value, found.reason
+
+
 def _row(p: AuditPair) -> dict[str, Cell]:
+    verdict, reason = review_of(p)
     return {
         "Topic": p.topic,
         "Statement A": p.a.text,
@@ -967,22 +1011,31 @@ def _row(p: AuditPair) -> dict[str, Cell]:
         "Model: agreement": round(p.entailment, 2) if p.entailment is not None else "",
         "Meaning similarity": p.similarity,
         "Severity": p.severity,
-        "Dated A": p.a.published or ("yes" if p.a.dated else ""),
-        "Dated B": p.b.published or ("yes" if p.b.dated else ""),
         "Recommended action": _ACTIONS[p.verdict],
-        "Approved answer (team to fill)": "",
-        "Pair ID": p.pair_id,
+        VERDICT_COLUMN: verdict,
+        REASON_COLUMN: reason,
     }
 
 
 def audit_tables(result: AuditResult) -> list[Table]:
     """The workbook's sheets, contradictions first."""
-    wrap = frozenset({"Statement A", "Statement B", "Why", "Rule signals", "Recommended action"})
-    widths = {"Statement A": 60, "Statement B": 60, "URL A": 45, "URL B": 45, "Why": 40}
-    tables = [
-        Table(AUDIT_SHEETS[v], AUDIT_COLUMNS, [_row(p) for p in result.on(v)], wrap, widths)
-        for v in AUDIT_SHEETS
-    ]
+    wrap = frozenset(
+        {"Statement A", "Statement B", "Rule signals", "Recommended action", REASON_COLUMN}
+    )
+    widths = {
+        "Statement A": 60,
+        "Statement B": 60,
+        "URL A": 45,
+        "URL B": 45,
+        VERDICT_COLUMN: 22,
+        REASON_COLUMN: 70,
+    }
+    order = {WORTH: 0, REVIEW: 1, LOW: 2, FALSE: 3}
+    tables = []
+    for v in AUDIT_SHEETS:
+        rows = [_row(p) for p in result.on(v)]
+        rows.sort(key=lambda r: order.get(str(r[VERDICT_COLUMN]), 4))  # stable: severity kept
+        tables.append(Table(AUDIT_SHEETS[v], AUDIT_COLUMNS, rows, wrap, widths))
     tables.append(
         Table(
             "Breaking points",
@@ -1013,3 +1066,132 @@ def audit_tables(result: AuditResult) -> list[Table]:
         )
     )
     return tables
+
+
+STATEMENT_COLUMN_NOTES: dict[str, str] = {
+    "Topic": "The subject both statements are about (words they share).",
+    "Statement A": "The sentence on page A.",
+    "Page A": "Title of page A.",
+    "URL A": "Address of page A.",
+    "Statement B": "The sentence on page B that says something different about the same subject.",
+    "Page B": "Title of page B.",
+    "URL B": "Address of page B.",
+    "Rule signals": "What the rules saw: different figures, not / no, opposite words, a different answer in the same sentence.",
+    "Model: contradiction": "The local contradiction model's probability that the two disagree (0 to 1, English only).",
+    "Model: agreement": "The model's probability that the two say the same thing (0 to 1).",
+    "Meaning similarity": "How close the two statements are in meaning (0 to 1): about the same thing, not whether they agree.",
+    "Severity": "High for customer commitments, Medium for product and contact details, Low for marketing.",
+    "Recommended action": "What to do with a pair on this sheet.",
+    VERDICT_COLUMN: "First review: Worth working, Needs analyst review (yellow), Low priority or False positive. Pick another from the drop-down to change it.",
+    REASON_COLUMN: "Why the row got its first review, in plain words.",
+}
+
+_SHEET_TEXT: dict[Verdict, tuple[str, str, str]] = {
+    "contradiction": (
+        "A rule found a difference and the contradiction model agrees. Fix these first.",
+        "A pair of statements where a rule and the model both see a conflict",
+        "Rule found a difference and the model agrees.",
+    ),
+    "probable": (
+        "Only the rule or only the model sees a conflict. Read both pages before acting.",
+        "A pair where only the rule or only the model sees a conflict",
+        "Kept for a human read, since one of the two checks did not confirm.",
+    ),
+    "outdated_live": (
+        "An undated page says something a dated page has since changed: the undated page probably needs updating.",
+        "An undated page repeating what a dated page has since changed",
+        "Undated page against a dated page that disagrees.",
+    ),
+    "superseded": (
+        "Both statements are dated (different years, 'as of' dates, news pages): figures of their time.",
+        "Two dated statements (figures of their time)",
+        "Listed so nothing is hidden; almost all are fund notices and news releases.",
+    ),
+    "condition": (
+        "Statements for different products, audiences, places, fund codes or websites. Often intended.",
+        "Statements meant for different audiences or products",
+        "A condition differs between the two statements.",
+    ),
+}
+
+
+def statement_guide(
+    tables: Sequence[Table], result: AuditResult, project: str = "the client"
+) -> Any:
+    """What the statement workbook's Summary and Logic used sheets say."""
+    from src.modules.content_processor.analysis.review import STATEMENT_RULES
+    from src.modules.content_processor.export.review_book import BookGuide, SheetGuide
+
+    names = {t.name for t in tables}
+    sheets = [
+        SheetGuide(
+            AUDIT_SHEETS[v],
+            what,
+            row_means,
+            STATEMENT_COLUMN_NOTES,
+            logic,
+        )
+        for v, (what, row_means, logic) in _SHEET_TEXT.items()
+        if AUDIT_SHEETS[v] in names
+    ]
+    method = [
+        (
+            "1. Read the pages",
+            f"Sentences are pulled from {result.pages:,} pages ({result.statements:,} statements). Fragments under 6 words, questions, calls to action and run-ons over 70 words are left out. Disclaimers and other standing text are kept and labelled, so two versions of one disclaimer that disagree are still found.",
+        ),
+        (
+            "2. Pair by meaning",
+            f"A language model ({result.model}) finds statements about the same thing on different pages (Meaning similarity, 0 to 1). It does not decide whether they agree.",
+        ),
+        (
+            "3. Dates and conditions first",
+            "Dates are checked first, because the contradiction model does not understand dates; then places, audiences, products, fund codes and websites.",
+        ),
+        (
+            "4. Rules look for a difference",
+            "Different figures, not / no, opposite words, or a different answer in the same sentence.",
+        ),
+        (
+            "5. Contradiction model",
+            f"A second model ({result.judge}) reads the pairs that can still be contradictions, both ways round (English only).",
+        ),
+        (
+            "6. Sort into sheets",
+            "Rule and model agree: Contradictions. Only one sees it: Probable. Undated vs dated page: Outdated but still live. Both dated: Superseded by date. Different product, audience or place: Differs by condition.",
+        ),
+        ("7. First review", "Every row gets a verdict and a reason by the rules in Part 3."),
+    ]
+    breaking = [(f"Set aside: {rule}", n) for rule, n in result.breaking_points.most_common(12)]
+    return BookGuide(
+        title=f"{project} website: contradicting statements check, in plain English",
+        does=(
+            f"We read {result.pages:,} pages and pulled out {result.statements:,} sentences. "
+            "We compared sentences that talk about the same subject and listed the pairs that "
+            "say different things on different pages (a different figure, 'not' vs 'no', "
+            "opposite words, or a different answer in the same sentence)."
+        ),
+        point=(
+            "A difference is not always a conflict. Most pairs are explained by dates "
+            "(monthly fund notices, news releases), small wording changes, or different "
+            "phone lines and products: these are grey (false positive). Green rows are real "
+            "conflicts; yellow rows need an analyst to read both pages. When two versions of "
+            "the same disclaimer or issuer statement give a different detail, that is a real "
+            "conflict too."
+        ),
+        recommend=(
+            "For each green row, choose the one correct statement, update the other page to "
+            "match, and re-run the check. For address, ZIP code and web address items, the "
+            "older or undated page is usually the one to update."
+        ),
+        sheets=sheets,
+        method=method,
+        rules=STATEMENT_RULES,
+        facts=[
+            ("Pages read", result.pages),
+            ("Statements compared", result.statements),
+            ("Embedding model", result.model),
+            ("Contradiction model", result.judge),
+            *(("Note", n) for n in result.notes),
+            *breaking,
+        ],
+    )

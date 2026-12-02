@@ -47,7 +47,8 @@ import tempfile
 import threading
 import time
 import zipfile
-from collections.abc import Iterable, Sequence
+from collections import Counter, defaultdict
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from pathlib import Path
@@ -62,24 +63,40 @@ from src.modules.content_processor.analysis.overlap import (
     r2a_table,
     r2b_table,
 )
+from src.modules.content_processor.analysis.review import (
+    FALSE,
+    LOW,
+    REASON_COLUMN,
+    REVIEW,
+    VERDICT_COLUMN,
+    WORTH,
+    PageFacts,
+    duplication_verdict,
+    is_file_url,
+)
 from src.modules.content_processor.analysis.semantic import (
     SemanticConfig,
+    SemanticPage,
+    SemanticPair,
     SemanticResult,
     VectorCache,
+    _assign_series,
     analyse_semantic,
     load_stamps,
 )
 from src.modules.content_processor.analysis.semantic_report import (
-    ALL_PAGES_COMMENTS,
-    DUPLICATION_GROUPS_COMMENTS,
-    DUPLICATION_PAGES_COMMENTS,
-    SIMILAR_CONTENT_COMMENTS,
     PageSeo,
     SeoContext,
-    add_header_comments,
     join_key,
+    semantic_guide,
     semantic_tables,
+    wording_duplicates,
     write_tables,
+)
+from src.modules.content_processor.analysis.standing_text import (
+    StandingText,
+    find_standing_text,
+    page_paragraphs,
 )
 from src.modules.content_processor.analysis.topics import (
     TopicResult,
@@ -90,9 +107,11 @@ from src.modules.content_processor.analysis.topics import (
     topic_tables,
 )
 from src.modules.content_processor.contracts import UrlRecord
+from src.modules.content_processor.enums import ContentLayer
 from src.modules.content_processor.export.bundle import report_file
 from src.modules.content_processor.export.commands import RecordFiles
 from src.modules.content_processor.export.project_report import project_report_sheets
+from src.modules.content_processor.export.review_book import BookGuide, finish_workbook
 from src.modules.content_processor.export.tabular import (
     Cell,
     Table,
@@ -107,6 +126,7 @@ from src.modules.content_processor.knowledge.embedders import (
 )
 from src.modules.content_processor.knowledge.models import PageStamp
 from src.modules.content_processor.projects.models import ProjectRecord, RunState, SiteRecord
+from src.modules.content_processor.projects.report_guides import duplication_guide
 from src.modules.content_processor.projects.store import ProjectStore
 from src.modules.content_processor.projects.verdicts import excluded_urls
 
@@ -131,39 +151,6 @@ __all__ = [
 
 PREVIEW_CHARS = 1500
 """Shared spans of a duplicate pair are shown up to this length."""
-_DUP_NOTES: tuple[tuple[str, str], ...] = (
-    (
-        "Duplicate pages (80%+)",
-        "Page pairs whose text is at least 80% the same (runs of five words; menus, headers "
-        "and footers left out). across_websites = yes: the same text on two of the "
-        "client's websites (for example the main site and a brand).",
-    ),
-    ("Duplicate groups (80%+)", "Pages that are all near-copies of one another."),
-    (
-        "Partial overlap (50-80%)",
-        "Page pairs whose text is 50% to 80% the same (same measure as above): a section or "
-        "a large part reused, with each page also saying things of its own. Not duplicates: "
-        "check whether the shared part should live on one page and be linked from the other. "
-        "Pairs already on the 80%+ sheet are not repeated here. pair_kind: 'content' pairs "
-        "come first; 'press releases (shared template)' are two news or press pages sharing "
-        "their standard wording (for example monthly distribution notices), listed after them.",
-    ),
-    (
-        "Contained pages (80%+ inside)",
-        "A shorter page whose text is 80% or more inside a longer page (containment), while "
-        "the two pages share less than 50% overall, so neither sheet above lists them. "
-        "'inside' says which page is contained, and how much of it. Often a summary or teaser "
-        "page repeating part of a full page: keep one, or give the short page its own content. "
-        "Limit: a very short page inside a very long one (overall overlap under 20%) can be "
-        "missed.",
-    ),
-    (
-        "Matching content, page by page",
-        "In the project report workbook (<project>_project_report.xlsx): every page with its "
-        "whole content, every pair of pages sharing 10% or more of their text with the shared "
-        "text in full, and the shared text line by line.",
-    ),
-)
 _STAMP = re.compile(r"^\d{8}-\d{6}(?:-\d+)?$")
 _UNSAFE = re.compile(r"[^A-Za-z0-9._-]+")
 _LOCKS: dict[str, threading.Lock] = {}
@@ -422,6 +409,23 @@ def seo_context(store: ProjectStore, project_id: str) -> SeoContext | None:
     return SeoContext(pages=pages, funnel=funnel, source="; ".join(sources))
 
 
+def _finish(path: Path, guide: BookGuide) -> str:
+    """Add Summary, Logic used and the review layout; '' when done, else why not."""
+    try:
+        finish_workbook(path, guide)
+    except ImportError:
+        return "openpyxl is not installed: plain sheets only (no Summary or row colours)"
+    except Exception as exc:  # noqa: BLE001 - the plain workbook is still useful
+        return f"could not finish the workbook: {type(exc).__name__}: {str(exc)[:200]}"
+    return ""
+
+
+def _finished_label(clients: Sequence[ReportSource]) -> str:
+    dates = sorted(s.finished_at for s in clients if s.finished_at)
+    when = f"collected {dates[-1]:%d %b %Y}" if dates else "latest scrape"
+    return f"{', '.join(s.site_name for s in clients)}, {when}"
+
+
 def _build_semantic(
     folder: Path,
     prefix: str,
@@ -433,43 +437,56 @@ def _build_semantic(
     enabled: bool | None,
     embedder: Embedder | None,
     seo: SeoContext | None = None,
-) -> dict[str, Any]:
-    """Write the semantic workbook; on any failure the bundle still builds, with a note."""
+    standing: StandingText | None = None,
+    project_name: str = "",
+    listed: frozenset[frozenset[str]] = frozenset(),
+) -> tuple[dict[str, Any], list[SemanticPair]]:
+    """Write the semantic workbook; on any failure the bundle still builds, with a note.
+
+    Also returns the pairs with the same wording, for the duplication report.
+    """
     if enabled is None:
         enabled = get_settings().cp_semantic_enabled
     if not enabled:
-        return {"skipped": "switched off (CP_SEMANTIC_ENABLED=false)"}
+        return {"skipped": "switched off (CP_SEMANTIC_ENABLED=false)"}, []
     note = ""
     if embedder is None:
         embedder, note = semantic_embedder()
         if embedder is None:
-            return {"skipped": note}
+            return {"skipped": note}, []
     cache_path = get_settings().cp_knowledge_root / "semantic" / f"{project_id}.sqlite"
     try:
         cache = VectorCache(cache_path)
         try:
             result: SemanticResult = analyse_semantic(
-                records, websites, _load_stamps(clients), embedder, cache, _semantic_config()
+                records,
+                websites,
+                _load_stamps(clients),
+                embedder,
+                cache,
+                _semantic_config(),
+                standing=standing,
             )
         finally:
             cache.close()
-        tables = semantic_tables(result, seo)
+        tables = semantic_tables(result, seo, listed)
         xlsx_path = folder / f"{prefix}_semantic_similarity.xlsx"
-        write_xlsx(xlsx_path, [*tables, _sources_table(clients)])
-        add_header_comments(
-            xlsx_path,
-            {
-                "Similar content": SIMILAR_CONTENT_COMMENTS,
-                "All pages": ALL_PAGES_COMMENTS,
-            },
-        )
+        write_xlsx(xlsx_path, [t for t in tables if t.name not in ("Summary", "Method")])
+        finished = _finish(xlsx_path, semantic_guide(tables, project_name or "The client's"))
         write_tables(folder / f"{prefix}_semantic_similarity.json", tables)
     except Exception as exc:  # noqa: BLE001 - the rest of the bundle is still useful
-        return {"skipped": f"the semantic analysis failed: {type(exc).__name__}: {str(exc)[:300]}"}
+        return {
+            "skipped": f"the semantic analysis failed: {type(exc).__name__}: {str(exc)[:300]}"
+        }, []
+    wording = wording_duplicates(result)
     summary = result.summary()
+    summary["first_review"] = _verdict_counts(tables)
+    summary["wording_pairs_to_duplication"] = len(wording)
+    if finished:
+        summary["workbook_note"] = finished
     if note:
         summary["model_note"] = note
-    return summary
+    return summary, wording
 
 
 def _build_statements(
@@ -481,6 +498,8 @@ def _build_statements(
     websites: dict[str, str],
     *,
     embedder: Embedder | None,
+    standing: StandingText | None = None,
+    project_name: str = "",
 ) -> dict[str, Any]:
     """Write the statement contradiction audit; on any failure the bundle still builds."""
     from src.modules.content_processor.analysis.nli_local import open_local_nli
@@ -488,6 +507,7 @@ def _build_statements(
         AuditConfig,
         audit_statements,
         audit_tables,
+        statement_guide,
     )
 
     settings = get_settings()
@@ -522,110 +542,329 @@ def _build_statements(
                 judge=judge.both_ways if judge else None,
                 judge_name=judge.model if judge else "",
                 config=config,
+                standing=standing,
             )
         finally:
             cache.close()
         if judge is None:
             result.notes.append(f"contradiction model: {judge_note}")
         tables = audit_tables(result)
+        xlsx_path = folder / f"{prefix}_statement_contradictions.xlsx"
         write_xlsx(
-            folder / f"{prefix}_statement_contradictions.xlsx",
-            [*tables, _sources_table(clients)],
+            xlsx_path, [t for t in tables if t.name not in ("Breaking points", "How to read")]
+        )
+        finished = _finish(
+            xlsx_path, statement_guide(tables, result, project_name or "The client's")
         )
         write_tables(folder / f"{prefix}_statement_contradictions.json", tables)
     except Exception as exc:  # noqa: BLE001 - the rest of the bundle is still useful
         return {"skipped": f"the statement audit failed: {type(exc).__name__}: {str(exc)[:300]}"}
     summary = result.summary()
+    summary["first_review"] = _verdict_counts(tables)
+    if finished:
+        summary["workbook_note"] = finished
     if note:
         summary["model_note"] = note
     return summary
 
 
-def _duplication_tables(
-    records: Iterable[UrlRecord], websites: dict[str, str]
-) -> tuple[list[Table], dict[str, object]]:
-    overlap = find_overlaps(records)
-    pairs = _with_websites(r2b_table(overlap), websites, pairs=True)
+def _page_facts(
+    records: Iterable[UrlRecord], stamps: Mapping[str, PageStamp]
+) -> dict[str, PageFacts]:
+    """What the first review needs per page: title, date, series, file or page, placeholder."""
+    light: list[SemanticPage] = []
+    files: dict[str, bool] = {}
+    placeholders: set[str] = set()
+    for record in records:
+        url = record.requested_url
+        if url in files:
+            continue
+        mime = (record.sniffed_mime or "").lower()
+        files[url] = bool(mime and "html" not in mime) or is_file_url(url)
+        if any("placeholder" in w for w in record.warnings) or any(
+            "lorem ipsum" in b.normalized_text.lower()
+            for b in record.blocks
+            if b.role == "main" and b.layer == ContentLayer.RENDERED_VISIBLE
+        ):
+            placeholders.add(url)
+        stamp = stamps.get(url) or (stamps.get(record.final_url) if record.final_url else None)
+        published = ""
+        moment = (stamp.published_at if stamp else None) or record.page_published_at
+        if moment is not None:
+            published = moment.date().isoformat()
+        light.append(
+            SemanticPage(
+                url=url,
+                website="",
+                title=(stamp.title if stamp else None) or "",
+                h1=(stamp.h1 if stamp else None) or "",
+                section="",
+                page_type="",
+                published=published,
+                robots_meta=(stamp.robots_meta if stamp else None) or "",
+                canonical_self=None,
+                paragraphs=[],
+                captured_words=0,
+                placeholder=url in placeholders,
+            )
+        )
+    _assign_series(light, SemanticConfig())
+    return {
+        p.url: PageFacts(
+            url=p.url,
+            title=p.title,
+            h1=p.h1,
+            published=p.published,
+            series=p.series_id or "",
+            is_file=files.get(p.url, False),
+            placeholder=p.placeholder,
+            error=bool(_ERROR_PAGE.search(p.title) or _ERROR_PAGE.search(p.h1))
+            or "/error" in p.url.lower(),
+            news=is_time_bound_url(p.url),
+            noindex="noindex" in p.robots_meta.lower(),
+        )
+        for p in light
+    }
+
+
+_ERROR_PAGE = re.compile(r"(?:error|404|page not found|not found)", re.I)
+PRESS_PAIR = "press releases (shared template)"
+CONTENT_PAIR = "content"
+STRICT_DUPLICATE = 0.8
+PARTIAL_LOW = 0.5
+CONTAINED_MIN = 0.8
+_DUP_PAIR_COLUMNS = (
+    "url_a",
+    "url_b",
+    "containment_a_in_b_pct",
+    "containment_b_in_a_pct",
+    "jaccard_pct",
+    "shared_shingles",
+    "shared_spans",
+)
+_VERDICT_ORDER = {WORTH: 0, REVIEW: 1, LOW: 2, FALSE: 3}
+
+
+def _facts(facts: Mapping[str, PageFacts], url: str) -> PageFacts:
+    return facts.get(url) or PageFacts(
+        url=url, is_file=is_file_url(url), news=is_time_bound_url(url)
+    )
+
+
+def _review_pairs(
+    table: Table, facts: Mapping[str, PageFacts], band: str, websites: Mapping[str, str]
+) -> Table:
+    """Trim a pair sheet to what the client reads and add the first review."""
+    across = len(set(websites.values())) > 1
+    rows: list[dict[str, Cell]] = []
+    for row in table.rows:
+        a, b = str(row["url_a"]), str(row["url_b"])
+        verdict = duplication_verdict(
+            _facts(facts, a),
+            _facts(facts, b),
+            band=band,
+            jaccard=float(str(row.get("jaccard_pct") or 0)) / 100,
+        )
+        out: dict[str, Cell] = {}
+        if "pair_kind" in table.columns:
+            out["pair_kind"] = row.get("pair_kind", "")
+        if "inside" in table.columns:
+            out["inside"] = row.get("inside", "")
+        out.update({c: row.get(c, "") for c in _DUP_PAIR_COLUMNS})
+        out["shared_spans"] = _preview(str(row.get("shared_spans") or ""))
+        if across:
+            out["website_a"] = websites.get(a, "")
+            out["website_b"] = websites.get(b, "")
+        out[VERDICT_COLUMN] = verdict.value
+        out[REASON_COLUMN] = verdict.reason
+        rows.append(out)
+    rows.sort(
+        key=lambda r: (
+            _VERDICT_ORDER.get(str(r[VERDICT_COLUMN]), 4),
+            -float(str(r.get("jaccard_pct") or 0)),
+        )
+    )
+    columns = list(rows[0]) if rows else [*_DUP_PAIR_COLUMNS, VERDICT_COLUMN, REASON_COLUMN]
+    return Table(
+        name=table.name,
+        columns=columns,
+        rows=rows,
+        wrap_columns=frozenset({"shared_spans", REASON_COLUMN}),
+        widths={
+            "url_a": 55,
+            "url_b": 55,
+            "shared_spans": 70,
+            "inside": 22,
+            "pair_kind": 22,
+            VERDICT_COLUMN: 22,
+            REASON_COLUMN: 70,
+        },
+    )
+
+
+def _review_groups(table: Table, pairs: Table) -> Table:
+    """Each group gets the most common first review of the pairs inside it."""
+    members: dict[str, set[str]] = defaultdict(set)
+    for row in table.rows:
+        members[str(row["group_id"])].add(str(row["url"]))
+    verdicts: dict[str, Counter[tuple[str, str]]] = defaultdict(Counter)
+    group_of = {url: g for g, urls in members.items() for url in urls}
     for row in pairs.rows:
-        row["shared_spans"] = _preview(str(row.get("shared_spans") or ""))
-    groups = _with_websites(r2a_table(overlap), websites, pairs=False)
-    pairs.name, groups.name = "Duplicate pages (80%+)", "Duplicate groups (80%+)"
-    across = sum(1 for r in pairs.rows if r["across_websites"] == "yes")
-    summary = {**overlap.summary(), "pairs_across_websites": across}
+        g = group_of.get(str(row["url_a"]))
+        if g is not None and g == group_of.get(str(row["url_b"])):
+            verdicts[g][(str(row[VERDICT_COLUMN]), str(row[REASON_COLUMN]))] += 1
+    rows: list[dict[str, Cell]] = []
+    for row in table.rows:
+        g = str(row["group_id"])
+        found = verdicts.get(g)
+        value, reason = (
+            max(found.items(), key=lambda item: (item[1], -_VERDICT_ORDER.get(item[0][0], 4)))[0]
+            if found
+            else (REVIEW, "Linked through other pages of the group; check the group as a whole")
+        )
+        rows.append(
+            {
+                "group_id": g,
+                "group_size": row["group_size"],
+                "url": row["url"],
+                "overlap_to_group_pct": row["overlap_to_group_pct"],
+                "shared_block_count": row["shared_block_count"],
+                VERDICT_COLUMN: value,
+                REASON_COLUMN: reason,
+            }
+        )
+    return Table(
+        name=table.name,
+        columns=[
+            "group_id",
+            "group_size",
+            "url",
+            "overlap_to_group_pct",
+            "shared_block_count",
+            VERDICT_COLUMN,
+            REASON_COLUMN,
+        ],
+        rows=rows,
+        wrap_columns=frozenset({REASON_COLUMN}),
+        widths={"url": 70, VERDICT_COLUMN: 22, REASON_COLUMN: 70},
+    )
+
+
+def _add_wording_pairs(
+    strong: Table,
+    others: Sequence[Table],
+    wording: Sequence[SemanticPair],
+    facts: Mapping[str, PageFacts],
+) -> int:
+    """Pairs the similarity check found with the same wording, missing from every sheet."""
+    listed = {
+        frozenset((str(r["url_a"]), str(r["url_b"]))) for t in (strong, *others) for r in t.rows
+    }
+    added = 0
+    for pair in wording:
+        key = frozenset((pair.a, pair.b))
+        if key in listed:
+            continue
+        listed.add(key)
+        verdict = duplication_verdict(
+            _facts(facts, pair.a), _facts(facts, pair.b), band="meaning_check"
+        )
+        same = f", same-text ratio {pair.same_text}" if pair.same_text is not None else ""
+        row: dict[str, Cell] = dict.fromkeys(strong.columns, "")
+        row.update(
+            {
+                "url_a": pair.a,
+                "url_b": pair.b,
+                "shared_spans": (
+                    f"The same wording, found by the similarity check ({pair.why}; word "
+                    f"overlap {pair.overlap}{same}). The five-word phrase check did not list "
+                    "this pair (a thin page, or text the scrape marked as page furniture)."
+                ),
+                VERDICT_COLUMN: verdict.value,
+                REASON_COLUMN: verdict.reason,
+            }
+        )
+        strong.rows.append(row)
+        added += 1
+    strong.rows.sort(
+        key=lambda r: (
+            _VERDICT_ORDER.get(str(r[VERDICT_COLUMN]), 4),
+            -float(str(r.get("jaccard_pct") or 0)),
+        )
+    )
+    return added
+
+
+def _duplication_tables(
+    records: Iterable[UrlRecord],
+    websites: dict[str, str],
+    standing: StandingText | None = None,
+    facts: Mapping[str, PageFacts] | None = None,
+) -> tuple[list[Table], dict[str, object]]:
+    """The four duplication sheets with a first review; standing text left out first."""
+    drop = standing.is_boilerplate if standing is not None else None
+    facts = facts or {}
+    overlap = find_overlaps(records, drop=drop)
+    pairs_raw = r2b_table(overlap)
+    groups_raw = r2a_table(overlap)
+    summary = {**overlap.summary()}
     summary.pop("skipped", None)
 
     # 50-80%: the same measure one band lower, without the pairs already listed above.
-    wide = find_overlaps(records, OverlapConfig(threshold=PARTIAL_LOW))
+    wide = find_overlaps(records, OverlapConfig(threshold=PARTIAL_LOW), drop=drop)
     wide.pairs = [p for p in wide.pairs if p.jaccard < STRICT_DUPLICATE]
-    partial = _with_websites(r2b_table(wide), websites, pairs=True)
-    for row in partial.rows:
-        row["shared_spans"] = _preview(str(row.get("shared_spans") or ""))
-    partial.name = "Partial overlap (50-80%)"
-    _mark_kinds(partial)
+    partial_raw = r2b_table(wide)
+    _mark_kinds(partial_raw)
 
     # A short page inside a longer one: containment 80%+, overall overlap under 50%.
-    inside = find_overlaps(records, OverlapConfig(metric="containment", threshold=CONTAINED_MIN))
-    inside.pairs = [p for p in inside.pairs if p.jaccard < PARTIAL_LOW]
-    contained = _with_websites(r2b_table(inside), websites, pairs=True)
-    for row, pair in zip(contained.rows, _sorted_like(contained.rows, inside.pairs), strict=True):
-        row["shared_spans"] = _preview(str(row.get("shared_spans") or ""))
-        row["inside"] = _inside_words(pair)
-    contained.columns = ["inside", *contained.columns]
-    contained.rows.sort(
-        key=lambda r: (
-            -max(
-                float(str(r.get("containment_a_in_b_pct") or 0)),
-                float(str(r.get("containment_b_in_a_pct") or 0)),
-            )
-        )
+    inside = find_overlaps(
+        records, OverlapConfig(metric="containment", threshold=CONTAINED_MIN), drop=drop
     )
+    inside.pairs = [p for p in inside.pairs if p.jaccard < PARTIAL_LOW]
+    contained_raw = r2b_table(inside)
+    by_urls = {(p.a.url, p.b.url): p for p in inside.pairs}
+    for row in contained_raw.rows:
+        row["inside"] = _inside_words(by_urls[(str(row["url_a"]), str(row["url_b"]))])
+    contained_raw.columns = ["inside", *contained_raw.columns]
+    _mark_kinds(contained_raw)
+
+    pairs = _review_pairs(pairs_raw, facts, "strong", websites)
+    pairs.name = "Duplicate pages (80%+)"
+    groups = _review_groups(groups_raw, pairs)
+    groups.name = "Duplicate groups (80%+)"
+    partial = _review_pairs(partial_raw, facts, "partial", websites)
+    partial.name = "Partial overlap (50-80%)"
+    contained = _review_pairs(contained_raw, facts, "contained", websites)
     contained.name = "Contained pages (80%+ inside)"
-    _mark_kinds(contained)
+    summary["pairs_across_websites"] = sum(
+        1 for r in pairs.rows if r.get("website_a", "") != r.get("website_b", "")
+    )
     summary["partial_pairs_50_80"] = len(partial.rows)
     summary["partial_pairs_press_template"] = sum(
-        1 for r in partial.rows if r["pair_kind"] == PRESS_PAIR
+        1 for r in partial.rows if r.get("pair_kind") == PRESS_PAIR
     )
     summary["contained_pairs"] = len(contained.rows)
-    notes = Table(
-        name="How to read",
-        columns=["Item", "Meaning"],
-        rows=[{"Item": k, "Meaning": v} for k, v in _DUP_NOTES],
-        wrap_columns=frozenset({"Meaning"}),
-        widths={"Item": 30, "Meaning": 110},
-    )
-    return [pairs, groups, partial, contained, notes], summary
-
-
-PRESS_PAIR = "press releases (shared template)"
-CONTENT_PAIR = "content"
+    summary["standing_text_left_out"] = drop is not None
+    return [pairs, groups, partial, contained], summary
 
 
 def _mark_kinds(table: Table) -> None:
-    """A first column telling content pairs from press releases sharing a template.
-
-    Two news or press pages (announcements, distribution notices) share boilerplate by
-    design; they are listed after the content pairs, never left out.
-    """
+    """A first column telling content pairs from press releases sharing a template."""
     for row in table.rows:
         both_press = is_time_bound_url(str(row.get("url_a", ""))) and is_time_bound_url(
             str(row.get("url_b", ""))
         )
         row["pair_kind"] = PRESS_PAIR if both_press else CONTENT_PAIR
-    table.rows.sort(key=lambda r: r["pair_kind"] == PRESS_PAIR)  # stable: order kept within
     table.columns = ["pair_kind", *[c for c in table.columns if c != "pair_kind"]]
 
 
-STRICT_DUPLICATE = 0.8
-PARTIAL_LOW = 0.5
-CONTAINED_MIN = 0.8
-
-
-def _sorted_like(
-    rows: Sequence[dict[str, Cell]], pairs: Sequence[OverlapPair]
-) -> list[OverlapPair]:
-    """The pairs in the order `_with_websites` left the rows."""
-    by_urls = {(p.a.url, p.b.url): p for p in pairs}
-    return [by_urls[(str(r["url_a"]), str(r["url_b"]))] for r in rows]
+def _verdict_counts(tables: Sequence[Table]) -> dict[str, dict[str, int]]:
+    """First-review counts per sheet, for the manifest."""
+    out: dict[str, dict[str, int]] = {}
+    for table in tables:
+        if VERDICT_COLUMN in table.columns:
+            out[table.name] = dict(Counter(str(r[VERDICT_COLUMN]) for r in table.rows))
+    return out
 
 
 def _inside_words(pair: OverlapPair) -> str:
@@ -654,11 +893,13 @@ def build_project_reports(
     now: datetime | None = None,
     semantic: bool | None = None,
     embedder: Embedder | None = None,
+    seo: SeoContext | None = None,
 ) -> ProjectReport:
     """Build a project bundle from the latest finished scrape of each website.
 
     `semantic` (default: the `CP_SEMANTIC_ENABLED` setting) adds the semantic similarity
-    workbook, scored with `embedder` (default: the best meaning model available).
+    workbook, scored with `embedder` (default: the best meaning model available). `seo`
+    replaces the project's own search figures (default: theme map and page report).
     Raises `ValueError` when no client website has a finished scrape.
     """
     project = store.get(project_id)
@@ -681,21 +922,19 @@ def build_project_reports(
         records, websites = _load(clients)
         topics = find_topics(facts_from_records(records, websites))
         _write_topics(tmp, prefix, topics, used)
-        dup_sheets, duplication = _duplication_tables(records, websites)
-        dup_xlsx = tmp / f"{prefix}_duplication.xlsx"
-        write_xlsx(dup_xlsx, [*dup_sheets, _sources_table(used)])
-        add_header_comments(
-            dup_xlsx,
-            {
-                "Duplicate pages (80%+)": DUPLICATION_PAGES_COMMENTS,
-                "Duplicate groups (80%+)": DUPLICATION_GROUPS_COMMENTS,
-            },
-        )
-        duplication["project_report"] = _write_project_report(
-            tmp / f"{prefix}_project_report.xlsx", clients, records
+        # Disclaimers, about-us paragraphs, sign-up text: every version, found once and used
+        # by all three reports (left out of similarity and duplication, labelled in statements).
+        standing = find_standing_text(page_paragraphs(records))
+        stamps = _load_stamps(clients)
+        facts = _page_facts(records, stamps)
+        dup_sheets, duplication = _duplication_tables(records, websites, standing, facts)
+        listed = frozenset(
+            frozenset((str(r["url_a"]), str(r["url_b"])))
+            for t in (dup_sheets[0], *dup_sheets[2:])
+            for r in t.rows
         )
         semantic_started = time.monotonic()
-        semantic_summary = _build_semantic(
+        semantic_summary, wording = _build_semantic(
             tmp,
             prefix,
             project_id,
@@ -704,15 +943,43 @@ def build_project_reports(
             websites,
             enabled=semantic,
             embedder=embedder,
-            seo=seo_context(store, project_id),
+            seo=seo if seo is not None else seo_context(store, project_id),
+            standing=standing,
+            project_name=project.name,
+            listed=listed,
         )
         if "skipped" not in semantic_summary:
             eta_book(store.root).record(
                 "semantic_workbook", time.monotonic() - semantic_started, len(records)
             )
+        added = _add_wording_pairs(dup_sheets[0], dup_sheets[2:], wording, facts)
+        duplication["pairs_added_from_similarity"] = added
+        duplication["first_review"] = _verdict_counts(dup_sheets)
+        duplication["standing_text_sections"] = len(standing.families)
+        dup_xlsx = tmp / f"{prefix}_duplication.xlsx"
+        write_xlsx(dup_xlsx, dup_sheets)
+        dup_note = _finish(
+            dup_xlsx,
+            duplication_guide(
+                project.name, len(records), _finished_label(clients), standing, added
+            ),
+        )
+        if dup_note:
+            duplication["workbook_note"] = dup_note
+        duplication["project_report"] = _write_project_report(
+            tmp / f"{prefix}_project_report.xlsx", clients, records
+        )
 
         statements_summary = _build_statements(
-            tmp, prefix, project_id, clients, records, websites, embedder=embedder
+            tmp,
+            prefix,
+            project_id,
+            clients,
+            records,
+            websites,
+            embedder=embedder,
+            standing=standing,
+            project_name=project.name,
         )
 
         competitor_counts: dict[str, object] = {}

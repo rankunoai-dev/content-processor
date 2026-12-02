@@ -356,12 +356,13 @@ def test_project_bundle_reads_the_client_websites_only(tmp_path: Path):
         "How to read",
         "Websites used",
     ]
-    assert _sheets(files["Insurer_audit_duplication.xlsx"])[:5] == [
+    assert _sheets(files["Insurer_audit_duplication.xlsx"]) == [
+        "Summary",
+        "Logic used",
         "Duplicate pages (80%+)",
         "Duplicate groups (80%+)",
         "Partial overlap (50-80%)",
         "Contained pages (80%+ inside)",
-        "How to read",
     ]
     assert _sheets(files["Insurer_audit_project_report.xlsx"]) == [
         "Pages",

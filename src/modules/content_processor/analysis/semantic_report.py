@@ -9,13 +9,26 @@ from __future__ import annotations
 import json
 import re
 import unicodedata
+from collections import Counter
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any
 from urllib.parse import urlsplit
 
+from src.modules.content_processor.analysis.review import (
+    FALSE,
+    LOW,
+    REASON_COLUMN,
+    REVIEW,
+    SEMANTIC_RULES,
+    VERDICT_COLUMN,
+    VERDICTS,
+    WORTH,
+    semantic_verdict,
+)
 from src.modules.content_processor.analysis.semantic import (
+    TIER_ORDER,
     SemanticPage,
     SemanticPair,
     SemanticResult,
@@ -23,6 +36,7 @@ from src.modules.content_processor.analysis.semantic import (
     overlap_reading,
     words_of,
 )
+from src.modules.content_processor.export.review_book import BookGuide, SheetGuide
 from src.modules.content_processor.export.tabular import Cell, Table, expand_split_column
 
 __all__ = [
@@ -37,7 +51,9 @@ __all__ = [
     "join_key",
     "pair_seo",
     "read_tables",
+    "semantic_guide",
     "semantic_tables",
+    "wording_duplicates",
     "write_tables",
 ]
 
@@ -449,93 +465,60 @@ def pair_seo(
 METHOD_ROWS: tuple[tuple[str, str], ...] = (
     (
         "What this is",
-        "Pages that say the same thing, scored by meaning rather than by shared wording. "
-        "Two pages can score high with none of the same sentences (a rewrite, or two pages "
-        "on one topic), and two pages that only share a template do not.",
+        "Pages that say the same thing in different words, scored by meaning rather than by "
+        "shared wording. Pages that share the same wording are in the duplication report, "
+        "not here.",
     ),
     (
-        "Step 1: furniture removed",
-        "A paragraph that appears on many pages (menus, footers, disclaimers, sign-up "
-        "blocks) is site furniture and is dropped before any score. Whole-page scores "
-        "would otherwise put two unrelated press releases at about 0.90. Repeated text that "
-        "stays inside one section of the website is listed on the Repeated blocks sheet.",
+        "Step 1: standing text removed",
+        "Sections a website repeats on purpose are taken out of every page before any score: "
+        "disclaimers and disclosures, issuer statements, the 'About the company' paragraph of "
+        "press releases, sign-up and consent text, program terms, related-article links, "
+        "menus. Every version of such a section counts, not only exact copies (a year, an "
+        "amount or one sentence may differ). Two pages are never paired because of them. "
+        "The Standing text removed sheet lists what was taken out.",
     ),
     (
         "Step 2: three numbers per pair",
-        "Meaning score: how close the two pages' own content is in meaning (0 to 1; the "
-        "cosine of their mean paragraph vectors). Word overlap: the share of words the two "
-        "pages have in common (Jaccard). Same-text ratio: how much of the text is literally "
-        "the same (only computed where it can matter). Coverage: how much of each page's own "
-        "content has a matching paragraph on the other page.",
+        "Meaning score: how close the two pages' own content is in meaning (0 to 1). Word "
+        "overlap: the share of words the two pages have in common. Coverage: how much of "
+        "each page's own content has a matching paragraph on the other page.",
     ),
     (
-        "Matching passages (the evidence)",
-        "For each pair, the paragraphs that say the same thing on both pages, matched by "
-        "meaning (paragraph score 0.75 or more), each paragraph used once, best first. On "
-        "Similar content, Passages on A and Passages on B list them in page order, separated "
-        "by ' ... ' (at most 12; the count says how many matched). The Matching passages "
-        "sheet has one row per paragraph pair with its score and Wording: same wording, "
-        "partly reworded, or reworded (same meaning), the last being what word-matching "
-        "tools miss. Identical pairs are the same text throughout and list no passages.",
+        "Step 3: same wording sent to the duplication report",
+        "A pair with the same text (Identical), or sharing most of its words (word overlap "
+        "0.60 or more), is a wording duplicate: it is listed in the duplication report "
+        "(added there if the five-word phrase check missed it), not here.",
     ),
     (
-        "Step 3: recurring series set aside",
-        "Pages with the same title once dates, numbers and amounts are replaced (monthly "
-        "declarations, the same notice for several funds) are a recurring series. Their pairs "
-        "are on the Recurring series sheet with the series' typical scores and never count as "
-        "duplicate content, unless the text is literally the same on the same date.",
-    ),
-    (
-        "Step 4: evidence for Copy and High",
-        "A Copy or High pair is kept only when the pages share most of their words (overlap "
-        "0.60 or more) or at least half of each page's own content has a matching paragraph "
-        "on the other page (coverage 0.50). Pairs between two different recurring templates "
-        "(a monthly declaration and a fund notice) are set aside: they share a subject by "
-        "design, not content.",
+        "Step 4: recurring series and templates set aside",
+        "Pages with the same title once dates, numbers and amounts are replaced (monthly fund "
+        "notices, the same notice for several funds) are a recurring series and are never "
+        "paired here. A High or Copy pair needs paragraph evidence: most words in common, or "
+        "half of each page matching paragraph by paragraph.",
     ),
     (
         "Tiers (meaning score on own content)",
-        "Identical: the same text (same-text ratio 0.97 or more). Copy: 0.95 to 1.00, the same "
-        "content with small changes. High: 0.85 to 0.95, the same content said again, with "
-        "other words or other figures. Moderate: 0.70 to 0.85, the same topic with different "
-        "content: pages that should point to each other or share a hub, not be merged. Below "
-        "0.70 is not reported. A typical pair of unrelated editorial pages scores about 0.5.",
+        "Copy: 0.95 or more, the same content with small changes. High: 0.85 to 0.95, the "
+        "same content said again in other words. Moderate: 0.70 to 0.85, the same topic with "
+        "different content (pages to link, not merge). Below 0.70 is not reported.",
     ),
     (
-        "Word overlap, read alongside",
-        "0.80 or more: copy-level. 0.40 to 0.80: a shared template or heavy reuse. Below 0.25: "
-        "normal for unrelated pages. A Moderate or High meaning score with low word overlap is "
-        "the case word-matching tools miss.",
-    ),
-    (
-        "SEO columns on each pair",
-        "Canonical status: whether one page already names the other as its canonical "
-        "(consolidated on purpose) or both stand on their own (competing). Indexable: a page "
-        "marked noindex cannot compete in search. H1 A / B and Title overlap (shared words "
-        "of the two titles without the brand suffix): 0.80 or more, or the same H1, means "
-        "both pages target the same search. Page type and Funnel stage (learn, compare, "
-        "decide ... from the theme map): a guide and a product page on one subject serve "
-        "different searches and are differentiated, never merged. When search or GA4 data "
-        "is in the project, each page's keywords, position, visits, clicks and conversions "
-        "are shown.",
+        "Matching passages (the evidence)",
+        "For each pair, the paragraphs that say the same thing on both pages (paragraph "
+        "score 0.75 or more, each paragraph used once, best first), with their wording: same "
+        "wording, partly reworded, or reworded (same meaning).",
     ),
     (
         "Survivor and SEO action",
         "The page to keep: the canonical already chosen, else the page open to search, else "
-        "the one with more GA4 conversions, Search Console clicks, estimated visits, ranking "
-        "keywords or internal links (the first that differs), else the one with more own "
-        "content. The action follows: keep (already canonicalised), 301 (Identical or Copy), "
-        "merge or rewrite (High), link, do not merge (Moderate or different intent). "
-        "'Urgent' marks pairs whose titles or H1s target the same search.",
+        "the one with more Search Console clicks (or other search figures), else the one "
+        "with more own content.",
     ),
     (
-        "Caveats",
-        "Scores are not percentages of shared text: 0.82 means the two pages' own content "
-        "points in nearly the same direction, not that 82% is the same. The tiers hold only "
-        "after furniture removal; whole-page scores inflate unrelated pages. Pages with fewer "
-        "than 40 words of own content (tables, forms, short notices) are compared on their "
-        "whole text only. The embedding model reads a limited window per paragraph, so very "
-        "long paragraphs are judged by their start.",
+        "First review",
+        "Every row gets a first verdict and a reason by the rules in Part 3. Yellow rows "
+        "need an analyst: the rules could not decide alone.",
     ),
 )
 
@@ -543,21 +526,25 @@ METHOD_ROWS: tuple[tuple[str, str], ...] = (
 PASSAGE_SEPARATOR = " ... "
 """Between two matching passages of one page in a single cell."""
 
+WORDING_OVERLAP = 0.6
+"""A pair sharing this much of its words is a wording duplicate (the duplication report)."""
 
-def _passage_cells(pair: SemanticPair) -> dict[str, Cell]:
-    """The matching passages of a pair: how many, and each side's text joined with ' ... '."""
-    if pair.tier == "Identical":
-        note = "the whole page is the same text"
-        return {"Matching passages": None, "Passages on A": note, "Passages on B": note}
-    if not pair.passages:
-        return {"Matching passages": 0, "Passages on A": "", "Passages on B": ""}
-    extra = pair.passages_total - len(pair.passages)
-    more = f"{PASSAGE_SEPARATOR}(+{extra} weaker matches not listed)" if extra > 0 else ""
-    return {
-        "Matching passages": pair.passages_total,
-        "Passages on A": PASSAGE_SEPARATOR.join(m.text_a for m in pair.passages) + more,
-        "Passages on B": PASSAGE_SEPARATOR.join(m.text_b for m in pair.passages) + more,
-    }
+
+def is_wording_duplicate(pair: SemanticPair, a: SemanticPage, b: SemanticPage) -> bool:
+    """The pair shares its wording: it belongs in the duplication report, not here."""
+    return (
+        pair.tier == "Identical"
+        or pair.overlap >= WORDING_OVERLAP
+        or (pair.same_text is not None and pair.same_text >= 0.9)
+        or _broken(a)
+        or _broken(b)
+    )
+
+
+def wording_duplicates(result: SemanticResult) -> list[SemanticPair]:
+    """The pairs the similarity check found with the same wording (for the duplication report)."""
+    by_url = {p.url: p for p in result.pages}
+    return [p for p in result.duplicates if is_wording_duplicate(p, by_url[p.a], by_url[p.b])]
 
 
 def _split_long(table: Table, *columns: str) -> Table:
@@ -570,12 +557,29 @@ def _split_long(table: Table, *columns: str) -> Table:
     return table
 
 
-def _page_rows(pages: Sequence[SemanticPage], series_names: Mapping[str, str]) -> Table:
+def _has_gsc(seo: SeoContext | None) -> bool:
+    return seo is not None and any(
+        p.gsc_clicks is not None or p.gsc_impressions is not None for p in seo.pages.values()
+    )
+
+
+def _figure(value: float | None) -> Cell:
+    return "" if value is None else value
+
+
+def _page_rows(
+    pages: Sequence[SemanticPage], series_names: Mapping[str, str], seo: SeoContext | None
+) -> Table:
+    gsc = _has_gsc(seo)
     rows: list[dict[str, Cell]] = []
     for p in sorted(pages, key=lambda p: p.url):
-        rows.append(
+        row: dict[str, Cell] = {"URL": p.url}
+        if gsc and seo is not None:
+            found = seo.page(p.url)
+            row["GSC clicks (3 months)"] = _figure(found.gsc_clicks if found else None)
+            row["GSC impressions (3 months)"] = _figure(found.gsc_impressions if found else None)
+        row.update(
             {
-                "URL": p.url,
                 "Website": p.website,
                 "Title": p.title,
                 "Page type": p.page_type,
@@ -584,7 +588,7 @@ def _page_rows(pages: Sequence[SemanticPage], series_names: Mapping[str, str]) -
                 "Published": p.published,
                 "Captured words": p.captured_words,
                 "Own words": p.own_words,
-                "Furniture words": p.furniture_words,
+                "Standing text words": p.furniture_words,
                 "Thin (whole text only)": "yes" if p.thin else "no",
                 "Robots meta": p.robots_meta,
                 "Canonical is itself": ""
@@ -593,6 +597,7 @@ def _page_rows(pages: Sequence[SemanticPage], series_names: Mapping[str, str]) -
                 "Placeholder text": "yes" if p.placeholder else "no",
             }
         )
+        rows.append(row)
     return Table(
         name="All pages",
         columns=list(rows[0]) if rows else ["URL"],
@@ -601,261 +606,195 @@ def _page_rows(pages: Sequence[SemanticPage], series_names: Mapping[str, str]) -
     )
 
 
-def semantic_tables(result: SemanticResult, seo: SeoContext | None = None) -> list[Table]:
-    """Every sheet of the workbook, Summary first.
+SIMILAR_COLUMNS: tuple[str, ...] = (
+    "Tier",
+    "SEO action",
+    "Survivor URL",
+    "URL A",
+    "URL B",
+    "Title A",
+    "Title B",
+    "Meaning score",
+    "Word overlap",
+    "Overlap reading",
+    "Coverage A",
+    "Coverage B",
+    "Matching passages",
+    "Why",
+    "Canonical status",
+    "Indexable",
+    "GSC clicks A (3 months)",
+    "GSC impressions A (3 months)",
+    "GSC clicks B (3 months)",
+    "GSC impressions B (3 months)",
+    "H1 A",
+    "H1 B",
+    "Title overlap",
+    "Same title or H1 target",
+    "Page type A",
+    "Page type B",
+    "Intent check",
+    "Why this survivor",
+    VERDICT_COLUMN,
+    REASON_COLUMN,
+)
 
-    `seo` adds each page's funnel stage and search, analytics and link figures to the
-    pairs, and chooses the survivor by them.
+
+def _standing_rows(result: SemanticResult) -> Table:
+    """What was taken out before scoring: one row per standing-text family or repeated line."""
+    rows: list[dict[str, Cell]] = []
+    seen: set[int] = set()
+    standing = result.standing
+    for paragraph, count in result.furniture:
+        family = standing.family(paragraph) if standing is not None else None
+        if family is not None:
+            if family.family_id in seen:
+                continue
+            seen.add(family.family_id)
+            rows.append(
+                {
+                    "Kind": family.kind,
+                    "Text (most common version)": family.text,
+                    "Versions": len(family.versions),
+                    "On pages": family.pages,
+                    "Example page": family.example_url,
+                }
+            )
+        else:
+            rows.append(
+                {
+                    "Kind": "repeated word for word on many pages",
+                    "Text (most common version)": paragraph,
+                    "Versions": 1,
+                    "On pages": count,
+                    "Example page": "",
+                }
+            )
+    rows.sort(key=lambda r: (-int(str(r["On pages"])), str(r["Kind"])))
+    return Table(
+        name="Standing text removed",
+        columns=["Kind", "Text (most common version)", "Versions", "On pages", "Example page"],
+        rows=rows,
+        wrap_columns=frozenset({"Text (most common version)"}),
+        widths={"Kind": 30, "Text (most common version)": 100, "Example page": 50},
+    )
+
+
+def semantic_tables(
+    result: SemanticResult,
+    seo: SeoContext | None = None,
+    listed: frozenset[frozenset[str]] = frozenset(),
+) -> list[Table]:
+    """Every sheet of the workbook, Summary first (the JSON sidecar keeps them all).
+
+    `listed` holds the URL pairs of the duplication report: a pair found there by its
+    wording is never repeated here.
+
+    Pairs with the same wording (`is_wording_duplicate`) are left to the duplication
+    report. `seo` adds Search Console figures and chooses the survivor by them.
     """
     by_url = {p.url: p for p in result.pages}
     series_names = {s.series_id: s.name for s in result.series}
-    counts = result.tier_counts()
-    summary_rows: list[dict[str, Cell]] = [
-        {"Item": "Pages read", "Value": len(result.pages)},
-        {"Item": "Pages compared by meaning", "Value": sum(1 for p in result.pages if not p.thin)},
-        {
-            "Item": "Thin pages (compared on whole text only)",
-            "Value": sum(1 for p in result.pages if p.thin),
-        },
-        {"Item": "Furniture paragraphs removed", "Value": len(result.furniture)},
-        {"Item": "Identical pairs", "Value": counts["Identical"]},
-        {"Item": "Copy pairs (0.95+)", "Value": counts["Copy"]},
-        {"Item": "High pairs (0.85 to 0.95)", "Value": counts["High"]},
-        {"Item": "Moderate pairs (0.70 to 0.85, topic hubs)", "Value": counts["Moderate"]},
-        {"Item": "Topic hubs", "Value": len(result.hubs)},
-        {"Item": "Recurring series", "Value": len(result.series)},
-        {
-            "Item": "Pages in a recurring series",
-            "Value": sum(len(s.members) for s in result.series),
-        },
-        {"Item": "Series pairs set aside (not duplicates)", "Value": result.series_pairs},
-        {
-            "Item": "Pairs across two series or templates set aside",
-            "Value": result.cross_series_pairs,
-        },
-        {
-            "Item": "High-scoring pairs without paragraph evidence set aside",
-            "Value": result.unsupported_pairs,
-        },
-        {"Item": "Repeated blocks", "Value": len(result.repeated_blocks)},
-        {"Item": "Cut-off or ambiguous titles", "Value": len(result.flags.cut_off_titles)},
-        {"Item": "Pages hidden from search (noindex)", "Value": len(result.flags.noindex)},
-        {"Item": "Placeholder pages", "Value": len(result.flags.placeholders)},
-        {"Item": "Duplicate addresses", "Value": len(result.flags.duplicate_addresses)},
-        {"Item": "Embedding model", "Value": result.model},
-        {
-            "Item": "Paragraphs embedded this build / from cache",
-            "Value": f"{result.embedded} / {result.cached}",
-        },
-        {"Item": "Pair list capped", "Value": "yes" if result.capped else "no"},
-        {"Item": "Seconds", "Value": round(result.seconds, 1)},
+    gsc = _has_gsc(seo)
+    meaning = [
+        p
+        for p in result.duplicates
+        if not is_wording_duplicate(p, by_url[p.a], by_url[p.b])
+        and frozenset((p.a, p.b)) not in listed
     ]
-    summary = Table(
-        name="Summary",
-        columns=["Item", "Value"],
-        rows=summary_rows,
-        widths={"Item": 48, "Value": 40},
-    )
-
-    dup_rows: list[dict[str, Cell]] = []
+    moved = len(result.duplicates) - len(meaning)
+    # a same-topic pair with not one shared paragraph points the same way overall only:
+    # counted, not listed (nothing to link or fix)
+    kept = [p for p in meaning if p.tier != "Moderate" or p.passages_total > 0]
+    no_paragraph = len(meaning) - len(kept)
     group_best = survivor_groups(result.duplicates, by_url, seo)
-    for pair in result.duplicates:
+    dup_rows: list[dict[str, Cell]] = []
+    verdicts: Counter[str] = Counter()
+    for pair in kept:
         a, b = by_url[pair.a], by_url[pair.b]
-        dup_rows.append(
-            {
-                "Tier": pair.tier,
-                "SEO action": "",
-                "Survivor URL": "",
-                "URL A": pair.a,
-                "URL B": pair.b,
-                "Title A": a.title,
-                "Title B": b.title,
-                "Meaning score": pair.meaning,
-                "Word overlap": pair.overlap,
-                "Overlap reading": overlap_reading(pair.overlap),
-                "Same-text ratio": pair.same_text,
-                "Coverage A": pair.coverage_a,
-                "Coverage B": pair.coverage_b,
-                **_passage_cells(pair),
-                "Published A": a.published,
-                "Published B": b.published,
-                "Website A": a.website,
-                "Website B": b.website,
-                "Why": pair.why
-                + (f" (group of {pair.group_size} pages)" if pair.group_size else ""),
-                **pair_seo(
-                    pair,
-                    a,
-                    b,
-                    seo,
-                    # only when both pages are in the same group of copies
-                    group_best.get(pair.a)
-                    if group_best.get(pair.a) is group_best.get(pair.b)
-                    else None,
-                ),
-            }
+        seo_cells = pair_seo(
+            pair,
+            a,
+            b,
+            seo,
+            group_best.get(pair.a) if group_best.get(pair.a) is group_best.get(pair.b) else None,
         )
-    duplicates = Table(
+        verdict = semantic_verdict(
+            tier=pair.tier,
+            meaning=pair.meaning,
+            overlap=pair.overlap,
+            coverage_a=pair.coverage_a,
+            coverage_b=pair.coverage_b,
+            passages=pair.passages_total,
+            same_target=seo_cells["Same title or H1 target"] == "yes",
+            intent=str(seo_cells["Intent check"]),
+            canonical_status=str(seo_cells["Canonical status"]),
+            indexable=str(seo_cells["Indexable"]),
+            type_a=a.page_type,
+            type_b=b.page_type,
+        )
+        verdicts[verdict.value] += 1
+        row: dict[str, Cell] = {
+            "Tier": pair.tier,
+            "URL A": pair.a,
+            "URL B": pair.b,
+            "Title A": a.title,
+            "Title B": b.title,
+            "Meaning score": pair.meaning,
+            "Word overlap": pair.overlap,
+            "Overlap reading": overlap_reading(pair.overlap),
+            "Coverage A": pair.coverage_a,
+            "Coverage B": pair.coverage_b,
+            "Matching passages": pair.passages_total,
+            "Why": pair.why,
+            **seo_cells,
+            VERDICT_COLUMN: verdict.value,
+            REASON_COLUMN: verdict.reason,
+        }
+        if gsc and seo is not None:
+            for side, page in (("A", a), ("B", b)):
+                found = seo.page(page.url)
+                row[f"GSC clicks {side} (3 months)"] = _figure(found.gsc_clicks if found else None)
+                row[f"GSC impressions {side} (3 months)"] = _figure(
+                    found.gsc_impressions if found else None
+                )
+        dup_rows.append({c: row.get(c, "") for c in SIMILAR_COLUMNS if gsc or "GSC" not in c})
+    order = {WORTH: 0, REVIEW: 1, LOW: 2, FALSE: 3}
+    dup_rows.sort(
+        key=lambda r: (
+            order.get(str(r[VERDICT_COLUMN]), 4),
+            TIER_ORDER.get(str(r["Tier"]), 9),
+            -float(str(r["Meaning score"]) or 0),
+        )
+    )
+    columns = [c for c in SIMILAR_COLUMNS if gsc or "GSC" not in c]
+    similar = Table(
         name="Similar content",
-        columns=list(dup_rows[0]) if dup_rows else ["Tier", "URL A", "URL B"],
+        columns=columns,
         rows=dup_rows,
         wrap_columns=frozenset(
-            {
-                "SEO action",
-                "Why this survivor",
-                "Canonical status",
-                "Passages on A",
-                "Passages on B",
-            }
+            {"SEO action", "Why this survivor", "Canonical status", REASON_COLUMN}
         ),
         widths={
-            "Passages on A": 80,
-            "Passages on B": 80,
             "SEO action": 60,
             "URL A": 55,
             "URL B": 55,
             "Title A": 40,
             "Title B": 40,
-            "Why": 50,
+            "Why": 40,
             "H1 A": 36,
             "H1 B": 36,
-            "Canonical status": 36,
-            "Intent check": 36,
+            "Canonical status": 30,
+            "Intent check": 30,
             "Survivor URL": 55,
             "Why this survivor": 36,
+            VERDICT_COLUMN: 22,
+            REASON_COLUMN: 70,
         },
     )
-    canonicalised = sum(
-        1 for r in dup_rows if str(r.get("Canonical status", "")).startswith("Canonicalised")
-    )
-    competing = sum(
-        1
-        for r in dup_rows
-        if str(r.get("Canonical status", "")).startswith("Competing")
-        and r.get("Indexable") == "both indexable"
-    )
-    summary.rows.extend(
-        [
-            {"Item": "Pairs already canonicalised (consolidated)", "Value": canonicalised},
-            {"Item": "Competing pairs (both indexable, not canonicalised)", "Value": competing},
-            {
-                "Item": "Pairs with the same title or H1 target",
-                "Value": sum(1 for r in dup_rows if r.get("Same title or H1 target") == "yes"),
-            },
-            {
-                "Item": "Pairs with different intent (differentiate, do not merge)",
-                "Value": sum(
-                    1 for r in dup_rows if str(r.get("Intent check", "")).startswith("Different")
-                ),
-            },
-            {
-                "Item": "Search and analytics figures used",
-                "Value": (seo.source if seo and seo.source else "")
-                or "none in the project: survivors chosen by canonical, indexing and content",
-            },
-        ]
-    )
 
-    hub_rows: list[dict[str, Cell]] = [
-        {
-            "Hub": h.label,
-            "Pages": len(h.members),
-            "Pairs": h.pairs,
-            "Median meaning score": h.median_meaning,
-            "Page URLs": "\n".join(h.members),
-            "Page titles": "\n".join(by_url[u].title for u in h.members),
-        }
-        for h in result.hubs
-    ]
-    hubs = Table(
-        name="Topic hubs",
-        columns=["Hub", "Pages", "Pairs", "Median meaning score", "Page URLs", "Page titles"],
-        rows=hub_rows,
-        wrap_columns=frozenset({"Page URLs", "Page titles"}),
-        widths={"Hub": 30, "Page URLs": 70, "Page titles": 60},
-    )
-
-    series_rows: list[dict[str, Cell]] = [
-        {
-            "Series": s.name,
-            "Pages": len(s.members),
-            "First published": s.first_published,
-            "Last published": s.last_published,
-            "Pairs": s.pairs,
-            "Median meaning score": s.median_meaning,
-            "Median word overlap": s.median_overlap,
-            "Page URLs": "\n".join(s.members),
-        }
-        for s in result.series
-    ]
-    series = Table(
-        name="Recurring series",
-        columns=list(series_rows[0]) if series_rows else ["Series", "Pages"],
-        rows=series_rows,
-        wrap_columns=frozenset({"Page URLs"}),
-        widths={"Series": 60, "Page URLs": 70},
-    )
-
-    block_rows: list[dict[str, Cell]] = [
-        {
-            "Text": r.text,
-            "Words": r.words,
-            "Pages": len(r.pages),
-            "Confined to": r.confined_to,
-            "Removed before scoring": "yes" if r.removed_from_scoring else "no",
-            "Page URLs": "\n".join(r.pages),
-        }
-        for r in result.repeated_blocks
-    ]
-    blocks = Table(
-        name="Repeated blocks",
-        columns=["Text", "Words", "Pages", "Confined to", "Removed before scoring", "Page URLs"],
-        rows=block_rows,
-        wrap_columns=frozenset({"Text", "Page URLs"}),
-        widths={"Text": 80, "Confined to": 24, "Page URLs": 70},
-    )
-
-    flag_rows: list[dict[str, Cell]] = []
-    for url, reason in result.flags.cut_off_titles:
-        flag_rows.append({"Flag": "Cut-off or ambiguous title", "URL": url, "Detail": reason})
-    for url in result.flags.noindex:
-        flag_rows.append(
-            {"Flag": "Hidden from search (noindex)", "URL": url, "Detail": by_url[url].robots_meta}
-        )
-    for url in result.flags.placeholders:
-        flag_rows.append({"Flag": "Placeholder text", "URL": url, "Detail": by_url[url].title})
-    for a_url, b_url, ratio in result.flags.duplicate_addresses:
-        flag_rows.append(
-            {
-                "Flag": "Duplicate address",
-                "URL": a_url,
-                "Detail": f"same text as {b_url} (same-text ratio {ratio})",
-            }
-        )
-    flags = Table(
-        name="Flags",
-        columns=["Flag", "URL", "Detail"],
-        rows=flag_rows,
-        wrap_columns=frozenset({"Detail"}),
-        widths={"Flag": 30, "URL": 60, "Detail": 90},
-    )
-
-    furniture = Table(
-        name="Furniture removed",
-        columns=["Paragraph", "On pages"],
-        rows=[{"Paragraph": text, "On pages": count} for text, count in result.furniture],
-        wrap_columns=frozenset({"Paragraph"}),
-        widths={"Paragraph": 110},
-    )
-    method = Table(
-        name="Method",
-        columns=["Step", "Meaning"],
-        rows=[{"Step": k, "Meaning": v} for k, v in METHOD_ROWS],
-        wrap_columns=frozenset({"Meaning"}),
-        widths={"Step": 36, "Meaning": 120},
-    )
     passage_rows: list[dict[str, Cell]] = []
-    for pair in result.duplicates:
+    for pair in kept:
         for number, m in enumerate(pair.passages, 1):
             passage_rows.append(
                 {
@@ -887,21 +826,152 @@ def semantic_tables(result: SemanticResult, seo: SeoContext | None = None) -> li
         wrap_columns=frozenset({"Text on A", "Text on B"}),
         widths={"URL A": 50, "URL B": 50, "Text on A": 70, "Text on B": 70, "Wording": 22},
     )
-    summary.rows.append(
-        {"Item": "Matching passages listed (paragraph pairs)", "Value": len(passage_rows)}
+    counts = Counter(p.tier for p in kept)
+    review_rows: list[dict[str, Cell]] = [
+        {"Item": f"First review: {v}", "Value": verdicts.get(v, 0)} for v in VERDICTS
+    ]
+    standing = result.standing
+    summary_rows: list[dict[str, Cell]] = [
+        {"Item": "Pages read", "Value": len(result.pages)},
+        {"Item": "Pages compared by meaning", "Value": sum(1 for p in result.pages if not p.thin)},
+        {
+            "Item": "Thin pages (compared on whole text only)",
+            "Value": sum(1 for p in result.pages if p.thin),
+        },
+        {
+            "Item": "Standing-text sections recognised (disclaimers, about us, sign-up ...)",
+            "Value": len(standing.families) if standing is not None else 0,
+        },
+        {"Item": "Paragraphs taken out before scoring", "Value": len(result.furniture)},
+        {"Item": "Copy pairs (0.95+)", "Value": counts.get("Copy", 0)},
+        {"Item": "High pairs (0.85 to 0.95)", "Value": counts.get("High", 0)},
+        {"Item": "Moderate pairs (0.70 to 0.85, same topic)", "Value": counts.get("Moderate", 0)},
+        {
+            "Item": "Pairs with the same wording, listed in the duplication report instead",
+            "Value": moved,
+        },
+        {
+            "Item": "Same-topic pairs without one shared paragraph (counted, not listed)",
+            "Value": no_paragraph,
+        },
+        {"Item": "Recurring series (fund notices and the like)", "Value": len(result.series)},
+        {"Item": "Series pairs set aside (not duplicates)", "Value": result.series_pairs},
+        {
+            "Item": "Pairs across two series or templates set aside",
+            "Value": result.cross_series_pairs,
+        },
+        {
+            "Item": "High-scoring pairs without paragraph evidence set aside",
+            "Value": result.unsupported_pairs,
+        },
+        *review_rows,
+        {"Item": "Matching passages listed (paragraph pairs)", "Value": len(passage_rows)},
+        {"Item": "Embedding model", "Value": result.model},
+        {
+            "Item": "Search figures used",
+            "Value": (seo.source if seo and seo.source else "")
+            or "none in the project: survivors chosen by canonical, indexing and content",
+        },
+        {"Item": "Pair list capped", "Value": "yes" if result.capped else "no"},
+    ]
+    summary = Table(
+        name="Summary",
+        columns=["Item", "Value"],
+        rows=summary_rows,
+        widths={"Item": 60, "Value": 40},
+    )
+    method = Table(
+        name="Method",
+        columns=["Step", "Meaning"],
+        rows=[{"Step": k, "Meaning": v} for k, v in METHOD_ROWS],
+        wrap_columns=frozenset({"Meaning"}),
+        widths={"Step": 36, "Meaning": 120},
     )
     return [
         summary,
-        _page_rows(result.pages, series_names),
-        duplicates,
+        similar,
         _split_long(passage_sheet, "Text on A", "Text on B"),
-        _split_long(hubs, "Page URLs", "Page titles"),
-        _split_long(series, "Page URLs"),
-        _split_long(blocks, "Page URLs", "Text"),
-        flags,
-        furniture,
+        _page_rows(result.pages, series_names, seo),
+        _standing_rows(result),
         method,
     ]
+
+
+def semantic_guide(tables: Sequence[Table], project: str = "the client") -> BookGuide:
+    """What the semantic workbook's Summary and Logic used sheets say."""
+    by_name = {t.name: t for t in tables}
+    facts = [(str(r["Item"]), r["Value"]) for r in by_name["Summary"].rows]
+    value = dict(facts)
+    pages = value.get("Pages read", 0)
+    moved = value.get("Pairs with the same wording, listed in the duplication report instead", 0)
+    return BookGuide(
+        title=f"{project} website: similar content check, in plain English",
+        does=(
+            f"We read {pages} pages and compared every page with every other page by meaning: "
+            "pages that say the same thing in different words, which a word-matching check "
+            "misses. Disclaimers, the 'About us' paragraph of press releases, sign-up text "
+            "and other sections meant to repeat were taken out first, so no pair is formed "
+            f"because of them. {moved} pairs that share the same wording are in the "
+            "duplication report instead."
+        ),
+        point=(
+            "Most rows are two pages on one subject (blue, low priority: link them). Green "
+            "rows say the same content twice and are worth merging or rewriting. Yellow rows "
+            "need an analyst: the rules could not decide alone. Grey rows are already handled "
+            "or have no shared paragraph."
+        ),
+        recommend=(
+            "Start with the green rows on Similar content: merge the page into the Survivor "
+            "URL and 301 it, or rewrite it for its own intent. Then read the yellow rows. "
+            "Matching passages shows the paragraphs behind each pair."
+        ),
+        sheets=[
+            SheetGuide(
+                "Similar content",
+                "Pairs of pages that say the same thing in other words (Copy, High) or cover "
+                "the same topic (Moderate), each with an SEO action and a first review.",
+                "A pair of pages close in meaning",
+                SIMILAR_CONTENT_COMMENTS,
+                "Meaning score on each page's own content (standing text out); wording "
+                "duplicates sent to the duplication report; first review by the rules below.",
+            ),
+            SheetGuide(
+                "Matching passages",
+                "The paragraphs behind each pair: what page A says and where page B says the "
+                "same, with their score and how reworded they are.",
+                "A paragraph of page A and the paragraph of page B that says the same",
+                PASSAGE_COMMENTS,
+                "Paragraph pairs scoring 0.75 or more, each paragraph used once.",
+                verdicts=False,
+            ),
+        ],
+        reference=[
+            ("All pages", "Every page read, with its words, own content and search figures."),
+            (
+                "Standing text removed",
+                "Sections meant to repeat, taken out before any score (every version counted).",
+            ),
+        ],
+        method=METHOD_ROWS,
+        rules=SEMANTIC_RULES,
+        facts=facts,
+    )
+
+
+PASSAGE_COMMENTS: dict[str, str] = {
+    "Tier": "The pair's tier (Copy, High, Moderate).",
+    "URL A": "First page of the pair.",
+    "URL B": "Second page of the pair.",
+    "Passage": "Number of the passage within the pair (page A's reading order).",
+    "Text on A": "The paragraph on page A.",
+    "Text on B": "The paragraph on page B that says the same thing.",
+    "Passage meaning score": "How close the two paragraphs are in meaning (0 to 1).",
+    "Wording": (
+        "Same wording, partly reworded, or reworded (same meaning): the last is what "
+        "word-matching misses."
+    ),
+    "Page meaning score": "The pair's score on the whole page.",
+}
 
 
 def write_tables(path: Path, tables: Sequence[Table]) -> None:
@@ -921,12 +991,11 @@ def write_tables(path: Path, tables: Sequence[Table]) -> None:
 
 SIMILAR_CONTENT_COMMENTS: dict[str, str] = {
     "Tier": (
-        "How close the two pages are.\n"
-        "- Identical: word-for-word same text\n"
-        "- Copy (0.95+): same article with minor edits\n"
-        "- High (0.85-0.95): same content written differently\n"
-        "- Moderate (0.70-0.85): same topic, different content\n"
-        "Example: Apple Watch press release vs CORRECTION = Copy."
+        "How close the two pages are in meaning.\n"
+        "- Copy (0.95+): the same content with small changes\n"
+        "- High (0.85-0.95): the same content written differently\n"
+        "- Moderate (0.70-0.85): the same topic, different content\n"
+        "Pages with the same wording are in the duplication report."
     ),
     "SEO action": (
         "Recommended fix in plain words (301 redirect, canonicalize, merge/rewrite, "
@@ -959,10 +1028,19 @@ SIMILAR_CONTENT_COMMENTS: dict[str, str] = {
         "Plain-English label for Word overlap: 'copy-level', 'some shared wording', "
         "or 'normal for unrelated pages'."
     ),
-    "Same-text ratio": (
-        "Share of text literally copied character-for-character (0 to 1; blank for Moderate).\n"
-        "Example: 1.0 on /errors vs /jhvnewsletter; 0.968 on the Apple Watch correction."
+    "Matching passages": (
+        "How many paragraphs of one page say what a paragraph of the other says (0.75 or "
+        "more). The Matching passages sheet shows them."
     ),
+    "GSC clicks A (3 months)": "Search Console clicks of URL A over the last 3 months.",
+    "GSC impressions A (3 months)": "Search Console impressions of URL A over the last 3 months.",
+    "GSC clicks B (3 months)": "Search Console clicks of URL B over the last 3 months.",
+    "GSC impressions B (3 months)": "Search Console impressions of URL B over the last 3 months.",
+    VERDICT_COLUMN: (
+        "First review: Worth working, Needs analyst review (yellow), Low priority or False "
+        "positive. Pick another from the drop-down to change it."
+    ),
+    REASON_COLUMN: "Why the row got its first review, in plain words.",
     "Coverage A": (
         "Share of Page A's paragraphs that match a paragraph on Page B (0 to 1).\n"
         "Example: 0.64 means 64% of Page A's ideas appear on Page B."
@@ -1025,7 +1103,12 @@ ALL_PAGES_COMMENTS: dict[str, str] = {
     "Published": "Publication or updated date extracted from the page.",
     "Captured words": "Total words captured on the page (including menus and footers).",
     "Own words": "Unique content words left after stripping site-wide furniture.",
-    "Furniture words": "Words in repeated menus, footers, and site-wide disclaimers.",
+    "GSC clicks (3 months)": "Search Console clicks over the last 3 months.",
+    "GSC impressions (3 months)": "Search Console impressions over the last 3 months.",
+    "Standing text words": (
+        "Words in sections meant to repeat (menus, disclaimers, about us, sign-up text), "
+        "taken out before scoring."
+    ),
     "Thin (whole text only)": (
         "'yes' if the page had under 40 own words, so it was compared using whole text."
     ),

@@ -353,23 +353,25 @@ def test_summary_and_tables(result, tmp_path: Path):
     tables = semantic_tables(result)
     assert [t.name for t in tables] == [
         "Summary",
-        "All pages",
         "Similar content",
         "Matching passages",
-        "Topic hubs",
-        "Recurring series",
-        "Repeated blocks",
-        "Flags",
-        "Furniture removed",
+        "All pages",
+        "Standing text removed",
         "Method",
     ]
+    similar = tables[1]
+    assert similar.columns[-2:] == ["Worth working?", "Reason"]
+    assert all(r["Worth working?"] and r["Reason"] for r in similar.rows)
+    assert all(r["Tier"] != "Identical" for r in similar.rows), (
+        "the same text is a wording duplicate: the duplication report lists it"
+    )
     pages = next(t for t in tables if t.name == "All pages")
     january = next(r for r in pages.rows if str(r["URL"]).endswith("january-distribution"))
     assert january["Recurring series"] and january["Published"] == "2025-01-15"
     write_tables(tmp_path / "t.json", tables)
     back = read_tables(tmp_path / "t.json")
     assert [t.name for t in back] == [t.name for t in tables]
-    assert back[2].rows == tables[2].rows
+    assert back[1].rows == tables[1].rows
 
 
 def test_vector_cache_roundtrip_and_reuse(tmp_path: Path):
@@ -471,7 +473,7 @@ def test_the_project_report_includes_the_semantic_workbook(tmp_path: Path, monke
     assert "Acme_audit_semantic_similarity.json" in files
     assert _sheets(files["Acme_audit_semantic_similarity.xlsx"])[:3] == [
         "Summary",
-        "All pages",
+        "Logic used",
         "Similar content",
     ]
     semantic = report.manifest["semantic"]
@@ -488,7 +490,7 @@ def test_the_project_report_includes_the_semantic_workbook(tmp_path: Path, monke
     download = build_report("semantic_similarity", store, project_id)
     assert download is not None
     assert download.key == "semantic_similarity"
-    assert [t.name for t in download.tables][:2] == ["Summary", "All pages"]
+    assert [t.name for t in download.tables][:2] == ["Summary", "Similar content"]
     assert "recurring series" in download.summary[0]
 
     switched_off = build_project_reports(store, project_id, semantic=False)
@@ -545,23 +547,14 @@ def test_matching_passages_are_one_to_one_best_first_in_page_order():
     assert total == 2 and [m.text_a for m in capped] == [texts_a[0]]
 
 
-def test_similar_content_lists_the_passages_with_a_separator(result):
+def test_similar_content_counts_the_passages_listed_on_their_own_sheet(result):
     tables = {t.name: t for t in semantic_tables(result)}
     rows = tables["Similar content"].rows
-    assert {"Matching passages", "Passages on A", "Passages on B"} <= set(rows[0])
-    for row in rows:
-        if row["Tier"] == "Identical":
-            assert row["Passages on A"] == "the whole page is the same text"
-        elif row["Matching passages"]:
-            count = str(row["Passages on A"]).count(" ... ") + 1
-            assert count == min(int(row["Matching passages"]), 12) or "not listed" in str(
-                row["Passages on A"]
-            )
+    assert "Matching passages" in rows[0] and "Passages on A" not in rows[0]
     sheet = tables["Matching passages"].rows
-    listed = sum(
-        min(int(r["Matching passages"] or 0), 12) for r in rows if r["Tier"] != "Identical"
-    )
-    assert len(sheet) == listed
+    assert len(sheet) == sum(min(int(r["Matching passages"] or 0), 12) for r in rows)
+    kept = {(r["URL A"], r["URL B"]) for r in rows}
+    assert {(r["URL A"], r["URL B"]) for r in sheet} <= kept
 
 
 def test_short_lines_are_never_matching_passages():

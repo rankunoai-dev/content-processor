@@ -33,8 +33,10 @@ def test_partial_and_contained_pairs_get_their_own_sheets() -> None:
         "Duplicate groups (80%+)",
         "Partial overlap (50-80%)",
         "Contained pages (80%+ inside)",
-        "How to read",
     ]
+    for sheet in sheets:
+        assert sheet.columns[-2:] == ["Worth working?", "Reason"]
+        assert all(r["Worth working?"] and r["Reason"] for r in sheet.rows)
     strict = {(r["url_a"], r["url_b"]) for r in by_name["Duplicate pages (80%+)"].rows}
     assert strict == {(f"{H}/copy-1", f"{H}/copy-2")}
     partial = by_name["Partial overlap (50-80%)"].rows

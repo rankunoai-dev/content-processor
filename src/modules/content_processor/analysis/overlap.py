@@ -30,7 +30,7 @@ from __future__ import annotations
 import hashlib
 import re
 from collections import defaultdict
-from collections.abc import Iterable, Iterator, Sequence
+from collections.abc import Callable, Iterable, Iterator, Sequence
 from dataclasses import dataclass, field
 from typing import Any, Literal
 
@@ -267,10 +267,27 @@ def _block_hash(text: str) -> str:
     return hashlib.sha256(text.encode("utf-8")).hexdigest()[:16]
 
 
+KEEP_MIN_WORDS = 30
+"""A page left with fewer words once standing text is dropped is compared on all of it."""
+
+
+def _without_standing(blocks: list[Any], drop: Callable[[str], bool]) -> list[Any]:
+    kept = [b for b in blocks if not drop(" ".join(b.normalized_text.split()))]
+    words = sum(len(b.normalized_text.split()) for b in kept)
+    return kept if words >= KEEP_MIN_WORDS else blocks
+
+
 def docs_from_records(
-    records: Iterable[UrlRecord], config: OverlapConfig
+    records: Iterable[UrlRecord],
+    config: OverlapConfig,
+    drop: Callable[[str], bool] | None = None,
 ) -> tuple[list[OverlapDoc], list[tuple[str, str]]]:
-    """Prepare comparable documents; URLs without text are returned as skipped."""
+    """Prepare comparable documents; URLs without text are returned as skipped.
+
+    `drop` names standing text (a disclaimer, about-us or sign-up paragraph) to leave
+    out, so two pages are not matched because of it; a page that would keep fewer than
+    `KEEP_MIN_WORDS` words keeps all of its text.
+    """
     docs: list[OverlapDoc] = []
     skipped: list[tuple[str, str]] = []
     roles = ROLE_ORDER if config.include_boilerplate else _CONTENT_ROLES
@@ -285,6 +302,8 @@ def docs_from_records(
             ),
             key=lambda b: (roles.index(b.role), b.reading_order),
         )
+        if drop is not None:
+            blocks = _without_standing(blocks, drop)
         # The blocks' own text, joined by newlines: every quote taken from it is
         # verbatim block text (no synthesized heading markers), as I2 requires.
         text = "\n".join(b.normalized_text for b in blocks)
@@ -368,14 +387,16 @@ def _ordered(a: OverlapDoc, b: OverlapDoc) -> tuple[OverlapDoc, OverlapDoc]:
 
 
 def find_overlaps(
-    records: Iterable[UrlRecord], config: OverlapConfig | None = None
+    records: Iterable[UrlRecord],
+    config: OverlapConfig | None = None,
+    drop: Callable[[str], bool] | None = None,
 ) -> OverlapResult:
-    """Run the full mode-B analysis over a run's records."""
+    """Run the full mode-B analysis over a run's records (`drop`: see `docs_from_records`)."""
     cfg = config or OverlapConfig()
     if not 0.0 < cfg.threshold <= 1.0:
         msg = "threshold must be in (0, 1]"
         raise ValueError(msg)
-    docs, skipped = docs_from_records(records, cfg)
+    docs, skipped = docs_from_records(records, cfg, drop)
     result = OverlapResult(config=cfg, pairs=[], groups=[], skipped=skipped)
 
     clusters: dict[bytes, list[OverlapDoc]] = defaultdict(list)

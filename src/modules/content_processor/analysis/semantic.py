@@ -51,6 +51,7 @@ from urllib.parse import urlsplit
 
 import numpy as np
 
+from src.modules.content_processor.analysis.standing_text import StandingText
 from src.modules.content_processor.contracts import UrlRecord
 from src.modules.content_processor.enums import ContentLayer, UrlBadge
 from src.modules.content_processor.knowledge.embedders import Embedder
@@ -452,6 +453,8 @@ class SemanticResult:
     seconds: float
     embedded: int
     cached: int
+    standing: StandingText | None = None
+    """The standing text left out before scoring (None: only exact repeats were)."""
 
     def tier_counts(self) -> dict[str, int]:
         """Pairs per tier."""
@@ -586,9 +589,16 @@ def _pages_from(
 
 
 def _remove_furniture(
-    pages: list[SemanticPage], config: SemanticConfig
+    pages: list[SemanticPage],
+    config: SemanticConfig,
+    standing: StandingText | None = None,
 ) -> tuple[list[tuple[str, int]], list[RepeatedBlock]]:
-    """Mark furniture and repeated blocks; fill each page's own content."""
+    """Mark furniture and repeated blocks; fill each page's own content.
+
+    With `standing` (`analysis.standing_text`), every version of a disclaimer, issuer
+    statement, about-the-company paragraph, sign-up text or other standing section is
+    furniture too, not only the versions repeated word for word on many pages.
+    """
     on_pages: dict[str, list[SemanticPage]] = defaultdict(list)
     for page in pages:
         for paragraph in page.paragraphs:
@@ -627,6 +637,11 @@ def _remove_furniture(
                     removed_from_scoring=is_furniture,
                 )
             )
+    if standing is not None:
+        for paragraph, holders in on_pages.items():
+            if paragraph not in furniture and paragraph in standing:
+                furniture.add(paragraph)
+                counts.append((paragraph, len(holders)))
     for page in pages:
         page.own = [p for p in page.paragraphs if p not in furniture]
         page.own_text = "\n".join(page.own)
@@ -963,12 +978,17 @@ def analyse_semantic(
     embedder: Embedder,
     cache: VectorCache,
     config: SemanticConfig | None = None,
+    standing: StandingText | None = None,
 ) -> SemanticResult:
-    """Score every pair of pages on their own content and sort the findings into sheets."""
+    """Score every pair of pages on their own content and sort the findings into sheets.
+
+    `standing` leaves every version of the website's standing text (disclaimers, about
+    us, sign-up text) out of the scores, so pages are never paired because of it.
+    """
     config = config or SemanticConfig()
     started = time.monotonic()
     pages = _pages_from(records, websites, stamps, config)
-    furniture, repeated = _remove_furniture(pages, config)
+    furniture, repeated = _remove_furniture(pages, config, standing)
     series = _assign_series(pages, config)
     by_url = {p.url: p for p in pages}
 
@@ -1145,4 +1165,5 @@ def analyse_semantic(
         seconds=time.monotonic() - started,
         embedded=embedded,
         cached=cached,
+        standing=standing,
     )
