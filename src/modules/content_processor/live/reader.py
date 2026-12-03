@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import hashlib
+import json
 import re
 import threading
 import time
@@ -134,6 +135,7 @@ class LiveReader:
         resolve: Resolver = check_host,
         max_bytes: int | None = None,
         cache_hours: float | None = None,
+        unlocker: Callable[[str], tuple[int, str]] | None = None,
     ) -> None:
         """A reader caching under `cache_root` (one JSON file per page)."""
         s = get_settings()
@@ -144,8 +146,56 @@ class LiveReader:
         self._ttl = timedelta(
             hours=cache_hours if cache_hours is not None else s.cp_live_read_cache_hours
         )
+        self._unlocker = unlocker
         self._robots: dict[str, tuple[float, int | None, str | None]] = {}
         self._lock = threading.Lock()
+
+    def _spend_path(self) -> Path:
+        return self._root / "brightdata_live_spend.json"
+
+    def _unlocker_fetch(self, url: str) -> tuple[int, str] | None:
+        """Fetch `url` through Bright Data's Web Unlocker API when enabled and under cap."""
+        if self._unlocker is not None:
+            return self._unlocker(url)
+        s = get_settings()
+        token = s.brightdata_api_token.get_secret_value() if s.brightdata_api_token else ""
+        if not (s.brightdata_enabled and s.brightdata_monthly_cap_usd > 0 and token):
+            return None
+        month = datetime.now(UTC).strftime("%Y-%m")
+        unit_cost = max(0.001, s.brightdata_unlocker_usd_per_1k / 1000.0)
+        with self._lock:
+            spent = 0.0
+            try:
+                data = json.loads(self._spend_path().read_text(encoding="utf-8"))
+                if isinstance(data, dict) and data.get("month") == month:
+                    spent = float(data.get("usd", 0.0))
+            except (OSError, ValueError, TypeError):
+                pass
+            if spent + unit_cost > s.brightdata_monthly_cap_usd:
+                raise LiveRefusal(
+                    f"{url} blocked (403) and Bright Data monthly cap "
+                    f"(${s.brightdata_monthly_cap_usd:.2f}) reached"
+                )
+        zone = s.brightdata_unlocker_zone or "web_unlocker1"
+        try:
+            with httpx.Client(timeout=30.0) as api:
+                resp = api.post(
+                    "https://api.brightdata.com/request",
+                    headers={"Authorization": f"Bearer {token}"},
+                    json={"zone": zone, "url": url, "format": "raw"},
+                )
+        except httpx.HTTPError:
+            return None
+        with self._lock:
+            try:
+                self._root.mkdir(parents=True, exist_ok=True)
+                self._spend_path().write_text(
+                    json.dumps({"month": month, "usd": round(spent + unit_cost, 6)}),
+                    encoding="utf-8",
+                )
+            except OSError:
+                pass
+        return resp.status_code, resp.text[: self._max_bytes]
 
     def _cache_path(self, url: str) -> Path:
         return self._root / f"{hashlib.sha256(url.encode()).hexdigest()[:32]}.json"
@@ -208,6 +258,7 @@ class LiveReader:
         started = time.monotonic()
         self._check(url)
         current = url
+        source = "live read (not scraped)"
         with self._http() as client:
             self._robots_allow(client, url)
             for _hop in range(_MAX_REDIRECTS + 1):
@@ -218,6 +269,12 @@ class LiveReader:
                             self._check(current)
                             continue
                         kind = response.headers.get("content-type", "")
+                        if response.status_code in (403, 429):
+                            unblocked = self._unlocker_fetch(current)
+                            if unblocked is not None and 200 <= unblocked[0] < 400 and unblocked[1]:
+                                status, html = unblocked
+                                source = "live read via Bright Data (not scraped)"
+                                break
                         if response.status_code >= 400:
                             raise LiveRefusal(f"{current} answered {response.status_code}")
                         if "html" not in kind.lower():
@@ -241,7 +298,9 @@ class LiveReader:
             else:
                 raise LiveRefusal(f"{url} redirects more than {_MAX_REDIRECTS} times")
         page = parse_page(url, current, status, html)
-        page = page.model_copy(update={"seconds": round(time.monotonic() - started, 2)})
+        page = page.model_copy(
+            update={"seconds": round(time.monotonic() - started, 2), "source": source}
+        )
         try:
             self._root.mkdir(parents=True, exist_ok=True)
             self._cache_path(url).write_text(page.model_dump_json(), encoding="utf-8")
