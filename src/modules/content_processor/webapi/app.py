@@ -92,6 +92,8 @@ _PROJECT_WRITE_PATH = re.compile(r"^/api/projects(/[A-Za-z0-9_.-]+)*$")
 _CONTENT_AUDIT_PATH = re.compile(r"^/api/content-audit(/[A-Za-z0-9_.-]+)*$")
 # Read-only tool calls of the local MCP server (POST only to carry the arguments).
 _MCP_CALL_PATH = re.compile(r"^/api/mcp/call$")
+# Downloading the tables a screen shows (POST only to carry them; changes nothing).
+_VIEW_DOWNLOAD_PATH = re.compile(r"^/api/exports/view\.[a-z]+$")
 # Signing in and out, one's own password, and account management (admins).
 _ACCOUNT_PATH = re.compile(
     r"^/api/(auth/(login|logout|password)|accounts(/[a-z0-9._-]+/(update|password))?)$"
@@ -520,6 +522,7 @@ def _write_refusal(request: Request, allowed_origins: Sequence[str]) -> JSONResp
         or _MCP_CALL_PATH.match(path)
         or _ACCOUNT_PATH.match(path)
         or _CONTENT_AUDIT_PATH.match(path)
+        or _VIEW_DOWNLOAD_PATH.match(path)
     ):
         return JSONResponse({"detail": "This server is read-only."}, status_code=405)
     if request.headers.get(WRITE_HEADER) != WRITE_HEADER_VALUE:

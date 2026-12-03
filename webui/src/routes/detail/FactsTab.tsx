@@ -1,9 +1,11 @@
 import { Descriptions, List, Space, Tag, Typography } from 'antd';
+import { DownloadBar } from '../../components/DataDownload';
 import { Link } from 'react-router-dom';
 import type { PageDetail } from '../../api/types';
 import { TechName, UrlLine } from '../../components/bits';
 import { pageHref } from '../../state/viewParams';
 import {
+  DATA_COLUMNS,
   CHANGES,
   DETAIL,
   LINK_KINDS,
@@ -107,6 +109,15 @@ export function FactsTab({ detail, run }: { detail: PageDetail; run: string }) {
       </Descriptions>
       <div>
         <Typography.Title level={5}>{F.links}</Typography.Title>
+        <DownloadBar
+          name={F.links}
+          rows={detail.followups}
+          columns={[
+            { title: DATA_COLUMNS.address, dataIndex: 'url' },
+            { title: DATA_COLUMNS.kind, download: (f) => LINK_KINDS[f.edge_kind ?? ''] ?? humanize(f.edge_kind ?? 'link') },
+            { title: DATA_COLUMNS.file, dataIndex: 'expected_mime' },
+          ]}
+        />
         {detail.followups.length === 0 ? (
           <Typography.Text type="secondary">{F.linksNone}</Typography.Text>
         ) : (

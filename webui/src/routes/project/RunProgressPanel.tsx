@@ -8,7 +8,9 @@
  * while its drawer is open.
  */
 import { FileTextOutlined, PauseCircleOutlined, PlayCircleOutlined } from '@ant-design/icons';
-import { Alert, Button, Card, Collapse, Drawer, Progress, Segmented, Space, Table, Tag, Tooltip, Typography } from 'antd';
+import { Alert, Button, Card, Collapse, Drawer, Progress, Segmented, Space, Tag, Tooltip, Typography } from 'antd';
+import { everyPage } from '../../components/sheets';
+import { DataTable } from '../../components/DataTable';
 import { useEffect, useRef, useState } from 'react';
 import { ACTIVE, type Project, type RunState, type Site } from '../../api/projects';
 import {
@@ -25,7 +27,7 @@ import {
 } from '../../api/runProgress';
 import { StatusBar } from '../../components/StatusBar';
 import { HelpTip, StatusTag } from '../../components/bits';
-import { PROJECTS, describeLogMessage, describeStageReason, formatDate } from '../../vocabulary';
+import { DATA_NAMES, PROJECTS, describeLogMessage, describeStageReason, formatDate } from '../../vocabulary';
 import { Countdown } from '../../components/Eta';
 
 const TEXT = PROJECTS.progressView;
@@ -92,7 +94,9 @@ function UrlTable({
       }
     >
       {urls.error ? <Alert type="warning" showIcon message={urls.error.message} style={{ marginBottom: 8 }} /> : null}
-      <Table<UrlRow>
+      <DataTable<UrlRow>
+        name={DATA_NAMES.batch(batch)}
+        allRows={() => everyPage((done) => runProgressApi.urls(project.project_id, site.site_id, run.run_id, batch, done))}
         rowKey="url"
         size="small"
         loading={urls.isLoading}
@@ -361,7 +365,9 @@ export function RunProgress({ project, site, run, active }: { project: Project; 
       {active && batches.data?.eta_seconds != null ? (
         <Countdown key={batches.data.eta_seconds} seconds={batches.data.eta_seconds} />
       ) : null}
-      <Table<BatchProgress>
+      <DataTable<BatchProgress>
+        name={DATA_NAMES.batches}
+        allRows={() => everyPage((done) => runProgressApi.batches(project.project_id, site.site_id, run.run_id, done))}
         rowKey="number"
         size="small"
         loading={batches.isLoading}

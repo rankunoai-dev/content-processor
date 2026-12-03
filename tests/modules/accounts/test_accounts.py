@@ -67,6 +67,7 @@ def test_the_gate_table() -> None:
     assert required_role("POST", "/api/auth/password") == "signed_in"
     assert required_role("GET", "/api/projects") == "viewer"
     assert required_role("POST", "/api/mcp/call") == "viewer"
+    assert required_role("POST", "/api/exports/view.xlsx") == "viewer"
     assert required_role("POST", "/api/runs/r1/decisions") == "reviewer"
     assert required_role("POST", "/api/projects/p/gaps/findings/gap-1/status") == "reviewer"
     assert required_role("POST", "/api/projects/p/sites/s/runs/r/verdicts") == "reviewer"

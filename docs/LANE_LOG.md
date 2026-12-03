@@ -1490,3 +1490,12 @@ git worktree add ../content-processor-lane4 -b lane/L4-verify
 - Added src/modules/content_processor/projects/enrich.py (uto_enrich_project), CP_AUTO_ENRICH_ENABLED in src/core/config.py, POST /api/projects/{project_id}/enrich in projects_api.py, and post-scrape background enrichment in webapi/__main__.py.
 - Added tests in 	ests/modules/capture_cache/test_capture_cache.py, updated docs/guide/GUIDE.md, and rebuilt Content_Processor_Guide.docx.
 
+
+## [2026-12-03] Download what a screen shows, on every screen (`feat/download-everything`)
+
+- **Branch / worktree:** `feat/download-everything` at `../content-processor-dlall`, from main `a300b93`.
+- **Why (user):** everything shown in any module must download as CSV, Excel or PDF.
+- **What landed:** `POST /api/exports/view.{fmt}` (`src/modules/reports/view.py`; same writers as the module reports, 20 MB body cap, viewer role, long cells split for Excel). UI: `components/sheets.ts` (cells read back as the text shown; numbers and percentages typed; addresses in their own column), `DataTable` (antd `Table` + download; `allRows` for server-paged tables, `nested` for tables inside opened rows), `DownloadBar` for lists and cards, `ScreenDownload` in the header. **New tables should use `DataTable`**; a component with hooks inside a cell needs `readAs` or the column's `download`.
+- **Left as plain tables:** accounts, connections, lists of report files.
+- **Checked:** GEP's project tabs in a real browser against the running app's data (7,273 addresses, 665 keywords, Excel / CSV / PDF).
+- **Open contract requests:** none.

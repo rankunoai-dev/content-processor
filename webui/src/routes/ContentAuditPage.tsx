@@ -23,11 +23,12 @@ import {
   Space,
   Statistic,
   Switch,
-  Table,
-  Tag,
+    Tag,
   Typography,
   Upload,
 } from 'antd';
+import { DownloadBar } from '../components/DataDownload';
+import { DataTable } from '../components/DataTable';
 import { useMemo, useState } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import {
@@ -47,7 +48,7 @@ import {
 } from '../api/contentAudit';
 import { fileToBase64, useProjectToken } from '../api/projects';
 import { PageHeading } from '../components/bits';
-import { CONTENT_AUDIT as T } from '../vocabulary';
+import { DATA_COLUMNS, DATA_NAMES, CONTENT_AUDIT as T } from '../vocabulary';
 
 const FORMATS: AuditFormat[] = ['xlsx', 'csv', 'docx', 'pdf', 'json'];
 const SEVERITY_COLOR: Record<string, string> = { blocker: 'red', major: 'orange', minor: 'gold' };
@@ -74,7 +75,8 @@ function GuideReview({
   return (
     <Space direction="vertical" style={{ width: '100%' }}>
       <Typography.Text>{T.guideRead(draft.filename, draft.candidates.length)}</Typography.Text>
-      <Table
+      <DataTable
+        name={DATA_NAMES.suggestedRules}
         rowKey="index"
         size="small"
         pagination={{ pageSize: 8, hideOnSinglePage: true }}
@@ -264,6 +266,15 @@ function MissingList({ missing }: { missing: { url: string; reason: string }[] }
       showIcon
       message={T.missingTitle(missing.length)}
       description={
+        <>
+        <DownloadBar
+          name={DATA_NAMES.missingPages}
+          rows={missing}
+          columns={[
+            { title: DATA_COLUMNS.address, dataIndex: 'url' },
+            { title: DATA_COLUMNS.reason, dataIndex: 'reason' },
+          ]}
+        />
         <List
           size="small"
           dataSource={missing.slice(0, 50)}
@@ -273,6 +284,7 @@ function MissingList({ missing }: { missing: { url: string; reason: string }[] }
             </List.Item>
           )}
         />
+        </>
       }
     />
   );
@@ -431,7 +443,8 @@ function SideBySideTable({ sites }: { sites: SideBySide[] }) {
     })),
   ];
   return (
-    <Table
+    <DataTable
+      name={T.sideBySide}
       size="small"
       rowKey="key"
       pagination={false}
@@ -558,7 +571,8 @@ function AuditView({ auditId }: { auditId: string }) {
           <Typography.Title level={5}>{T.sideBySide}</Typography.Title>
           <SideBySideTable sites={run.side_by_side ?? []} />
           <Typography.Title level={5}>{T.topRules}</Typography.Title>
-          <Table
+          <DataTable
+            name={T.topRules}
             size="small"
             rowKey="rule_id"
             pagination={{ pageSize: 10, hideOnSinglePage: true }}
@@ -571,7 +585,8 @@ function AuditView({ auditId }: { auditId: string }) {
             ]}
           />
           <Typography.Title level={5}>{T.pagesTitle}</Typography.Title>
-          <Table
+          <DataTable
+            name={T.pagesTitle}
             size="small"
             rowKey="url"
             dataSource={run.pages}
@@ -579,7 +594,7 @@ function AuditView({ auditId }: { auditId: string }) {
             scroll={{ x: true }}
             expandable={{ expandedRowRender: (p) => <PageDetail page={p} /> }}
             columns={[
-              { title: T.page, dataIndex: 'url', render: (u: string, p) => <span>{p.title || u}<br /><Typography.Text type="secondary">{u}</Typography.Text></span> },
+              { title: T.page, dataIndex: 'url', download: (p) => p.title || p.url, address: (p) => p.url, render: (u: string, p) => <span>{p.title || u}<br /><Typography.Text type="secondary">{u}</Typography.Text></span> },
               { title: T.website, dataIndex: 'website', width: 140 },
               { title: T.metric.failed, dataIndex: 'failed', width: 90, sorter: (a, b) => a.failed - b.failed },
               { title: T.metric.major, dataIndex: 'major', width: 80 },

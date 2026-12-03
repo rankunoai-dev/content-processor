@@ -3,7 +3,8 @@
  * through PageSpeed Insights, with an ETA while it runs, and show the latest run.
  */
 import { DashboardOutlined } from '@ant-design/icons';
-import { Alert, App as AntApp, Button, Card, Segmented, Space, Table, Tag, Tooltip, Typography } from 'antd';
+import { Alert, App as AntApp, Button, Card, Segmented, Space, Tag, Tooltip, Typography } from 'antd';
+import { DataTable } from '../components/DataTable';
 import { useState } from 'react';
 import { useMeasureVitals, useVitals, useVitalsStatus, type PageVitals, type Rating, type Strategy } from '../api/vitals';
 import { ActionEta } from '../components/Eta';
@@ -88,7 +89,8 @@ export function VitalsCard({ projectId, token }: { projectId: string; token: str
                   {VITALS.latest(new Date(run.built_at).toLocaleString(), run.strategy, run.pages.length)}
                   {run.source === 'standin' ? <Tag style={{ marginLeft: 8 }}>{VITALS.standin}</Tag> : null}
                 </Typography.Text>
-                <Table<PageVitals>
+                <DataTable<PageVitals>
+                  name={VITALS.title}
                   rowKey="url"
                   size="small"
                   scroll={{ x: true }}

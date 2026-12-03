@@ -23,6 +23,7 @@ import { useOverview, useRuns } from '../api/queries';
 import { usePreferences } from '../state/preferences';
 import { MODULES } from '../modules';
 import { APP, CONTENT_AUDIT, MODULES_TEXT, PORTFOLIO, PROJECTS, QUEUE, RUNS } from '../vocabulary';
+import { ScreenDownload } from './DataDownload';
 import { ErrorBoundary } from './ErrorBoundary';
 import { PushNotificationBell } from './PushNotifications';
 import { RouteFallback } from './RouteFallback';
@@ -210,6 +211,7 @@ export function AppLayout() {
             )}
           </Space>
           <Space>
+            <ScreenDownload />
             <PushNotificationBell />
             <UserMenu />
             <Tooltip title={dark ? APP.toLight : APP.toDark}>

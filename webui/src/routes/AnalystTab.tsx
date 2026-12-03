@@ -28,12 +28,12 @@ import {
   Radio,
   Select,
   Space,
-  Table,
-  Tag,
+    Tag,
   Timeline,
   Tooltip,
   Typography,
 } from 'antd';
+import { DataTable } from '../components/DataTable';
 import { useMemo, useState } from 'react';
 import {
   CARD_ACTIVE,
@@ -637,7 +637,8 @@ export function AnalystTab({ project, token }: { project: Project; token: string
             list.length === 0 ? (
               <Empty description={ANALYST.noRuns} />
             ) : (
-              <Table<CardRun>
+              <DataTable<CardRun>
+                name={ANALYST.runsTitle}
                 rowKey="run_id"
                 size="small"
                 dataSource={list}

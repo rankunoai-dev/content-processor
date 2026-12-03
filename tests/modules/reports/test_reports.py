@@ -295,6 +295,11 @@ def test_api_downloads(themed: World, tmp_path: Path) -> None:
     assert card_pdf.status_code == 200 and card_pdf.content.startswith(b"%PDF-")
     assert client.get(f"{run_base}/result/result.html").status_code == 404
 
+    # what a screen shows: allowed from the web app only
+    view = {"title": "T", "tables": [{"name": "A", "columns": ["B"], "rows": [[1]]}]}
+    assert client.post("/api/exports/view.csv", json=view, headers=WRITE).status_code == 200
+    assert client.post("/api/exports/view.csv", json=view).status_code == 403
+
     everything = client.get(f"{base}/all.zip")
     assert everything.status_code == 200
     with zipfile.ZipFile(io.BytesIO(everything.content)) as archive:
