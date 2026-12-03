@@ -719,7 +719,7 @@ def markdown_to_pdf(markdown: str, path: Path, title: str) -> Path:
     replaced = 0
     number = 0
     for block in _markdown_blocks(markdown):
-        if block.kind != "numbered":
+        if block.kind not in ("numbered", "bullet"):
             number = 0
         if block.kind == "table":
             cells: list[list[str]] = []
