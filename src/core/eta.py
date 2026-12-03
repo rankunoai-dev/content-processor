@@ -96,6 +96,7 @@ DEFAULTS: Final[dict[str, float]] = {
     "claude:compose": 20.0,
     "geo_build": 4.0,
     "geo_capture": 45.0,
+    "topical_map": 300.0,
 }
 
 UNITS: Final[dict[str, str]] = {
@@ -130,6 +131,7 @@ UNITS: Final[dict[str, str]] = {
     "claude:compose": "answers",
     "geo_build": "prompts",
     "geo_capture": "answers",
+    "topical_map": "maps",
 }
 """What one unit of each kind is (for people reading the estimates list)."""
 

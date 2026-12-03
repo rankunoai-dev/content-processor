@@ -2101,6 +2101,65 @@ def _geo_brief(play: Playground, args: GeoBriefInput) -> dict[str, Any]:
     }
 
 
+class TopicalMapInput(StrictModel):
+    """Which part of the topical map to read."""
+
+    theme: str = Field(default="", max_length=80, description="Only this theme (its name)")
+    action: Literal["", "Build", "Improve", "Defend", "Fix"] = ""
+    limit: int = Field(default=40, ge=1, le=150)
+
+
+def _topical_map(play: Playground, args: TopicalMapInput) -> dict[str, Any]:
+    from src.modules.topical_map.service import topical_store
+
+    found = topical_store(play.store).latest(play.project_ids[0])
+    if found is None:
+        msg = "this project has no topical map yet (build it in the Themes tab)"
+        raise ToolError(msg)
+    pages = [
+        p
+        for p in found.pages
+        if (not args.theme or args.theme.casefold() in p.theme.casefold())
+        and (not args.action or p.action == args.action)
+    ]
+    ref = play.ledger.fact(
+        found.map_id,
+        kind="topical_map",
+        website=",".join(found.client_domains),
+        title="Topical map",
+        text=f"built {found.built_at:%d %b %Y} for {found.database}",
+    )
+    return {
+        "ref": ref,
+        "built_at": found.built_at.date().isoformat(),
+        "themes": [
+            {
+                "theme": t.name,
+                "fit": t.fit,
+                "pages": sum(p.theme_id == t.theme_id for p in found.pages),
+                "monthly_searches": sum(p.demand for p in found.pages if p.theme_id == t.theme_id),
+            }
+            for t in found.themes.themes
+        ],
+        "themes_approved": found.themes.approved,
+        "matching_pages": len(pages),
+        "pages": [
+            {
+                **p.model_dump(
+                    exclude={"also_targets", "factors", "theme_id", "competitors_top10", "url_read"}
+                ),
+                "also_targets": p.also_targets[:12],
+            }
+            for p in pages[: args.limit]
+        ],
+        "missing_sources": [s.name for s in found.sources if s.state in ("missing", "refused")],
+        "notes": [
+            "a blank figure is unknown, not zero",
+            "extra visits are estimates from search volume, difficulty and position",
+        ],
+    }
+
+
 TOOLS: dict[str, ToolSpec] = {
     spec.name: spec
     for spec in (
@@ -2122,6 +2181,15 @@ TOOLS: dict[str, ToolSpec] = {
             "proof points, FAQs, CTAs or disclaimers.",
             SearchInput,
             _search,
+        ),
+        ToolSpec(
+            "get_topical_map",
+            "theming",
+            "The project's topical map: themes of searches, the page that should answer each group "
+            "(existing address or to build), monthly searches, difficulty, the client's and the "
+            "closest competitor's position, and the work in priority order.",
+            TopicalMapInput,
+            _topical_map,
         ),
         ToolSpec(
             "get_geo_brief",

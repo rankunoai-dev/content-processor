@@ -397,10 +397,18 @@ class Settings(BaseSettings):
         default=90, ge=7, le=480, description="Days of Search Console data per pull"
     )
     cp_gsc_row_limit: int = Field(
-        default=5000, ge=100, le=25000, description="Max rows per Search Console table"
+        default=25000, ge=100, le=25000, description="Rows per Search Console request"
     )
     cp_gsc_max_requests: int = Field(default=10, ge=1, le=200, description="Most per pull")
     cp_gsc_min_interval_ms: int = Field(default=300, ge=0, le=10000)
+
+    # -- Topical map (RFC 0010) ----------------------------------------------
+    cp_topical_label_model: str = Field(
+        default="claude-haiku-5-5", description="Sorts searches into themes (many short answers)"
+    )
+    cp_topical_label_limit: int = Field(
+        default=8000, ge=0, le=100_000, description="Most searches one build sends to Claude"
+    )
 
     # -- Content Scraper: the shared scrape queue and its emails ------------
     # One scrape runs at a time on the instance; the others wait in one queue.

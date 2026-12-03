@@ -1490,3 +1490,13 @@ git worktree add ../content-processor-lane4 -b lane/L4-verify
 - Added src/modules/content_processor/projects/enrich.py (uto_enrich_project), CP_AUTO_ENRICH_ENABLED in src/core/config.py, POST /api/projects/{project_id}/enrich in projects_api.py, and post-scrape background enrichment in webapi/__main__.py.
 - Added tests in 	ests/modules/capture_cache/test_capture_cache.py, updated docs/guide/GUIDE.md, and rebuilt Content_Processor_Guide.docx.
 
+
+## 2026-12-03 feat/topical-map (RFC 0010: topical map, tested on GEP)
+
+- **Branch / worktree:** `feat/topical-map` at `../content-processor-rfc10` (from main `a300b93`).
+- **What landed:** `src/modules/topical_map/`: `importers` (Semrush / Ahrefs / Google Ads / Search Console exports by their columns), `collect` (client addresses, uploads, held research and Search Console data, non-brand Semrush lists and keyword figures kept in the capture cache), `organise` (variants, theme suggestions, labels, pages), `learn` (local model that checks Claude and replaces it), `claude` (JSON answers inside the Claude caps), `plan` (one address per page, actions, priority), `report`, `service`, `api`. UI `TopicalMap.tsx` at the top of the Themes tab. Tool `get_topical_map`, optional for four cards (26 tools, 34 MCP names).
+- **Fixes to shared code:** Semrush `domain_organic` asks for KD and intent and can leave out words; `phrase_these`; Search Console reads page after page (`GscSnapshot.truncated`); Ahrefs columns and UTF-16 in the positions importer; a cached keyword list cut far shorter than asked is not reused.
+- **Settings:** `CP_TOPICAL_LABEL_MODEL` (claude-haiku-5-5), `CP_TOPICAL_LABEL_LIMIT` (8000); `CP_GSC_ROW_LIMIT` default 25000.
+- **Checked:** GEP on real data (see RFC section 13); tests `tests/modules/topical_map/` 9, Search Console paging 1, `webui/src/test/topical.test.tsx` 1.
+- **Not done:** RFC section 13, last paragraph. John Hancock's search data is still dummy data imported as if real.
+- **Open contract requests:** none.

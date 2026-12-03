@@ -24,6 +24,7 @@ import { DownloadMenu } from '../components/DownloadMenu';
 import { QueryState } from '../components/QueryState';
 import { THEMES } from '../vocabulary';
 import { ActionEta } from '../components/Eta';
+import { TopicalMap } from './TopicalMap';
 
 const STAGES = ['learn', 'compare', 'decide', 'onboard', 'support', 'unknown'];
 const OWNERSHIP_ORDER = ['client_gap', 'competitor_led', 'contested', 'client_owned', 'client_only'];
@@ -167,6 +168,7 @@ export function ThemesTab({ project, token }: { project: Project; token: string 
   const run = () => build.mutate(token, { onError: (e) => void message.error(e.message) });
   return (
     <Space direction="vertical" size={16} style={{ width: '100%' }}>
+      <TopicalMap project={project} token={token} />
       <Alert type="info" showIcon message={THEMES.intro} />
       <QueryState query={map} rows={6}>
         {(m) => (

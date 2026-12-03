@@ -369,6 +369,15 @@ def create_app(
                 signer=signer,
                 connections=connection_store,
             )
+            from src.modules.topical_map.api import register_topical_routes
+
+            register_topical_routes(
+                app,
+                projects=project_store,
+                access=knowledge,
+                signer=signer,
+                connections=connection_store,
+            )
             from src.modules.backlinks.api import register_backlinks_routes
 
             register_backlinks_routes(

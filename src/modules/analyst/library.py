@@ -312,7 +312,7 @@ Phase 4 - Propose the target cluster structure and the internal links between hu
 (source page, target page, suggested anchor text).
 """,
         required_tools=["get_theme_map", "get_offering_catalog", "list_pages"],
-        optional_tools=["get_page", "get_page_facts", "search_knowledge"],
+        optional_tools=["get_topical_map", "get_page", "get_page_facts", "search_knowledge"],
         prefetch=[
             Prefetch(tool="get_theme_map"),
             Prefetch(tool="get_offering_catalog", args={"website": "{{website}}"}),
@@ -495,7 +495,7 @@ get_offering_catalog of {{client}} as the theme list). Phase 3 - per theme: volu
 positions, competitor positions, value (CPC from get_keyword_metrics), gap.
 """,
         required_tools=["get_keyword_rankings", "get_keyword_metrics", "get_offering_catalog"],
-        optional_tools=["get_search_demand", "get_gap_findings"],
+        optional_tools=["get_topical_map", "get_search_demand", "get_gap_findings"],
         prefetch=[
             Prefetch(tool="get_search_demand"),
             Prefetch(tool="get_keyword_rankings", args={"website": "{{client}}"}),
@@ -538,7 +538,13 @@ get_gap_findings when available to identify competitor-owned keywords.
    data, missing entity/section vs. competitor URL, or fact/chunk citation).
 """,
         required_tools=["get_keyword_rankings", "list_pages"],
-        optional_tools=["get_page_facts", "get_gap_findings", "get_page", "search_knowledge"],
+        optional_tools=[
+            "get_topical_map",
+            "get_page_facts",
+            "get_gap_findings",
+            "get_page",
+            "search_knowledge",
+        ],
         prefetch=[
             Prefetch(tool="get_keyword_rankings", args={"website": "{{website}}"}),
             Prefetch(tool="list_pages", args={"website": "{{website}}"}),
@@ -952,6 +958,7 @@ competes for the keyword (cannibalisation) so the brief differentiates from it.
 """,
         required_tools=["search_knowledge", "get_page"],
         optional_tools=[
+            "get_topical_map",
             "get_page_facts",
             "get_offering_catalog",
             "get_serp_overview",
