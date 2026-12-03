@@ -513,23 +513,32 @@ positions, competitor positions, value (CPC from get_keyword_metrics), gap.
     ),
     ActionCard(
         id="keyword-page-map",
-        version=2,
+        version=3,
         title="Keyword-to-Page Mapping",
         module="research",
         category="Keyword research",
         icon="map",
-        summary="Assigns each target keyword to one page, finds keywords without a page and "
-        "pages competing for the same keyword.",
+        summary="Assigns each target keyword to one rightful owner URL, flags missing or weak "
+        "pages where competitors win, and prescribes evidence-backed on-page upgrades.",
         deliverable="Keyword Map",
         parameters=[_PROJECT, _WEBSITE],
-        persona="You are an SEO architect who owns keyword-to-URL mapping.",
+        persona="You are an SEO architect who owns keyword-to-URL mapping and evidence-backed "
+        "page optimisation.",
         prompt_template="""\
-Map keywords to pages for {{website}}: get_keyword_rankings, then list_pages; assign each
-keyword cluster one target page; list keywords with no suitable page and pages ranking for the
-same keyword.
+Map keywords to pages for {{website}}: get_keyword_rankings, then list_pages; also check
+get_gap_findings when available to identify competitor-owned keywords.
+
+1. Assign each keyword cluster one rightful owner URL and flag competing URLs (cannibalisation).
+2. Uncovered or weak keywords: list high-value keywords where {{website}} has no page or no
+   strong dedicated page while a competitor ranks/covers it (cite competitor URL, volume, and gap).
+3. Page upgrade recommendations with proof: for existing ranking pages (especially positions 4-20),
+   inspect the page (get_page / get_page_facts) and compare against competitor coverage
+   (search_knowledge) to specify exact additions (subtopics, H2s, tables, FAQs, schema, proof
+   points, internal links). For every recommendation, state the exact proof/grounds (ranking/CTR
+   data, missing entity/section vs. competitor URL, or fact/chunk citation).
 """,
         required_tools=["get_keyword_rankings", "list_pages"],
-        optional_tools=["get_page_facts"],
+        optional_tools=["get_page_facts", "get_gap_findings", "get_page", "search_knowledge"],
         prefetch=[
             Prefetch(tool="get_keyword_rankings", args={"website": "{{website}}"}),
             Prefetch(tool="list_pages", args={"website": "{{website}}"}),
@@ -537,7 +546,10 @@ same keyword.
         output_format="""\
 # Keyword Map: {website}
 | Keyword cluster | Volume | Target page | Current ranking page | Action |
-## Keywords without a page
+## Keywords without a strong page (competitor owns it)
+| Keyword / cluster | Volume | Competitor ranking URL | Client gap | Recommended new/upgraded page | Evidence |
+## How to rank existing pages higher (with proof)
+| Target URL | Current rank / keyword | What to add or change | Proof / grounds for change |
 ## Pages competing for one keyword
 ## Limits of this analysis
 """,
@@ -975,31 +987,42 @@ H2 / H3 with the sub-questions each section answers and the competitor evidence 
     # -- Playground: across modules -------------------------------------------------------------
     ActionCard(
         id="executive-briefing",
-        version=3,
+        version=4,
         title="Executive Competitive Briefing",
         module="playground",
         category="Strategy",
         icon="briefcase",
-        summary="One-page view of the client against all its competitors across every module: "
-        "offerings, content, trust, technical health and recent moves.",
+        summary="Board-ready competitive intelligence report across every module: KPI scorecard, "
+        "share-of-voice by theme, keyword/content/proof gaps, authority, technical risk, "
+        "competitor moves, and a 30/60/90-day roadmap.",
         deliverable="Executive Briefing",
         parameters=[_PROJECT, _CLIENT, _COMPETITORS],
-        persona="You are the head of SEO strategy preparing a board-level briefing.",
+        persona="You are the VP of Organic Growth & Competitive Intelligence preparing an "
+        "enterprise board-level briefing (in the depth of Semrush Competitive Intelligence, "
+        "Conductor, and BrightEdge executive reports).",
         prompt_template="""\
-Brief the leadership of {{client}} on its position against {{competitors}}.
+Produce a comprehensive executive competitive intelligence briefing for {{client}} against {{competitors}}.
 
-Phase 1 - Landscape: list_websites (already called) and each website's offering catalog.
-Phase 2 - Content and trust: search_knowledge per_site on the client's two or three main
-offerings and on proof points.
-Phase 3 - Health and moves: get_seo_issues for {{client}}; get_changes for each competitor
-when available (skip with a note when a competitor has only one scrape).
-Phase 4 - The five things that matter most, each with evidence and a recommended move.
-With GA4 (get_analytics, summary and themes), report real organic sessions, engagement and
-conversions (key events) instead of estimated traffic, and say which themes bring leads
-rather than visits. Without GA4, say the traffic figures are estimates.
-With backlink data (get_backlinks), add the authority gap and the strongest websites that
-link to competitors but not to the client. With the page report (get_page_report, section
-summary), add the pages stuck just below the top and the low-CTR pages.
+Phase 1 - Executive Scorecard & Landscape: list_websites (already called), get_offering_catalog,
+and get_theme_map. Pull get_search_demand, get_analytics (summary and themes), get_backlinks,
+and get_page_report (summary) when available to build a side-by-side KPI scorecard across {{client}}
+and every competitor. Report real GA4 sessions, engagement and conversions when connected; mark
+estimated traffic clearly when GA4 is absent.
+Phase 2 - Share of Voice & Commercial Proof Audit: search_knowledge per_site across {{client}}'s
+core offerings, commercial/BOFU themes, and customer-outcome proof points (case studies, ROI
+metrics, analyst validation). Contrast depth, crawlability, and proof strength per theme.
+Phase 3 - Keyword, Content & Authority Gaps: use get_gap_findings to surface the highest-value
+commercial keywords, missing topic clusters, and format/proof gaps where competitors outrank
+{{client}}. Use get_backlinks to quantify the DR/referring-domain gap and name top authoritative
+domains linking to competitors but not {{client}}. Use get_page_report to highlight striking-distance
+pages (positions 4-20) and low-CTR pages.
+Phase 4 - Technical & Crawlability Risk + Competitor Moves: get_seo_issues and find_similar_pages
+for {{client}} (quantify JS-rendering/thin-text traps, broken/missing schema, missing H1/meta, and
+duplicate clusters). Check get_changes and get_monitoring_alerts for competitor launches, H1/title
+rewrites, and positioning shifts (note explicitly when a competitor has only one scrape or is unscraped).
+Phase 5 - 30 / 60 / 90-Day Prioritised Roadmap: deliver 6-8 concrete initiatives grouped by horizon,
+each with Impact, Effort, Owner, Target URLs/Themes, Expected Business Outcome, Verification Metric,
+and cited [fact:...] / [chunk:...] evidence.
 """,
         required_tools=["list_websites", "get_offering_catalog", "search_knowledge"],
         optional_tools=[
@@ -1017,12 +1040,18 @@ summary), add the pages stuck just below the top and the low-CTR pages.
         ],
         prefetch=[Prefetch(tool="list_websites")],
         output_format="""\
-# Executive Briefing: {client}
-## Bottom line (3 sentences)
-## Where {client} wins / where it loses
-| Area | {client} | Strongest competitor | Evidence |
-## Five priorities (impact, effort, owner)
-## Watch list (competitor moves)
+# Executive Competitive Intelligence Briefing: {client}
+## Executive summary
+## Competitive KPI scorecard
+| Metric | {client} | Competitor(s) | Gap / Signal | Evidence |
+## Share of voice & positioning by theme / business line
+| Theme / offering | {client} coverage & proof | Competitor position | Verdict | Evidence |
+## High-value keyword, content & conversion gaps (with striking-distance & low-CTR wins)
+## Technical & crawlability risk assessment
+## Backlink & authority gap
+## Competitor moves & strategy drift
+## Prioritised 30 / 60 / 90-day action roadmap
+| Horizon | Initiative | Impact | Effort | Owner | Target URLs / Themes | Expected outcome & KPI | Evidence |
 ## Limits of this analysis
 """,
     ),
