@@ -32,7 +32,7 @@ import os
 import threading
 import time
 import uuid
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, Final
@@ -59,6 +59,7 @@ UNITS_PER_LINE: Final[dict[str, int]] = {
     "domain_ranks": 10,
     "domain_organic": 10,
     "phrase_this": 10,
+    "phrase_these": 10,
     "phrase_organic": 10,
     "phrase_kdi": 50,
     "domain_organic_organic": 40,
@@ -426,15 +427,23 @@ class SemrushClient:
             domain,
         )
 
-    def domain_organic(self, domain: str, database: str, limit: int) -> list[dict[str, str]]:
-        """The keywords a domain ranks for, by traffic (up to `limit` lines)."""
+    def domain_organic(
+        self, domain: str, database: str, limit: int, *, exclude: Sequence[str] = ()
+    ) -> list[dict[str, str]]:
+        """The keywords a domain ranks for, by traffic (up to `limit` lines).
+
+        `exclude`: keywords containing these words are left out (and not paid for).
+        """
+        words = [w.replace("|", " ").strip() for w in exclude if w.strip()]
+        dropped = {"display_filter": "|".join(f"-|Ph|Co|{w}" for w in words)} if words else {}
         return self._call(
             "domain_organic",
             {
+                **dropped,
                 "domain": domain,
                 "database": database,
                 "display_sort": "tr_desc",
-                "export_columns": "Ph,Po,Pp,Nq,Cp,Ur,Tr,Co",
+                "export_columns": "Ph,Po,Pp,Nq,Cp,Ur,Tr,Co,Kd,In",
             },
             limit,
             domain,
@@ -447,6 +456,20 @@ class SemrushClient:
             {"phrase": phrase, "database": database, "export_columns": "Ph,Nq,Cp,Co,Nr"},
             1,
             phrase,
+        )
+
+    def phrase_these(self, phrases: Sequence[str], database: str) -> list[dict[str, str]]:
+        """Volume, CPC, difficulty and intent of up to 100 keywords (1 line each found)."""
+        asked = [p.replace(";", " ") for p in phrases[:100]]
+        return self._call(
+            "phrase_these",
+            {
+                "phrase": ";".join(asked),
+                "database": database,
+                "export_columns": "Ph,Nq,Cp,Co,Kd,In",
+            },
+            len(asked),
+            f"{len(asked)} keywords",
         )
 
     def phrase_organic(self, phrase: str, database: str, limit: int = 10) -> list[dict[str, str]]:

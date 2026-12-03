@@ -40,6 +40,7 @@ SCOPE: Final = "https://www.googleapis.com/auth/webmasters.readonly"
 _JWT_LIFETIME_S: Final = 300
 _TIMEOUT_S: Final = 30.0
 _MAX_ATTEMPTS: Final = 3
+_MAX_ROWS: Final = 50_000  # Google returns no more than this per search type
 _BACKOFF_S: Final = 1.0
 _MAX_RETRY_AFTER_S: Final = 15.0
 _ALLOWED_HOSTS: Final = frozenset({"www.googleapis.com", "searchconsole.googleapis.com"})
@@ -78,7 +79,7 @@ class GscSettings:
     base_url: str = BASE_URL
     token_url: str = TOKEN_URL
     period_days: int = 90
-    row_limit: int = 5000
+    row_limit: int = 25000
     max_requests: int = 10
     min_interval_ms: int = 300
 
@@ -98,7 +99,7 @@ class GscSettings:
             base_url=str(getattr(settings, "cp_gsc_base_url", BASE_URL)),
             token_url=str(getattr(settings, "cp_gsc_token_url", TOKEN_URL)),
             period_days=int(getattr(settings, "cp_gsc_period_days", 90)),
-            row_limit=int(getattr(settings, "cp_gsc_row_limit", 5000)),
+            row_limit=int(getattr(settings, "cp_gsc_row_limit", 25000)),
             max_requests=int(getattr(settings, "cp_gsc_max_requests", 10)),
             min_interval_ms=int(getattr(settings, "cp_gsc_min_interval_ms", 300)),
         )
@@ -220,6 +221,8 @@ class GscClient:
         self._transport = transport
         self._requests = 0
         self._last_at = 0.0
+        self.truncated = False
+        """True when a table was cut short (Google's limit, the request cap, an error)."""
 
     def _pace(self) -> None:
         if self._requests >= self.settings.max_requests:
@@ -294,25 +297,39 @@ class GscClient:
         start_date: str,
         end_date: str,
         dimensions: list[str],
+        *,
+        keep: int = 0,
     ) -> list[GscRow]:
+        """One table, page after page; `keep` requests are left for the tables after it."""
         base = self.settings.base_url.rstrip("/") + "/"
         url = f"{base}sites/{quote(site_url, safe='')}/searchAnalytics/query"
-        body = {
-            "startDate": start_date,
-            "endDate": end_date,
-            "dimensions": dimensions,
-            "rowLimit": self.settings.row_limit,
-            "startRow": 0,
-        }
-        resp = self._post(
-            client,
-            url,
-            json_body=body,
-            headers={"Authorization": f"Bearer {token}"},
-        )
-        if resp.status_code != 200:
-            raise GscApiError(f"{site_url}: {_google_message(resp)}")
-        rows = resp.json().get("rows") or []
+        rows: list[dict[str, Any]] = []
+        while True:
+            body = {
+                "startDate": start_date,
+                "endDate": end_date,
+                "dimensions": dimensions,
+                "rowLimit": self.settings.row_limit,
+                "startRow": len(rows),
+            }
+            resp = self._post(
+                client,
+                url,
+                json_body=body,
+                headers={"Authorization": f"Bearer {token}"},
+            )
+            if resp.status_code != 200:
+                if rows:  # keep what was read: a later page failing must not lose it
+                    self.truncated = True
+                    break
+                raise GscApiError(f"{site_url}: {_google_message(resp)}")
+            page = resp.json().get("rows") or []
+            rows += page
+            if len(page) < self.settings.row_limit:
+                break
+            if len(rows) >= _MAX_ROWS or self.settings.max_requests - self._requests <= keep:
+                self.truncated = True
+                break
         out: list[GscRow] = []
         for row in rows:
             keys = row.get("keys") or []
@@ -357,7 +374,9 @@ class GscClient:
             last_error = ""
             for candidate in candidates:
                 try:
-                    queries = self._query(client, token, candidate, start_date, end_date, ["query"])
+                    queries = self._query(
+                        client, token, candidate, start_date, end_date, ["query"], keep=4
+                    )
                     chosen = candidate
                     break
                 except GscApiError as exc:
@@ -366,7 +385,7 @@ class GscClient:
                 raise GscApiError(
                     f"Could not access Search Console property for {website} ({last_error})"
                 )
-            pages = self._query(client, token, chosen, start_date, end_date, ["page"])
+            pages = self._query(client, token, chosen, start_date, end_date, ["page"], keep=3)
             pairs = self._query(client, token, chosen, start_date, end_date, ["query", "page"])
 
         return GscSnapshot(
@@ -377,4 +396,5 @@ class GscClient:
             queries=queries,
             pages=pages,
             pairs=pairs,
+            truncated=self.truncated,
         )

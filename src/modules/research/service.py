@@ -442,6 +442,10 @@ def _fresh(
             if entry is None:
                 continue
             cached_site = WebsiteResearch.model_validate(entry.payload)
+            # a much shorter list than asked for now would pass for the whole website
+            short = (cached_site.keyword_limit or 0) * 2 < settings.keyword_limit
+            if short and not cached_site.complete:
+                continue
             site_data = play.site_data(site)
             stamps = play.stamps(site_data) if site_data is not None else {}
             sliced = slice_keywords_for_project(cached_site.keywords, scraped_urls=stamps.keys())

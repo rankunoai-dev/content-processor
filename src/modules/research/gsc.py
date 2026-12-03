@@ -78,6 +78,9 @@ class GscSnapshot(StrictModel):
     queries: list[GscRow] = Field(default_factory=list)
     pages: list[GscRow] = Field(default_factory=list)
     pairs: list[GscRow] = Field(default_factory=list, description="Query-page pairs")
+    truncated: bool = Field(
+        default=False, description="An API pull that stopped before the last row"
+    )
 
 
 class CtrOpportunity(StrictModel):

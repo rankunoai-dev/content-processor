@@ -220,3 +220,37 @@ def test_gsc_client_raises_on_all_candidates_failing(tmp_path: Path) -> None:
         GscClient(settings, transport=httpx.MockTransport(handler)).pull(
             "example.com", project_id="p1"
         )
+
+
+def test_every_page_of_rows_is_read_within_the_request_cap(tmp_path: Path) -> None:
+    total = 25
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("/token"):
+            return httpx.Response(200, json={"access_token": "t"})
+        body = json.loads(request.content)
+        start, size = body["startRow"], body["rowLimit"]
+        keys = len(body["dimensions"])
+        rows = [
+            {"keys": [f"k{i}"] * keys, "clicks": 1, "impressions": 2, "ctr": 0.5, "position": 3}
+            for i in range(start, min(start + size, total))
+        ]
+        return httpx.Response(200, json={"rows": rows})
+
+    def pull(max_requests: int) -> tuple[int, int, int, bool]:
+        settings = GscSettings(
+            enabled=True,
+            credentials_file=_write_sa_key(tmp_path / "sa.json"),
+            base_url="http://127.0.0.1:8792/v3/",
+            token_url="http://127.0.0.1:8792/token",
+            row_limit=10,
+            max_requests=max_requests,
+            min_interval_ms=0,
+        )
+        client = GscClient(settings, transport=httpx.MockTransport(handler))
+        snap = client.pull("example.com", project_id="p1", now=datetime(2026, 12, 3, tzinfo=UTC))
+        return len(snap.queries), len(snap.pages), len(snap.pairs), snap.truncated
+
+    assert pull(20) == (25, 25, 25, False)
+    queries, pages, pairs, cut = pull(6)
+    assert cut and min(queries, pages, pairs) >= 10  # every table gets its share

@@ -18,12 +18,12 @@ __all__ = ["ImportError_", "keyword_rows", "read_positions_csv"]
 
 _ALIASES: dict[str, tuple[str, ...]] = {
     "keyword": ("keyword", "phrase"),
-    "position": ("position", "pos"),
+    "position": ("position", "pos", "current position", "best position"),
     "previous_position": ("previous position", "previous pos"),
     "volume": ("search volume", "volume"),
-    "difficulty": ("keyword difficulty", "kd", "kd%"),
+    "difficulty": ("keyword difficulty", "kd", "kd%", "difficulty"),
     "cpc": ("cpc", "cpc (usd)"),
-    "url": ("url", "ur"),
+    "url": ("url", "ur", "current url", "best position url"),
     "traffic_share": ("traffic (%)", "traffic %"),
     "competition": ("competition",),
 }
@@ -110,9 +110,10 @@ def keyword_rows(rows: list[dict[str, str]], *, strict: bool = False) -> list[Ke
 
 def read_positions_csv(data: bytes) -> list[KeywordRow]:
     """Keyword rows of an Organic Positions export; raises `ImportError_` when it is not one."""
-    text = data.decode("utf-8-sig", errors="replace")
-    sample = text[:2048]
-    delimiter = ";" if sample.count(";") > sample.count(",") else ","
+    utf16 = data[:2] in (b"\xff\xfe", b"\xfe\xff")  # Ahrefs exports: UTF-16, tabs
+    text = data.decode("utf-16" if utf16 else "utf-8-sig", errors="replace")
+    header = text.split("\n", 1)[0]
+    delimiter = max((",", ";", "\t"), key=header.count)
     reader = csv.DictReader(io.StringIO(text), delimiter=delimiter)
     if not reader.fieldnames:
         msg = "the file is empty"
