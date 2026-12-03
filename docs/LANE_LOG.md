@@ -1482,3 +1482,11 @@ git worktree add ../content-processor-lane4 -b lane/L4-verify
 - Updated _knowledge_subprocess in src/modules/content_processor/projects/runner.py to run inventory automatically after stamp, catalog, and index, and updated _inventory in src/modules/analyst/tools.py to use inventory_file as its streaming/parallel fallback.
 - Added tests in 	ests/modules/content_processor/test_auto_inventory.py, updated docs/guide/GUIDE.md, and rebuilt Content_Processor_Guide.docx.
 
+
+## 2026-12-03 feat/shared-capture-cache (RFC 0009: shared capture cache & post-scrape enrichment)
+
+- Added docs/rfc/0009-shared-capture-cache-and-auto-enrichment.md and src/modules/capture_cache/ (CaptureCache, CaptureEntry, domain_key, slice_keywords_for_project) to preserve full domain API captures across projects and slice them to each project's business-line URLs/topics (skipping confidential=True projects).
+- Wired cache-first lookup & write-through into src/modules/research/service.py (Semrush) and src/modules/backlinks/service.py (Ahrefs).
+- Added src/modules/content_processor/projects/enrich.py (uto_enrich_project), CP_AUTO_ENRICH_ENABLED in src/core/config.py, POST /api/projects/{project_id}/enrich in projects_api.py, and post-scrape background enrichment in webapi/__main__.py.
+- Added tests in 	ests/modules/capture_cache/test_capture_cache.py, updated docs/guide/GUIDE.md, and rebuilt Content_Processor_Guide.docx.
+

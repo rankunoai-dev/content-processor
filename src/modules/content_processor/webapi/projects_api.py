@@ -1097,6 +1097,13 @@ def register_project_routes(
             raise HTTPException(status_code=409, detail=str(exc)) from None
         return reports_out(project_id)
 
+    @app.post("/api/projects/{project_id}/enrich")
+    def enrich_project(project_id: str, token: TokenHeader = None) -> dict[str, object]:
+        require_token(project_id, token)
+        from src.modules.content_processor.projects.enrich import auto_enrich_project
+
+        return auto_enrich_project(store, knowledge, project_id, runner=runner)
+
     @app.get("/api/projects/{project_id}/reports/{stamp}/downloads.zip")
     def download_project_reports(project_id: str, stamp: str) -> FileResponse:
         project(project_id)

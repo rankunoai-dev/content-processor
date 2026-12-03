@@ -86,10 +86,23 @@ def _warm_search_cache(store: ProjectStore, runner: ScrapeRunner, access: Knowle
     )
 
     def after_build(namespace: str) -> None:
+        import threading
+
         def spaces() -> list[Space]:
             return [s for s in freshest_spaces(store, runner.namespace) if s.namespace == namespace]
 
         warm_in_background(spaces, access.open_store, limit_bytes=limit, name="vector-warm-new")
+
+        def enrich() -> None:
+            from src.modules.content_processor.projects.enrich import auto_enrich_project
+
+            for proj in store.projects():
+                if any(
+                    runner.namespace(proj.project_id, s.site_id) == namespace for s in proj.sites
+                ):
+                    auto_enrich_project(store, access, proj.project_id, runner=runner)
+
+        threading.Thread(target=enrich, name=f"enrich-{namespace}", daemon=True).start()
 
     runner.on_knowledge_ready = after_build
 

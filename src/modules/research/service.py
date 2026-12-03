@@ -330,7 +330,7 @@ def pull_project(
     if refusal or not settings.api_key:
         raise SemrushError(refusal or "SEMRUSH_API_KEY is not set in .env")
     play = Playground(projects, access, [project_id])
-    reuse = {} if refresh else _fresh(projects, project_id, settings)
+    reuse = {} if refresh else _fresh(projects, project_id, settings, play=play)
     competitors_fresh = not refresh and _competitors_fresh(projects, project_id, settings)
     reserve = len(serp_keywords) * (
         UNITS_PER_LINE["phrase_this"] + 10 * UNITS_PER_LINE["phrase_organic"]
@@ -387,23 +387,66 @@ def pull_project(
     finally:
         client.close()
     saved = _save(projects, finish_snapshot(snapshot, _theme_map(projects, access, project_id)))
+    if not projects.get(project_id).confidential:
+        from src.modules.capture_cache import CaptureEntry, cache_for, domain_key
+
+        cache = cache_for(projects.root)
+        ttl = max(settings.fresh_days, 1)
+        for w in snapshot.websites:
+            if w.website not in reuse and w.source == "semrush_api" and w.keywords:
+                cache.put(
+                    CaptureEntry(
+                        platform="semrush",
+                        key=domain_key(w.website, settings.database),
+                        domain=w.website,
+                        scope=settings.database,
+                        captured_at=w.pulled_at,
+                        ttl_days=ttl,
+                        source="api",
+                        payload=w.model_dump(mode="json"),
+                    )
+                )
     _record(projects, "research_pull", started, len(projects.get(project_id).sites))
     return saved
 
 
 def _fresh(
-    projects: ProjectStore, project_id: str, settings: ResearchSettings
+    projects: ProjectStore,
+    project_id: str,
+    settings: ResearchSettings,
+    *,
+    play: Playground | None = None,
 ) -> dict[str, WebsiteResearch]:
-    """Websites of the latest snapshot pulled from Semrush less than `fresh_days` ago."""
+    """Websites pulled from Semrush less than `fresh_days` ago (project or shared cache)."""
     if settings.fresh_days <= 0:
         return {}
     latest = research_store(projects).latest(project_id)
     cutoff = datetime.now(UTC) - timedelta(days=settings.fresh_days)
-    return {
+    out = {
         w.website: w
         for w in (latest.websites if latest else [])
         if w.source == "semrush_api" and w.pulled_at >= cutoff and w.keywords
     }
+    if play is not None and not projects.get(project_id).confidential:
+        from src.modules.capture_cache import cache_for, domain_key, slice_keywords_for_project
+
+        cache = cache_for(projects.root)
+        for site in play.websites():
+            if site.key in out:
+                continue
+            entry = cache.get_fresh(
+                "semrush",
+                domain_key(site.key, settings.database),
+                max_age_days=settings.fresh_days,
+            )
+            if entry is None:
+                continue
+            cached_site = WebsiteResearch.model_validate(entry.payload)
+            site_data = play.site_data(site)
+            stamps = play.stamps(site_data) if site_data is not None else {}
+            sliced = slice_keywords_for_project(cached_site.keywords, scraped_urls=stamps.keys())
+            out[site.key] = cached_site.model_copy(update={"name": site.name, "keywords": sliced})
+    return out
 
 
 def _competitors_fresh(projects: ProjectStore, project_id: str, settings: ResearchSettings) -> bool:

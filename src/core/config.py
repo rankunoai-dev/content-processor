@@ -419,6 +419,10 @@ class Settings(BaseSettings):
         gt=0.0,
         description="how long a scrape whose turn came waits to be started before it is cancelled",
     )
+    cp_auto_enrich_enabled: bool = Field(
+        default=False,
+        description="Run paid pulls and competitor focused scans automatically after scrapes",
+    )
 
     # -- Content processor: Bright Data (T4 proxies / T5 unlocker) ---------
     # Caps are enforced in code before any request leaves (playbook §10, layer 2).

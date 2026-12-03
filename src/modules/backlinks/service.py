@@ -282,8 +282,21 @@ def pull_project(
     pulled: list[WebsiteBacklinks] = []
     notes: list[str] = []
     failed = 0
+    confidential = projects.get(project_id).confidential
+    from src.modules.capture_cache import CaptureEntry, cache_for, domain_key
+
+    cache = cache_for(projects.root)
     try:
         for i, website in enumerate(websites):
+            if not confidential and website.key not in before:
+                hit = cache.get_fresh("ahrefs", domain_key(website.key), max_age_days=14)
+                if hit is not None:
+                    cached_site = WebsiteBacklinks.model_validate(hit.payload).model_copy(
+                        update={"role": _role(play, website), "name": website.name}
+                    )
+                    pulled.append(with_history(before.get(website.key), cached_site))
+                    notes.append(f"{website.name}: reused recent Ahrefs capture from shared cache")
+                    continue
             limits = fair_limits(budget.left // (len(websites) - i), settings)
             try:
                 site = _pull_website(client, website, _role(play, website), limits, settings, date)
@@ -294,6 +307,18 @@ def pull_project(
                     kept = before[website.key]
                     pulled.append(kept.model_copy(update={"note": "Kept from the last snapshot"}))
                 continue
+            if not confidential:
+                cache.put(
+                    CaptureEntry(
+                        platform="ahrefs",
+                        key=domain_key(website.key),
+                        domain=website.key,
+                        captured_at=created,
+                        ttl_days=14,
+                        source="api",
+                        payload=site.model_dump(mode="json"),
+                    )
+                )
             pulled.append(with_history(before.get(website.key), site))
     finally:
         client.close()
