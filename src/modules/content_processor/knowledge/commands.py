@@ -54,7 +54,8 @@ from src.modules.content_processor.knowledge.assist import (
 )
 from src.modules.content_processor.knowledge.catalog import build_catalog
 from src.modules.content_processor.knowledge.catalog_report import write_catalog
-from src.modules.content_processor.knowledge.inventory import inventory_records
+from src.modules.content_processor.knowledge.inventory import InventoryResult, inventory_records
+from src.modules.content_processor.knowledge.inventory_models import PageInventory
 from src.modules.content_processor.knowledge.inventory_report import write_inventory
 from src.modules.content_processor.knowledge.models import Chunk, PageStamp, SiteStamp
 from src.modules.content_processor.knowledge.stamp import (
@@ -74,6 +75,7 @@ __all__ = [
     "cmd_inventory",
     "cmd_stamp",
     "cmd_structure",
+    "inventory_file",
     "register",
     "store_loader",
     "write_stamps",
@@ -296,15 +298,79 @@ def cmd_catalog(args: argparse.Namespace) -> int:
     return 0
 
 
+def _worker_inventory_start(root: str, tenant: str, now: str) -> None:
+    _WORKER["load"] = store_loader(LocalEvidenceStore(Path(root), tenant))
+    _WORKER["now"] = datetime.fromisoformat(now)
+
+
+def _worker_inventory(line: str) -> PageInventory:
+    record = UrlRecord.model_validate_json(line)
+    return inventory_records([record], _WORKER["load"], now=_WORKER["now"]).pages[0]
+
+
+def _inventoried_in_parallel(
+    path: Path, *, root: Path, tenant: str, now: datetime, workers: int
+) -> Iterator[PageInventory]:
+    """Inventory `path` over `workers` processes, in record order, a bounded window at a time."""
+    window = workers * 4
+    context = multiprocessing.get_context("spawn")
+    with (
+        context.Pool(
+            workers,
+            initializer=_worker_inventory_start,
+            initargs=(str(root), tenant, now.isoformat()),
+        ) as pool,
+        path.open(encoding="utf-8") as handle,
+    ):
+        batch: list[str] = []
+        for line in handle:
+            if line.strip():
+                batch.append(line)
+            if len(batch) >= window:
+                yield from pool.imap(_worker_inventory, batch)
+                batch = []
+        if batch:
+            yield from pool.imap(_worker_inventory, batch)
+
+
+def inventory_file(
+    records_path: Path,
+    *,
+    root: Path,
+    tenant: str,
+    workers: int = 1,
+) -> InventoryResult | None:
+    """Inventory a run's records file, streaming (one record in memory at a time); None if empty."""
+    first = next(iter_records(records_path), None)
+    if first is None:
+        return None
+    now = datetime.now(UTC)
+    if workers > 1:
+        pages = list(
+            _inventoried_in_parallel(
+                records_path, root=root, tenant=tenant, now=now, workers=workers
+            )
+        )
+    else:
+        loader = store_loader(LocalEvidenceStore(root, tenant))
+        pages = [
+            inventory_records([record], loader, now=now).pages[0]
+            for record in iter_records(records_path)
+        ]
+    from src.modules.content_processor.knowledge.inventory import _summary
+
+    return InventoryResult(pages, _summary(pages))
+
+
 def cmd_inventory(args: argparse.Namespace) -> int:
     """Inventory a run's pages for SEO and GEO and write the JSON lines and workbook."""
     records_path = Path(args.records)
-    records = load_records(records_path)
-    if not records:
+    root = Path(args.evidence_root) if args.evidence_root else get_settings().cp_evidence_root
+    workers = args.workers if args.workers is not None else get_settings().cp_stamp_workers
+    result = inventory_file(records_path, root=root, tenant=args.tenant, workers=max(1, workers))
+    if result is None:
         sys.stderr.write(f"{records_path}: no records\n")
         return 2
-    root = Path(args.evidence_root) if args.evidence_root else get_settings().cp_evidence_root
-    result = inventory_records(records, store_loader(LocalEvidenceStore(root, args.tenant)))
     run_name = args.run_name or run_name_for(records_path)
     out_dir = Path(args.out) if args.out else records_path.parent
     files = write_inventory(result.pages, out_dir, run_name)
@@ -381,6 +447,13 @@ def register(subparsers: Any) -> None:
     )
     inv.add_argument("--out", default=None, help="output directory (default: next to records)")
     inv.add_argument("--run-name", default=None, help="prefix of the output files")
+    inv.add_argument(
+        "--workers",
+        type=int,
+        default=None,
+        help="worker processes for page inventory (default: CP_STAMP_WORKERS)",
+    )
+    _add_exit_with_parent(inv)
     inv.set_defaults(func=cmd_inventory)
 
     st = subparsers.add_parser(

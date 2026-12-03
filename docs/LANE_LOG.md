@@ -1475,3 +1475,10 @@ git worktree add ../content-processor-lane4 -b lane/L4-verify
 - **Checked:** JH rebuilt (bundle `20261202-115516`, CPU MiniLM as on 1 Dec, analysts' 3-month GSC export): duplication 80%+ first review equals the analysts' marks on 355/355 shared rows; statements keep 12/29/21/1,445/2 pairs; similarity 518 -> 147 rows. Comparison in `docs/eval/report-refinement-2026-12-02/REPORT.md`. Tests: content_processor + reports suites pass (1,445 passed, 12 skipped before the last three edits; affected files re-run green); new `test_report_review.py` (8). ruff, format, mypy clean on changed files.
 - **Not done:** the SharePoint links need a RankUno sign-in (used the Downloads copies of the refined workbooks); GSC for JH came from the analysts' export (the project's own GSC import has 40 pages); GEP not rebuilt.
 - **Open contract requests:** none.
+
+## 2026-12-03 feat/auto-seo-inventory (automatic streaming/parallel post-scrape SEO inventory)
+
+- Added inventory_file in src/modules/content_processor/knowledge/commands.py to stream iter_records one record at a time and run in parallel across CP_STAMP_WORKERS / --workers via multiprocessing.get_context('spawn'), plus --workers and --exit-with-parent on cmd_inventory.
+- Updated _knowledge_subprocess in src/modules/content_processor/projects/runner.py to run inventory automatically after stamp, catalog, and index, and updated _inventory in src/modules/analyst/tools.py to use inventory_file as its streaming/parallel fallback.
+- Added tests in 	ests/modules/content_processor/test_auto_inventory.py, updated docs/guide/GUIDE.md, and rebuilt Content_Processor_Guide.docx.
+

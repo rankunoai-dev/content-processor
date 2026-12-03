@@ -22,7 +22,6 @@ from typing import TYPE_CHECKING, Any, Literal
 from pydantic import BaseModel, Field, ValidationError
 
 from src.core.schemas import StrictModel
-from src.integrations.evidence_store import LocalEvidenceStore
 from src.modules.analyst.playground import Playground, ScopeError, SiteData
 from src.modules.content_processor.export.commands import load_records
 from src.modules.content_processor.knowledge.catalog_models import Catalog
@@ -992,18 +991,21 @@ def _inventory(play: Playground, data: SiteData) -> list[PageInventory]:
         if records_path is None:
             msg = f"{data.website.name}'s latest scrape has no records to inventory"
             raise ToolError(msg)
-        from src.modules.content_processor.knowledge.commands import store_loader
-        from src.modules.content_processor.knowledge.inventory import inventory_records
+        from src.core.config import get_settings
+        from src.modules.content_processor.knowledge.commands import inventory_file
         from src.modules.content_processor.knowledge.inventory_report import write_inventory
 
-        root = play.evidence_root
-        if root is None:
-            from src.core.config import get_settings
-
-            root = get_settings().cp_evidence_root
-        result = inventory_records(
-            load_records(records_path), store_loader(LocalEvidenceStore(root, play.tenant))
+        settings = get_settings()
+        root = play.evidence_root if play.evidence_root is not None else settings.cp_evidence_root
+        result = inventory_file(
+            records_path,
+            root=root,
+            tenant=play.tenant,
+            workers=max(1, settings.cp_stamp_workers),
         )
+        if result is None:
+            msg = f"{data.website.name}'s latest scrape has no records to inventory"
+            raise ToolError(msg)
         write_inventory(result.pages, data.folder, data.run_name)
         path = data.file(".inventory.jsonl")
         if path is None:  # pragma: no cover - write_inventory always writes it

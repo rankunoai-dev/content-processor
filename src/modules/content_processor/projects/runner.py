@@ -1185,6 +1185,7 @@ def _knowledge_subprocess(
         ("stamp", ["stamp", "--records", str(records), "--tenant", DEFAULT_TENANT]),
         ("catalog", ["catalog", "--stamps", str(folder / f"{run_name}.stamps.jsonl")]),
         ("index", ["index", "--run", run_name, "--dir", str(folder), "--tenant", namespace]),
+        ("inventory", ["inventory", "--records", str(records), "--tenant", DEFAULT_TENANT]),
     ]
     for name, argv in steps:
         if cancel is not None and cancel.is_set():
