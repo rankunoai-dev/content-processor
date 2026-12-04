@@ -234,7 +234,10 @@ def run_project_check(
             cache.close()
     extra = analytics_alerts(projects, project_id)
     if extra:
-        check = check.model_copy(update={"alerts": [*check.alerts, *extra]})
+        alerts = sorted([*check.alerts, *extra], key=lambda a: SEVERITY_ORDER[a.severity])
+        high = sum(1 for a in alerts if a.severity == "high")
+        stats = {**check.stats, "alerts": len(alerts), "alerts_high": high}
+        check = check.model_copy(update={"alerts": alerts, "stats": stats})
     path = store.save(check)
     workbook = write_check_workbook(check, store.workbook(check))
     eta_book(projects.root).record(

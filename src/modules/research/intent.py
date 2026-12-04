@@ -26,7 +26,7 @@ import re
 from collections.abc import Iterable
 from typing import Final, Literal
 
-__all__ = ["INTENTS", "WEIGHTS", "Intent", "brand_terms", "intent_of", "weighted"]
+__all__ = ["INTENTS", "WEIGHTS", "Intent", "brand_terms", "intent_of", "names_brand", "weighted"]
 
 Intent = Literal["informational", "navigational", "commercial", "transactional"]
 INTENTS: Final[tuple[Intent, ...]] = (
@@ -49,8 +49,8 @@ _PLACE = (
     "headquarters", "portal", "app", "website", "official site",
 )  # fmt: skip
 _ACT = (
-    "buy", "price", "prices", "pricing", "cost", "costs", "quote", "quotes", "coupon",
-    "discount", "deal", "deals", "order", "purchase", "subscribe", "sign up", "signup",
+    "buy", "price", "prices", "pricing", "quote", "quotes", "coupon",
+    "discount", "deal", "deals", "order online", "subscribe", "sign up", "signup",
     "apply", "application", "download", "free trial", "trial", "demo", "hire", "near me",
     "cheap", "affordable", "for sale", "book", "enroll", "get started",
 )  # fmt: skip
@@ -66,6 +66,9 @@ _LEARN = (
     "should", "guide", "tutorial", "definition", "meaning", "define", "examples", "example",
     "ideas", "tips", "learn", "history", "explained", "types", "benefits", "pros and cons",
 )  # fmt: skip
+_QUESTION = frozenset(
+    ("what", "how", "why", "when", "who", "which", "where", "is", "are", "does", "do", "can")
+)
 _SHORT = 3
 
 
@@ -93,6 +96,18 @@ def brand_terms(names: Iterable[str]) -> list[str]:
     return out
 
 
+def names_brand(keyword: str, brands: Iterable[str]) -> bool:
+    """Whether a search names one of the brands.
+
+    Short names must be whole words: "sap" is not in "saas app".
+    """
+    text = " ".join(_WORD.findall(keyword.casefold()))
+    joined = text.replace(" ", "")
+    return any(
+        f" {b} " in f" {text} " or (len(b) >= 5 and b.replace(" ", "") in joined) for b in brands
+    )
+
+
 def intent_of(keyword: str, brands: Iterable[str] = ()) -> Intent:
     """The keyword's intent by the rules above (see the module text)."""
     text = " ".join(_WORD.findall(keyword.casefold()))
@@ -101,10 +116,11 @@ def intent_of(keyword: str, brands: Iterable[str] = ()) -> Intent:
         return "informational"
     if _has(words, text, _PLACE):
         return "navigational"
-    if _has(words, text, _ACT):
+    if words[0] in _QUESTION and not _has(words, text, ("near me", "buy", "hire")):
+        return "informational"
+    if _has(words, text, _ACT) or words[-1] in ("cost", "costs"):
         return "transactional"
-    joined = text.replace(" ", "")
-    if any(b in text or b.replace(" ", "") in joined for b in brands):
+    if names_brand(text, brands):
         return "navigational"
     if _has(words, text, _CHOOSE):
         return "commercial"

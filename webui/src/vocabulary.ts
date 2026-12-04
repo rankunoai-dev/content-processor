@@ -2797,6 +2797,8 @@ export const VITALS = {
   score: 'Score (lab)',
   none: '–',
   fromField: 'from real visitors',
+  fromWebsite: 'from real visitors of the whole website: this page has too few of its own',
+  websiteMark: '(whole website)',
   fromLab: 'from one simulated load',
   ratings: { good: 'Good', needs_improvement: 'Needs improvement', poor: 'Poor' } as Record<'good' | 'needs_improvement' | 'poor', string>,
 };

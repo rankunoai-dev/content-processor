@@ -292,6 +292,11 @@ def _offer_prices(a: PageStamp, b: PageStamp) -> list[PriceChange]:
     ]
 
 
+WIDER = 1.2
+"""A scrape with this many times the addresses of the older one covers more pages."""
+WIDER_FROM = 50
+
+
 @dataclass
 class _Recorded:
     """Which facts the older scrape records at all (additions count only then)."""
@@ -308,13 +313,18 @@ def _recorded(files: RunFiles) -> _Recorded:
 
 
 def _seo_facts(
-    a: PageStamp, b: PageStamp, recorded: _Recorded, cta_template: set[str]
+    a: PageStamp,
+    b: PageStamp,
+    recorded: _Recorded,
+    cta_template: set[str],
+    schema_template: set[str],
 ) -> dict[str, object]:
     """Search-engine facts that changed (both scrapes must have read the stored HTML)."""
     if not (_read_head(a) and _read_head(b)):
         return {}
     seo: dict[str, object] = {}
-    types_a, types_b = set(a.schema_org.types), set(b.schema_org.types)
+    types_a = set(a.schema_org.types) - schema_template
+    types_b = set(b.schema_org.types) - schema_template
     if recorded.schema:
         seo["schema_added"] = sorted(types_b - types_a)
     seo["schema_removed"] = sorted(types_a - types_b)
@@ -371,6 +381,25 @@ def diff_runs(old: RunFiles, new: RunFiles, *, template_pages: int = TEMPLATE_PA
         added=sorted(set(new.stamps) - (old.seen | set(old.stamps))),
         removed=sorted(set(old.stamps) - (new.seen | set(new.stamps))),
     )
+    # a page seen for the first time is not always new on the website: it may have been
+    # published before the older scrape, or that scrape may have covered far fewer pages
+    if old.stamps:
+        since = max(s.stamped_at for s in old.stamps.values())
+        wider = len(old.seen) >= WIDER_FROM and len(new.seen) > WIDER * len(old.seen)
+        fresh = []
+        for url in result.added:
+            moment = new.stamps[url].published_at
+            if moment is None:
+                if not wider:
+                    fresh.append(url)
+            elif moment >= since:
+                fresh.append(url)
+        if len(fresh) < len(result.added):
+            result.notes.append(
+                f"new pages: {len(result.added) - len(fresh):,} pages seen for the first time "
+                "were left out: published before the older scrape, or not covered by it"
+            )
+        result.added = fresh
     shared = sorted(set(old.stamps) & set(new.stamps))
     raw = {url: _page_lines(old, new, url) for url in shared}
     gained_on: Counter[str] = Counter()
@@ -394,6 +423,17 @@ def diff_runs(old: RunFiles, new: RunFiles, *, template_pages: int = TEMPLATE_PA
         cta_lost.update(set(before_cta) - set(after_cta))
         cta_text.update(before_cta | after_cta)
     cta_template = {k for k, n in (cta_gained + cta_lost).items() if n >= template_pages}
+    # the same for structured data: one type that appears on many pages is one change
+    types: Counter[str] = Counter()
+    for url in shared:
+        a_types = set(old.stamps[url].schema_org.types)
+        types.update(a_types ^ set(new.stamps[url].schema_org.types))
+    schema_template = {t for t, n in types.items() if n >= template_pages}
+    if schema_template:
+        result.notes.append(
+            "structured data changed on many pages at once (one change of the template): "
+            + ", ".join(f"{t} on {types[t]} pages" for t in sorted(schema_template))
+        )
     recorded = _recorded(old)
     if not recorded.schema and any(new.stamps[u].schema_org.types for u in shared):
         result.notes.append(
@@ -443,7 +483,7 @@ def diff_runs(old: RunFiles, new: RunFiles, *, template_pages: int = TEMPLATE_PA
         lost = [t for t in lost if _norm(t) not in template]
         numbers = sorted(set(b.numbers) - set(a.numbers))
         h_added, h_removed, terms_new, terms_lost = _outline(a, b)
-        seo = _seo_facts(a, b, recorded, cta_template)
+        seo = _seo_facts(a, b, recorded, cta_template, schema_template)
         alt: tuple[int, int] | None = None
         if old.images is not None and new.images is not None:
             was, now = old.images.get(url), new.images.get(url)

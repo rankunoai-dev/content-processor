@@ -26,7 +26,18 @@ from src.modules.content_processor.knowledge.inventory_models import PageInvento
 __all__ = ["CHROME", "LinkGraph", "build_graph", "page_key", "pagerank"]
 
 CHROME: Final = frozenset(
-    {"footer", "nav_menu", "header", "breadcrumb", "cookie_banner", "modal", "navigation"}
+    {
+        "footer",
+        "nav_menu",
+        "hamburger_menu",
+        "mega_menu",
+        "header",
+        "breadcrumb",
+        "cookie_banner",
+        "chat_widget",
+        "modal",
+        "navigation",
+    }
 )
 _DAMPING: Final = 0.85
 _ROUNDS: Final = 60
@@ -77,6 +88,8 @@ class LinkGraph:
 def build_graph(pages: Iterable[PageInventory]) -> LinkGraph:
     """The graph of one website's inventoried pages (links to unscraped pages dropped)."""
     captured = [p for p in pages if p.status == "inventoried"]
+    # the clean address last, so that it names the page instead of "?page=3"
+    captured.sort(key=lambda p: "?" not in p.url)
     graph = LinkGraph(
         urls={page_key(p.url): p.url for p in captured},
         titles={page_key(p.url): p.head.title for p in captured},

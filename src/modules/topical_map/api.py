@@ -23,7 +23,7 @@ from fastapi.responses import FileResponse
 from pydantic import Field
 
 from src.core.schemas import StrictModel
-from src.modules.connections.store import ConnectionStore, bound_budget
+from src.modules.connections.store import ConnectionStore, SavedConnectionError, bound_budget
 from src.modules.content_processor.projects.security import TokenSigner
 from src.modules.content_processor.projects.store import ProjectNotFoundError, ProjectStore
 from src.modules.research.service import ResearchSettings
@@ -109,12 +109,15 @@ def register_topical_routes(
     def research(project_id: str) -> ResearchSettings:
         found = settings()
         if connections is not None:
-            bound = bound_budget(
-                connections,
-                projects.projects(),
-                projects.get(project_id).connections,
-                "semrush",
-            )
+            try:
+                bound = bound_budget(
+                    connections,
+                    projects.projects(),
+                    projects.get(project_id).connections,
+                    "semrush",
+                )
+            except SavedConnectionError:  # the chosen account was removed: go on without it
+                return replace(found, enabled=False)
             if bound:
                 found = replace(found, **bound)
         return found

@@ -58,7 +58,7 @@ GROWTH_WORDS = 500
 SHIFT_HEADINGS = 2
 _CLIENT_SIDE = {"client_owned", "contested", "competitor_led", "client_only"}
 _RANK = {"client_only": 4, "client_owned": 3, "contested": 2, "competitor_led": 1, "client_gap": 0}
-_SEVERITY_ORDER = {"high": 0, "medium": 1, "low": 2, "info": 3}
+SEVERITY_ORDER = {"high": 0, "medium": 1, "low": 2, "info": 3}
 # structured-data types that can earn rich results or say "this page sells"
 RICH_TYPES = frozenset(
     {
@@ -295,7 +295,9 @@ def _drift(current: ThemeMap, before: ThemeMap | None, diffs: list[SiteDiff]) ->
             ThemeDrift(
                 theme_id=theme.theme_id,
                 label=theme.label,
-                status="existing" if old is not None or before is None else "new",
+                status="new"
+                if old is None and before is not None and before.themes
+                else "existing",
                 ownership_before=old.ownership if old else None,
                 ownership_after=theme.ownership,
                 new_pages=dict(new_pages),
@@ -784,7 +786,7 @@ def _alerts(
                 )
             )
     alerts += _signal_alerts(signals)
-    return sorted(alerts, key=lambda a: (_SEVERITY_ORDER[a.severity], a.kind, a.website, a.title))
+    return sorted(alerts, key=lambda a: (SEVERITY_ORDER[a.severity], a.kind, a.website, a.title))
 
 
 def run_check(

@@ -39,6 +39,7 @@ from src.modules.gaps.models import EvidenceItem, Finding, FindingKind, GapSetti
 from src.modules.monitoring.models import MonitorCheck, RankSignal
 from src.modules.monitoring.open_issues import OpenIssues, PageRegression
 from src.modules.research.competitors import CompetitorSuggestion, is_client_domain
+from src.modules.research.intent import brand_terms, names_brand
 from src.modules.research.models import ResearchSnapshot, WebsiteResearch
 from src.modules.research.page_models import ConsolidationPlan, LinkSuggestion, PageReport
 from src.modules.theming.models import Theme, ThemeMap
@@ -382,12 +383,14 @@ def _keyword_findings(
     complete = bool(client_sites) and all(site.complete for site in client_sites)
     coverage = "; ".join(f"{site.website}: {site.coverage}" for site in client_sites)
     every: dict[str | None, list[_Row]] = defaultdict(list)
-    for site in snapshot.websites:
-        if roles.get(site.website, site.role) != "competitor":
-            continue
+    rivals = [w for w in snapshot.websites if roles.get(w.website, w.role) == "competitor"]
+    brands = brand_terms([w.website for w in rivals] + [w.name for w in rivals])
+    for site in rivals:
         for r in site.keywords:
             if r.position > s.competitor_top or r.volume < s.min_volume:
                 continue
+            if names_brand(r.keyword, brands):
+                continue  # people look for that company: not a page the client can win
             found = client.get(r.keyword.casefold())
             every[r.theme_id].append(
                 _Row(

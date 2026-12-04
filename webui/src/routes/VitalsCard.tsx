@@ -31,10 +31,14 @@ function MetricCell({ page, metric }: { page: PageVitals; metric: Metric }) {
   const rating = page.ratings[metric];
   const text = shown(metric, value(page, metric));
   if (!rating) return <Typography.Text type="secondary">{text}</Typography.Text>;
-  const from = page.rated_from[metric] === 'lab' ? VITALS.fromLab : VITALS.fromField;
+  const whole = page.field?.scope === 'origin';
+  const from = page.rated_from[metric] === 'lab' ? VITALS.fromLab : whole ? VITALS.fromWebsite : VITALS.fromField;
   return (
     <Tooltip title={`${VITALS.ratings[rating]} · ${from}`}>
-      <Tag color={COLOURS[rating]}>{text}</Tag>
+      <Tag color={COLOURS[rating]}>
+        {text}
+        {whole && page.rated_from[metric] !== 'lab' ? ` ${VITALS.websiteMark}` : ''}
+      </Tag>
     </Tooltip>
   );
 }

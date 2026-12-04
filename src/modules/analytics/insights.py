@@ -202,6 +202,17 @@ def build_report(
                     change=round(r.key_events / old.key_events - 1, 3),
                 )
             )
+    # a page missing from the newer period had at most the sessions of its smallest row
+    floor = min((r.sessions for r in rows.values()), default=0)
+    for key, old in before.items():
+        if (
+            key not in rows
+            and old.sessions >= DECAY_MIN_SESSIONS
+            and floor <= old.sessions * (1 - DECAY)
+        ):
+            report.decays.append(
+                Decay(url=old.url, metric="sessions", before=old.sessions, after=0, change=-1.0)
+            )
     report.decays.sort(key=lambda d: d.change)
     if previous is None:
         report.notes.append("No earlier period: import or pull the period before to see decays.")
@@ -253,9 +264,9 @@ def build_report(
             PostEdit(
                 url=change.url,
                 change=what or "content changed",
-                sessions_before=old_row.sessions if old_row else 0,
+                sessions_before=old_row.sessions if old_row else (0 if before else None),
                 sessions_after=now_row.sessions if now_row else 0,
-                key_events_before=old_row.key_events if old_row else 0.0,
+                key_events_before=old_row.key_events if old_row else (0.0 if before else None),
                 key_events_after=now_row.key_events if now_row else 0.0,
             )
         )
