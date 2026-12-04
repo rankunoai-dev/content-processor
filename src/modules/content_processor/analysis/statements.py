@@ -116,7 +116,7 @@ AUDIT_SHEETS: dict[Verdict, str] = {
 # (premise, hypothesis) pairs -> scores, both ways round
 Judge = Callable[[Sequence[tuple[str, str]]], list[NliScores]]
 
-_WORD = re.compile(r"[A-Za-z0-9$%][A-Za-z0-9$%.'/-]*")
+_WORD = re.compile(r"\$?\d{1,3}(?:,\d{3})+(?:\.\d+)?%?|[A-Za-z0-9$%][A-Za-z0-9$%.'/-]*")
 _CTA = re.compile(
     r"^(learn|read|call|contact|click|get|start|sign|log|find|see|visit|download|"
     r"discover|explore|apply|request|watch|listen|subscribe|join|email|chat|view|"
@@ -929,7 +929,7 @@ AUDIT_COLUMNS = [
 _ACTIONS: dict[Verdict, str] = {
     "contradiction": "Decide the one correct statement, write it in Approved answer and correct the other page(s).",
     "probable": "Read both pages: if they really disagree, decide the correct statement; otherwise mark as fine.",
-    "outdated_live": "Update or date the undated page: it still says what the dated page has since changed.",
+    "outdated_live": "Check which page is current, then correct the other and date both.",
     "superseded": "No change needed unless the older statement is still presented as current.",
     "condition": "Check the condition is visible on each page so readers do not take one for the other.",
 }

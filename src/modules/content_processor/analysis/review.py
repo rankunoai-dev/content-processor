@@ -199,7 +199,8 @@ def _siblings(a: PageFacts, b: PageFacts) -> bool:
     if _parent(a.url) != _parent(b.url) or not a.title or not b.title:
         return False
     ta, tb = _title_words(a.title), _title_words(b.title)
-    return ta != tb and _jaccard(ta, tb) >= 0.25
+    same_h1 = bool(_letters(a.h1)) and _letters(a.h1) == _letters(b.h1)
+    return ta != tb and (same_h1 or _jaccard(ta, tb) >= 0.25)
 
 
 # --------------------------------------------------------------------------------------
@@ -647,8 +648,8 @@ def statement_verdict(
     hours_a, hours_b = _hours(text_a), _hours(text_b)
     if hours_a and hours_b and hours_a != hours_b:
         return Verdict(
-            WORTH,
-            f"Business hours differ ({' / '.join(sorted(hours_a))} vs {' / '.join(sorted(hours_b))}). Confirm one set of hours",
+            REVIEW,
+            f"Business hours differ ({' / '.join(sorted(hours_a))} vs {' / '.join(sorted(hours_b))}). Check whether they are for the same team before choosing one",
             "hours",
         )
     if _without(_CODE, text_a) == _without(_CODE, text_b):
@@ -710,8 +711,8 @@ def statement_verdict(
         )
     if verdict == "outdated_live":
         return Verdict(
-            WORTH,
-            f"An undated page still says what a dated page has since changed ({detail}). Update the undated page",
+            REVIEW,
+            f"An undated page and a dated page disagree ({detail}). Check which one is current before changing either",
             "outdated",
         )
     if verdict == "probable" and all(

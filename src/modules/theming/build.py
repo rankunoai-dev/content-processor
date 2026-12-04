@@ -554,8 +554,8 @@ _FUNNEL_RULES: list[tuple[FunnelStage, re.Pattern[str]]] = [
     (
         "support",
         re.compile(
-            r"help|support|faq|frequently|forms?\b|claims?|log ?in|sign ?in|account|"
-            r"customer service|esignature|how to use",
+            r"\b(help|support|faqs?|frequently|forms?|claims?|log ?in|sign ?in|my account|"
+            r"customer service|esignature|how to use)\b",
             re.I,
         ),
     ),
@@ -584,11 +584,16 @@ _FUNNEL_RULES: list[tuple[FunnelStage, re.Pattern[str]]] = [
 ]
 _DECIDE_TYPES = {"product", "service", "category", "pricing", "contact"}
 _LEARN_TYPES = {"article", "case_study", "event", "document"}
+_SITEWIDE = 0.2
+"""Share of a website's pages with one call to action that makes it site-wide."""
 _SUPPORT_TYPES = {"faq", "form"}
 
 
-def funnel_stage(doc: PageDoc) -> tuple[FunnelStage, str]:
-    """The page's funnel stage and the signal that decided it."""
+def funnel_stage(doc: PageDoc, common: frozenset[str] = frozenset()) -> tuple[FunnelStage, str]:
+    """The page's funnel stage and the signal that decided it.
+
+    `common`: calls to action found all over the website, which say nothing about one page.
+    """
     stamp = doc.stamp
     path = "/" + "/".join(stamp.path_segments) if stamp else doc.url
     title = f"{doc.title or ''} {doc.h1 or ''}"
@@ -602,7 +607,9 @@ def funnel_stage(doc: PageDoc) -> tuple[FunnelStage, str]:
     for stage, pattern in _FUNNEL_RULES:
         if pattern.search(title):
             return stage, f"title: {title.strip()[:80]}"
-    if stamp is not None and any(c.strength == "strong" for c in stamp.ctas):
+    if stamp is not None and any(
+        c.strength == "strong" and c.text.casefold() not in common for c in stamp.ctas
+    ):
         return "decide", "a strong call to action"
     if doc.page_type in _LEARN_TYPES:
         return "learn", f"page type: {doc.page_type}"
@@ -684,6 +691,14 @@ def build_theme_map(
     cfg = {**DEFAULTS, **(settings or {})}
     websites, docs, catalogs, skipped = collect(play, cfg)
     built = datetime.now(UTC)
+    common: dict[str, frozenset[str]] = {}
+    for website in {d.website for d in docs}:
+        of_site = [d for d in docs if d.website == website]
+        seen = Counter(
+            t for d in of_site if d.stamp for t in {c.text.casefold() for c in d.stamp.ctas}
+        )
+        limit = max(10, _SITEWIDE * len(of_site))
+        common[website] = frozenset(t for t, n in seen.items() if n >= limit)
     map_id = "themes-" + built.strftime("%Y%m%d-%H%M%S-") + f"{built.microsecond // 1000:03d}"
     pages = [
         PageTheme(
@@ -692,8 +707,8 @@ def build_theme_map(
             title=d.title,
             page_type=d.page_type,
             words=d.words,
-            funnel_stage=funnel_stage(d)[0],
-            funnel_reason=funnel_stage(d)[1],
+            funnel_stage=funnel_stage(d, common[d.website])[0],
+            funnel_reason=funnel_stage(d, common[d.website])[1],
         )
         for d in docs
     ]

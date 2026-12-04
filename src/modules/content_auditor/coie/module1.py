@@ -42,8 +42,9 @@ def _protected_indices(words: list[str], proper_nouns: list[str]) -> set[int]:
     if re.fullmatch(r"\(?\d{1,3}[.)]", words[0]):
         first_word = next((i for i, w in enumerate(words) if w[:1].isalpha()), 0)
         protected.add(first_word)
+    shouting = len(words) >= 3 and all(_is_acronym(w) for w in words if len(w) > 1)
     for i, w in enumerate(words):
-        if w in ALWAYS_OK or _is_acronym(w) or any(ch.isdigit() for ch in w):
+        if w in ALWAYS_OK or (_is_acronym(w) and not shouting) or any(ch.isdigit() for ch in w):
             protected.add(i)
         if i > 0 and CLAUSE_BREAK.search(words[i - 1]):
             protected.add(i)                      # first word after a colon / dash

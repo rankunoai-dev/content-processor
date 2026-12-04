@@ -229,6 +229,11 @@ def jaccard(a: frozenset[str], b: frozenset[str]) -> float:
     return len(a & b) / union if union else 0.0
 
 
+_TITLE_TAIL = re.compile(r"(\s*\|\s*|\s+[–—-]\s+)[^|–—]{2,60}$")
+_USUAL_TAIL = 0.1
+"""A title ending on this share of the pages is the company's name, not part of the subject."""
+
+
 def title_skeleton(title: str) -> str:
     """A title with its dates, numbers, amounts and quarters replaced by placeholders.
 
@@ -857,8 +862,13 @@ class _UnionFind:
 
 def _assign_series(pages: list[SemanticPage], config: SemanticConfig) -> list[Series]:
     """Group pages into recurring series by title skeleton (exact, then near-identical)."""
+    tails = Counter(m.group(0) for p in pages if p.title and (m := _TITLE_TAIL.search(p.title)))
+    usual = {t for t, n in tails.items() if n >= max(5, len(pages) * _USUAL_TAIL)}
     for page in pages:
         base = page.title or page.h1 or urlsplit(page.url).path.rstrip("/").rsplit("/", 1)[-1]
+        tail = _TITLE_TAIL.search(base)
+        if tail is not None and tail.group(0) in usual:
+            base = base[: tail.start()] or base  # the company's name says nothing about the page
         page.skeleton = title_skeleton(base)
     by_skeleton: dict[str, list[SemanticPage]] = defaultdict(list)
     for page in pages:

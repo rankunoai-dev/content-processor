@@ -125,22 +125,30 @@ def _page_result(
     )
 
 
+def _usual(messages: Counter[str], pages: int) -> str:
+    """The commonest reason, said to be one of several when it is not every page's."""
+    text, n = messages.most_common(1)[0]
+    return text if n >= pages else f"{text} ({n} of {pages} pages; the others differ)"
+
+
 def _top_rules(pages: list[AuditPage]) -> list[RuleCount]:
     counts: Counter[str] = Counter()
     first: dict[str, dict[str, Any]] = {}
+    said: dict[str, Counter[str]] = defaultdict(Counter)
     for page in pages:
         for rule in {f["rule_id"] for f in page.findings if not f["passed"]}:
             counts[rule] += 1
         for f in page.findings:
             if not f["passed"]:
                 first.setdefault(f["rule_id"], f)
+                said[f["rule_id"]][str(f["message"])] += 1
     return [
         RuleCount(
             rule_id=rule,
             module=str(first[rule]["module"]),
             severity=str(first[rule]["severity"]),
             failed_pages=n,
-            message=str(first[rule]["message"])[:300],
+            message=_usual(said[rule], n)[:300],
         )
         for rule, n in counts.most_common(40)
     ]

@@ -39,7 +39,7 @@ from src.modules.content_processor.projects.notify import Notifier, notifier_fro
 from src.modules.content_processor.projects.runner import ScrapeRunner
 from src.modules.content_processor.projects.store import ProjectStore
 from src.modules.content_processor.webapi.projects_api import KnowledgeAccess
-from src.modules.monitoring.check import _alert, run_check
+from src.modules.monitoring.check import SEVERITY_ORDER, _alert, run_check
 from src.modules.monitoring.digest import send_digest
 from src.modules.monitoring.models import Alert, MonitorCheck, RecrawlPlan, SiteDiff
 from src.modules.monitoring.store import MonitorStore, write_check_workbook

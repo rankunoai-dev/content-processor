@@ -1045,6 +1045,18 @@ def audit_note(topic: Topic) -> str:
     return " ".join(notes)
 
 
+_ALIKE = 0.5
+"""Share of the shorter statement's words that two versions of one fact have in common."""
+
+
+def _alike(a: Version, b: Version) -> bool:
+    return any(
+        len(f.terms & g.terms) >= _ALIKE * max(1, min(len(f.terms), len(g.terms)))
+        for f in a.facts
+        for g in b.facts
+    )
+
+
 def _topic(facts: Sequence[Fact], kind: str) -> Topic | None:
     by_value: dict[str, list[Fact]] = defaultdict(list)
     for f in facts:
@@ -1058,6 +1070,16 @@ def _topic(facts: Sequence[Fact], kind: str) -> Topic | None:
         for k, fs in by_value.items()
     ]
     versions.sort(key=lambda v: (-len(v.urls), -len(v.facts), v.value_key))
+    # facts can be chained together through others: the two compared must be alike themselves
+    pair = next(
+        ((i, j) for i, a in enumerate(versions) for j in range(i + 1, len(versions))
+         if _alike(a, versions[j])),
+        None,
+    )  # fmt: skip
+    if pair is None:
+        return None
+    first, second = versions[pair[0]], versions[pair[1]]
+    versions = [first, second, *(v for v in versions if v is not first and v is not second)]
     label = _label(facts, kind)
     texts = [label, *(f.quote for f in facts), *(f.section for f in facts)]
     severity = severity_of(kind, texts)
