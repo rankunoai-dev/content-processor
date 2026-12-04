@@ -101,7 +101,7 @@ def _alert(
         title=title,
         detail=detail,
         theme_id=theme_id,
-        urls=(urls or [])[:20],
+        urls=list(urls or []),
     )
 
 

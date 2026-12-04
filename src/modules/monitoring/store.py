@@ -12,7 +12,7 @@ import re
 import threading
 from pathlib import Path
 
-from src.modules.content_processor.export.tabular import Cell, Table
+from src.modules.content_processor.export.tabular import Cell, Table, url_list
 from src.modules.content_processor.projects.notify import hide_email
 from src.modules.monitoring.check import GROWTH_WORDS
 from src.modules.monitoring.digest import DigestBook
@@ -241,7 +241,7 @@ def check_tables(check: MonitorCheck) -> list[Table]:
             "Alert": a.title,
             "Website": a.website,
             "Detail": a.detail,
-            "Pages": "\n".join(a.urls[:10]),
+            "Pages": url_list(a.urls),
         }
         for a in check.alerts
     ]
@@ -389,6 +389,15 @@ def check_tables(check: MonitorCheck) -> list[Table]:
             "Ownership after": t.ownership_after or "",
             "New pages": ", ".join(f"{k} {v}" for k, v in sorted(t.new_pages.items())),
             "Removed pages": ", ".join(f"{k} {v}" for k, v in sorted(t.removed_pages.items())),
+            "Page URLs": url_list(
+                (
+                    p.url
+                    for d in check.websites
+                    for p in (*d.new_pages, *d.removed_pages)
+                    if p.theme == t.label
+                ),
+                "New and removed pages",
+            ),
             "Pages before": ", ".join(f"{k} {v}" for k, v in sorted(t.pages_before.items())),
             "Pages after": ", ".join(f"{k} {v}" for k, v in sorted(t.pages_after.items())),
         }
@@ -416,6 +425,7 @@ def check_tables(check: MonitorCheck) -> list[Table]:
             "Line": t.line,
             "Added on pages": t.added_on,
             "Removed on pages": t.removed_on,
+            "Page URLs": url_list(t.urls),
         }
         for d in check.websites
         for t in d.template_changes
@@ -440,7 +450,9 @@ def check_tables(check: MonitorCheck) -> list[Table]:
                     }
                 )
     moves.sort(key=lambda r: -int(r["Words added"] or 0))
-    wrap = frozenset({"Detail", "Pages", "Added text (start)", "Context", "Line", "Headings added"})
+    wrap = frozenset(
+        {"Detail", "Pages", "Page URLs", "Added text (start)", "Context", "Line", "Headings added"}
+    )
     return [
         Table(
             "Alerts",
@@ -463,7 +475,9 @@ def check_tables(check: MonitorCheck) -> list[Table]:
             pages,
             widths={"URL": 70, "Title": 40},
         ),
-        Table("Theme drift", list(drift[0]) if drift else ["Theme"], drift),
+        Table(
+            "Theme drift", list(drift[0]) if drift else ["Theme"], drift, wrap, {"Page URLs": 70}
+        ),
         Table(
             "Competitor moves",
             [
@@ -489,10 +503,10 @@ def check_tables(check: MonitorCheck) -> list[Table]:
         ),
         Table(
             "Template changes",
-            ["Website", "Role", "Line", "Added on pages", "Removed on pages"],
+            ["Website", "Role", "Line", "Added on pages", "Removed on pages", "Page URLs"],
             templates,
             wrap,
-            {"Line": 80},
+            {"Line": 80, "Page URLs": 70},
         ),
         Table(
             "SEO changes",

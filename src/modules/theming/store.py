@@ -14,7 +14,7 @@ import threading
 from pathlib import Path
 from typing import Any
 
-from src.modules.content_processor.export.tabular import Cell, Table
+from src.modules.content_processor.export.tabular import Cell, Table, url_list
 from src.modules.report_core import write_workbook
 from src.modules.theming.models import ThemeMap
 
@@ -218,6 +218,9 @@ def theme_tables(theme_map: ThemeMap) -> list[Table]:
     lite = [w.website for w in theme_map.websites if w.scan == "lite"]
     inferred_cols = {s: f"{names[s]}: inferred from sitemap" for s in lite}
     themes: list[dict[str, Cell]] = []
+    in_theme: dict[str, list[str]] = {}
+    for placed in theme_map.pages:
+        in_theme.setdefault(placed.theme_id or "", []).append(placed.url)
     matrix: list[dict[str, Cell]] = []
     for t in theme_map.themes:
         cov = {c.website: c for c in t.coverage}
@@ -226,6 +229,7 @@ def theme_tables(theme_map: ThemeMap) -> list[Table]:
                 "Theme": t.label,
                 "Theme id": t.theme_id,
                 "Pages": t.pages,
+                "Page URLs": url_list(in_theme.get(t.theme_id, []), "Pages"),
                 "Ownership": t.ownership,
                 "Why": t.ownership_reason,
                 "Terms": ", ".join(t.terms),
@@ -253,6 +257,7 @@ def theme_tables(theme_map: ThemeMap) -> list[Table]:
             "Topic": tp.label,
             "Topic id": tp.topic_id,
             "Pages": len(tp.pages),
+            "Page URLs": url_list(tp.pages, "Pages"),
             "Websites": ", ".join(f"{k} {v}" for k, v in sorted(tp.websites.items())),
             "Terms": ", ".join(tp.terms),
         }
@@ -281,6 +286,7 @@ def theme_tables(theme_map: ThemeMap) -> list[Table]:
         "Theme",
         "Theme id",
         "Pages",
+        "Page URLs",
         "Ownership",
         "Why",
         "Terms",
@@ -290,13 +296,25 @@ def theme_tables(theme_map: ThemeMap) -> list[Table]:
         *[f"Pillar: {names[s]}" for s in sites],
     ]
     return [
-        Table("Themes", theme_cols, themes, widths={"Theme": 40, "Terms": 50, "Why": 45}),
+        Table(
+            "Themes",
+            theme_cols,
+            themes,
+            frozenset({"Page URLs"}),
+            {"Theme": 40, "Page URLs": 70, "Terms": 50, "Why": 45},
+        ),
         Table(
             "Ownership matrix",
             ["Theme", "Ownership", *[names[s] for s in sites], *inferred_cols.values()],
             matrix,
         ),
-        Table("Topics", ["Theme", "Topic", "Topic id", "Pages", "Websites", "Terms"], topics),
+        Table(
+            "Topics",
+            ["Theme", "Topic", "Topic id", "Pages", "Page URLs", "Websites", "Terms"],
+            topics,
+            frozenset({"Page URLs"}),
+            {"Page URLs": 70},
+        ),
         Table(
             "Pages",
             [

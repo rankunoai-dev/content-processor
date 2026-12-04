@@ -8,7 +8,7 @@ from __future__ import annotations
 
 from src.modules.content_auditor.models import AuditRun
 from src.modules.content_auditor.runs import side_by_side
-from src.modules.content_processor.export.tabular import Cell, Table
+from src.modules.content_processor.export.tabular import Cell, Table, url_list
 from src.modules.reports.writers import Report
 
 __all__ = ["audit_report"]
@@ -82,12 +82,18 @@ def audit_report(run: AuditRun) -> Report:
     missing: list[dict[str, Cell]] = [
         {"URL": m.url, "Why it was not audited": m.reason} for m in run.missing
     ]
+    failing: dict[str, list[str]] = {}
+    for p in run.pages:
+        for f in p.findings:
+            if not f["passed"]:
+                failing.setdefault(str(f["rule_id"]), []).append(p.url)
     top: list[dict[str, Cell]] = [
         {
             "Rule": r.rule_id,
             "Module": r.module,
             "Severity": r.severity,
             "Pages failing": r.failed_pages,
+            "Page URLs": url_list(failing.get(r.rule_id, []), "Failed checks"),
             "Example": r.message,
         }
         for r in run.top_rules
@@ -144,9 +150,10 @@ def audit_report(run: AuditRun) -> Report:
             ),
             Table(
                 "Rules failing most",
-                ["Rule", "Module", "Severity", "Pages failing", "Example"],
+                ["Rule", "Module", "Severity", "Pages failing", "Page URLs", "Example"],
                 top,
-                wrap,
+                wrap | {"Page URLs"},
+                {"Page URLs": 70, "Example": 60},
             ),
             Table("Not audited", ["URL", "Why it was not audited"], missing, widths={"URL": 70}),
         ],
