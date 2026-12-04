@@ -49,6 +49,7 @@ __all__ = [
     "SeoContext",
     "add_header_comments",
     "join_key",
+    "listed_pairs",
     "pair_seo",
     "read_tables",
     "semantic_guide",
@@ -510,6 +511,13 @@ METHOD_ROWS: tuple[tuple[str, str], ...] = (
         "wording, partly reworded, or reworded (same meaning).",
     ),
     (
+        "Topics of the matching passages",
+        "What both paragraphs are about, and the topic on each page side by side. A page's topic "
+        "is the heading above the paragraph, or the page title, when its words are in the "
+        "paragraph; otherwise the in-house AI model writes one from the paragraph, and it is "
+        "kept only when its words are there too.",
+    ),
+    (
         "Survivor and SEO action",
         "The page to keep: the canonical already chosen, else the page open to search, else "
         "the one with more Search Console clicks (or other search figures), else the one "
@@ -620,6 +628,7 @@ SIMILAR_COLUMNS: tuple[str, ...] = (
     "Coverage A",
     "Coverage B",
     "Matching passages",
+    "Shared topics",
     "Why",
     "Canonical status",
     "Indexable",
@@ -680,6 +689,36 @@ def _standing_rows(result: SemanticResult) -> Table:
     )
 
 
+def listed_pairs(
+    result: SemanticResult, listed: frozenset[frozenset[str]] = frozenset()
+) -> tuple[list[SemanticPair], int, int]:
+    """The pairs the workbook lists, and how many it leaves out and why.
+
+    Returns (listed, left to the duplication report, same topic without one shared paragraph).
+    """
+    by_url = {p.url: p for p in result.pages}
+    meaning = [
+        p
+        for p in result.duplicates
+        if not is_wording_duplicate(p, by_url[p.a], by_url[p.b])
+        and frozenset((p.a, p.b)) not in listed
+    ]
+    # a same-topic pair with not one shared paragraph points the same way overall only:
+    # there is nothing to link or fix
+    kept = [p for p in meaning if p.tier != "Moderate" or p.passages_total > 0]
+    return kept, len(result.duplicates) - len(meaning), len(meaning) - len(kept)
+
+
+def _shared_topics(pair: SemanticPair) -> str:
+    """The pair's topics, most frequent first, each once."""
+    names: dict[str, str] = {}
+    for m in pair.passages:
+        if m.topic:
+            names.setdefault(m.topic.casefold(), m.topic)
+    counts = Counter(m.topic.casefold() for m in pair.passages if m.topic)
+    return "; ".join(names[key] for key, _ in counts.most_common())
+
+
 def semantic_tables(
     result: SemanticResult,
     seo: SeoContext | None = None,
@@ -696,17 +735,7 @@ def semantic_tables(
     by_url = {p.url: p for p in result.pages}
     series_names = {s.series_id: s.name for s in result.series}
     gsc = _has_gsc(seo)
-    meaning = [
-        p
-        for p in result.duplicates
-        if not is_wording_duplicate(p, by_url[p.a], by_url[p.b])
-        and frozenset((p.a, p.b)) not in listed
-    ]
-    moved = len(result.duplicates) - len(meaning)
-    # a same-topic pair with not one shared paragraph points the same way overall only:
-    # counted, not listed (nothing to link or fix)
-    kept = [p for p in meaning if p.tier != "Moderate" or p.passages_total > 0]
-    no_paragraph = len(meaning) - len(kept)
+    kept, moved, no_paragraph = listed_pairs(result, listed)
     group_best = survivor_groups(result.duplicates, by_url, seo)
     dup_rows: list[dict[str, Cell]] = []
     verdicts: Counter[str] = Counter()
@@ -746,6 +775,7 @@ def semantic_tables(
             "Coverage A": pair.coverage_a,
             "Coverage B": pair.coverage_b,
             "Matching passages": pair.passages_total,
+            "Shared topics": _shared_topics(pair),
             "Why": pair.why,
             **seo_cells,
             VERDICT_COLUMN: verdict.value,
@@ -773,7 +803,7 @@ def semantic_tables(
         columns=columns,
         rows=dup_rows,
         wrap_columns=frozenset(
-            {"SEO action", "Why this survivor", "Canonical status", REASON_COLUMN}
+            {"SEO action", "Shared topics", "Why this survivor", "Canonical status", REASON_COLUMN}
         ),
         widths={
             "SEO action": 60,
@@ -781,6 +811,7 @@ def semantic_tables(
             "URL B": 55,
             "Title A": 40,
             "Title B": 40,
+            "Shared topics": 50,
             "Why": 40,
             "H1 A": 36,
             "H1 B": 36,
@@ -802,10 +833,16 @@ def semantic_tables(
                     "URL A": pair.a,
                     "URL B": pair.b,
                     "Passage": number,
+                    "Topic both share": m.topic,
+                    "Topic on A": m.topic_a,
+                    "Topic on B": m.topic_b,
                     "Text on A": m.text_a,
                     "Text on B": m.text_b,
                     "Passage meaning score": m.score,
                     "Wording": m.wording,
+                    "Topics come from": f"A: {m.topic_a_from}, B: {m.topic_b_from}"
+                    if m.topic_a_from
+                    else "",
                     "Page meaning score": pair.meaning,
                 }
             )
@@ -816,15 +853,31 @@ def semantic_tables(
             "URL A",
             "URL B",
             "Passage",
+            "Topic both share",
+            "Topic on A",
+            "Topic on B",
             "Text on A",
             "Text on B",
             "Passage meaning score",
             "Wording",
+            "Topics come from",
             "Page meaning score",
         ],
         rows=passage_rows,
-        wrap_columns=frozenset({"Text on A", "Text on B"}),
-        widths={"URL A": 50, "URL B": 50, "Text on A": 70, "Text on B": 70, "Wording": 22},
+        wrap_columns=frozenset(
+            {"Topic both share", "Topic on A", "Topic on B", "Text on A", "Text on B"}
+        ),
+        widths={
+            "URL A": 50,
+            "URL B": 50,
+            "Topic both share": 32,
+            "Topic on A": 36,
+            "Topic on B": 36,
+            "Text on A": 70,
+            "Text on B": 70,
+            "Wording": 22,
+            "Topics come from": 30,
+        },
     )
     counts = Counter(p.tier for p in kept)
     review_rows: list[dict[str, Cell]] = [
@@ -923,7 +976,7 @@ def semantic_guide(tables: Sequence[Table], project: str = "the client") -> Book
         recommend=(
             "Start with the green rows on Similar content: merge the page into the Survivor "
             "URL and 301 it, or rewrite it for its own intent. Then read the yellow rows. "
-            "Matching passages shows the paragraphs behind each pair."
+            "Matching passages shows the paragraphs behind each pair and the topic they share."
         ),
         sheets=[
             SheetGuide(
@@ -937,8 +990,8 @@ def semantic_guide(tables: Sequence[Table], project: str = "the client") -> Book
             ),
             SheetGuide(
                 "Matching passages",
-                "The paragraphs behind each pair: what page A says and where page B says the "
-                "same, with their score and how reworded they are.",
+                "The paragraphs behind each pair: the topic both share, the topic on each page, "
+                "what page A says and where page B says the same, and how reworded they are.",
                 "A paragraph of page A and the paragraph of page B that says the same",
                 PASSAGE_COMMENTS,
                 "Paragraph pairs scoring 0.75 or more, each paragraph used once.",
@@ -963,12 +1016,22 @@ PASSAGE_COMMENTS: dict[str, str] = {
     "URL A": "First page of the pair.",
     "URL B": "Second page of the pair.",
     "Passage": "Number of the passage within the pair (page A's reading order).",
+    "Topic both share": "What the two paragraphs are both about.",
+    "Topic on A": (
+        "The topic of page A's paragraph: the heading above it or the page title when that "
+        "fits the paragraph, otherwise a topic written from the paragraph."
+    ),
+    "Topic on B": "The same for page B's paragraph.",
     "Text on A": "The paragraph on page A.",
     "Text on B": "The paragraph on page B that says the same thing.",
     "Passage meaning score": "How close the two paragraphs are in meaning (0 to 1).",
     "Wording": (
         "Same wording, partly reworded, or reworded (same meaning): the last is what "
         "word-matching misses."
+    ),
+    "Topics come from": (
+        "Heading, page title, written (by the in-house AI model from the passage) or shared "
+        "words (no model was available)."
     ),
     "Page meaning score": "The pair's score on the whole page.",
 }
@@ -1028,6 +1091,7 @@ SIMILAR_CONTENT_COMMENTS: dict[str, str] = {
         "Plain-English label for Word overlap: 'copy-level', 'some shared wording', "
         "or 'normal for unrelated pages'."
     ),
+    "Shared topics": "What the matching paragraphs of the two pages are about.",
     "Matching passages": (
         "How many paragraphs of one page say what a paragraph of the other says (0.75 or "
         "more). The Matching passages sheet shows them."
