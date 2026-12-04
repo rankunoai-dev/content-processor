@@ -146,15 +146,26 @@ class FakeClaude:
 
     def _answer(self, params: dict[str, Any]) -> dict[str, Any]:
         text = params["messages"][0]["content"]
-        wanted = params["output_config"]["format"]["schema"]["required"][0]
+        schema = params["output_config"]["format"]["schema"]
+        wanted = schema["required"][0]
         if wanted == "themes":
             theme = {"name": "Managed print", "description": "Printing services", "fit": "High"}
-            return {"themes": [theme]}
+            return {"themes": [{**theme, "suite": "Print"}]}
+        fields = schema["properties"][wanted]["items"]["required"]
+        if fields == ["n", "s"]:  # website pages into sub-themes
+            rows = text.split("address'>")[1].split("</")[0].strip().splitlines()
+            return {"pages": [{"n": i, "s": 1} for i in range(len(rows))]}
+        if "buyer" in fields:
+            why = {"buyer": "Office manager", "value": "Buys print", "focus": ["Show prices"]}
+            return {"pages": [{"n": 0, "h1": "Managed print services", **why}]}
         block = text.split("<keywords>" if wanted == "labels" else "volume'>")[1].split("</")[0]
         rows = [r for r in block.strip().splitlines() if r]
         if wanted == "labels":
-            return {"labels": [{"n": i, "t": 0 if "game" in r else 1} for i, r in enumerate(rows)]}
+            return {
+                "labels": [{"n": i, "t": int("game" not in r), "r": 1} for i, r in enumerate(rows)]
+            }
         page = {"name": "Managed print services", "type": "Service page", "fit": "High"}
+        page["sub"] = "Print services"
         return {"pages": [{**page, "keywords": list(range(len(rows)))}]}
 
     def _stream(self, **params: Any) -> Any:
@@ -236,17 +247,19 @@ def test_a_full_build_writes_a_consistent_workbook(world: World) -> None:  # noq
     )
     assert [p.name for p in found.pages] == ["Managed print services"]
     words = {k.keyword: k for k in store.keywords(world.project_id, found.map_id)}
-    assert words["print game"].excluded == "not about what the client does"
+    assert words["print game"].excluded == "Another subject or meaning"
     assert words["managed print services"].difficulty == 30
     assert found.stats["semrush_units"] > 0
     book = openpyxl.load_workbook(path, read_only=True)
-    assert {"Summary", "Themes", "Do first", "Pages", "Keywords", "Set aside"} <= set(
-        book.sheetnames
-    )
-    pages = list(book["Pages"].iter_rows(values_only=True))
-    themes = list(book["Themes"].iter_rows(values_only=True))
-    demand = pages[0].index("Monthly searches")
-    assert sum(r[demand] for r in pages[1:]) == themes[1][themes[0].index("Monthly searches")]
+    assert book.sheetnames[:2] == ["Summary", "Theme structure"]
+    plan = list(book["Page plan"].iter_rows(values_only=True))
+    tree = list(book["Theme structure"].iter_rows(values_only=True))
+    assert str(plan[0][0]).startswith("What to review") and str(plan[1][0]).startswith("Why")
+    demand, name = plan[2].index("Monthly searches"), "Monthly searches"
+    total = sum(r[demand] for r in plan[3:])
+    assert [r[tree[2].index(name)] for r in tree[3:]] == [total] * 3  # L0, L1 and L2 agree
+    assert tree[3][1] == "Print" and tree[5][3] == "Print services"
+    assert found.pages[0].buyer == "Office manager"
     book.close()
     # the same data again keeps every decision and asks Claude nothing
     quiet = FakeClaude()

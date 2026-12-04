@@ -4,8 +4,10 @@ from __future__ import annotations
 
 from collections import Counter
 from dataclasses import dataclass, field
+from typing import Final
 
-from src.modules.content_processor.export.tabular import Cell, Table
+from src.modules.content_processor.export.start_here import SheetNote, start_here
+from src.modules.content_processor.export.tabular import Cell, StreamTable, Table
 from src.modules.geo.analysis import STATE_WORDS, Analysis
 from src.modules.geo.classify import kind_of
 
@@ -81,6 +83,90 @@ class _DomainStats:
 
 def _pct(part: int, whole: int) -> float:
     return round(100 * part / whole, 1) if whole else 0.0
+
+
+_SHEETS: Final[dict[str, SheetNote]] = {
+    "Summary": (
+        "How often AI assistants name or cite the client",
+        "The share of answers without the client",
+        "It is the figure to improve",
+    ),
+    "By platform": (
+        "The same figures per AI assistant",
+        "The assistant with the weakest result",
+        "Each one reads other sources",
+    ),
+    "By topic": (
+        "The same figures per subject",
+        "Subjects where competitors are named and the client is not",
+        "They need content first",
+    ),
+    "Prompt diagnosis": (
+        "Every question asked, with what happened",
+        "Questions close to a purchase where the client is absent",
+        "These are lost buyers",
+    ),
+    "Cited sources": (
+        "Websites the assistants quote",
+        "Sources that name competitors only",
+        "A mention there can change the answers",
+    ),
+    "Competitors": (
+        "How often each competitor is cited or named",
+        "The leader in each subject",
+        "Its pages show what works",
+    ),
+    "Action plan": (
+        "The work, in order of value",
+        "The first ten actions and their target pages",
+        "This is the list of work",
+    ),
+    "Cause per row": (
+        "Why the client is missing from each answer",
+        "The most common cause",
+        "One fix often repairs many answers",
+    ),
+    "Winning pages": (
+        "Passages the assistants quoted from others",
+        "Their length, figures and position on the page",
+        "They show the form an answer needs. Never copy them",
+    ),
+    "Briefs": (
+        "The briefs written for writers",
+        "That each one is assigned",
+        "A brief nobody writes changes nothing",
+    ),
+    "Off-site": (
+        "Other websites worth being named on",
+        "Those cited most often",
+        "Assistants trust third parties",
+    ),
+    "AI crawlers (robots.txt)": (
+        "Whether assistants may read the website",
+        "Any crawler marked no",
+        "A blocked crawler cannot quote the client",
+    ),
+    "Cited client addresses": (
+        "Client pages the assistants quote",
+        "Broken or redirected addresses",
+        "Readers reach an error page",
+    ),
+    "Copilot readiness": (
+        "Technical checks for Microsoft Copilot",
+        "Pages with problems",
+        "Copilot reads Bing's copy of the page",
+    ),
+    "Measurement plan": (
+        "The questions to ask again later",
+        "That the list stays the same between reports",
+        "Otherwise the results cannot be compared",
+    ),
+}
+
+
+def geo_book(tables: list[Table]) -> list[Table | StreamTable]:
+    """The workbook's sheets with the "Start here" sheet in front."""
+    return start_here("Visibility in AI answers", tables, _SHEETS)
 
 
 def geo_tables(analysis: Analysis) -> list[Table]:

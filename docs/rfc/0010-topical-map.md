@@ -229,3 +229,27 @@ No Search Console access (the service account is not a user of gep.com), no Goog
 Found and fixed on real data: listing pages chosen as targets, broad terms ranked first ("artificial intelligence"), pages that point to another page, misspelt competitor names, pages known by an abbreviation, "does not rank" said about a list that was cut.
 
 Not built yet: live search results for disputed groups, the new action cards (paid-to-organic, local, theme strategy), changes between two maps, findings in Gap Analysis, Ahrefs parent topics.
+
+## 14. Levels, coverage and certainty (4 December 2026)
+
+From the team's keyword clustering playbook and the review of the first GEP report.
+
+- **Levels:** product line (L0, from the setup) > theme (L1) > sub-theme (L2) > page (L3).
+- **Coverage is one-sided.** A competitor page counts only when a source names its address (a page list or a ranking). "The competitor has none" is never claimed. `coverage.py`.
+- **A page is missing** when a competitor ranks in the top 20 with a page of the right kind, and no client page uses the same words or ranks on page one.
+- **Certainty:** two fresh theme lists, each from half of the searches, compared one to one with the list in use; the local model's agreement; the team's own groups; the share of client pages that fit. `confidence.py`. On GEP the first list had a "Terms Explained" theme that came back 12% of the time: themes may no longer be a kind of content or an industry.
+- **Positions:** a ranking list sorted by volume gives its own floor; a ranking row without a position means checked and not found. Tools disagree on volume ("strategic sourcing": 2,400 and 140), so "not in the top 100" needs the same tool to know the search.
+- **From the playbook:** score = searches in reach x (100 - difficulty) / 100 and its tiers, build numbers, SEO and business reasons, content focus, breadcrumbs, reasons for every search set aside, the one-page-per-cluster test (cards).
+
+| GEP | Value |
+|---|---|
+| Searches | 6,378 (1,302 set aside) |
+| Themes / sub-themes / pages | 14 / 89 / 547 (364 exist, 183 to build) |
+| Client URLs in themes | 3,153 of 5,876 known |
+| Searches where competitors lead | 848, all with a client position status and a client URL |
+| Missing pages | 24 |
+| Fresh theme lists | 16 and 15 themes; 77% of searches sorted alike |
+| Team's own 586 searches | 82% stay with their group |
+| Cost | $1.76 for a new build, $0 for a rebuild with the same data |
+
+Not built: cannibalisation and redirect sheets from the playbook in this workbook (the cannibalisation card has them), a setup form for product lines and buyers.

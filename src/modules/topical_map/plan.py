@@ -21,7 +21,7 @@ from src.modules.content_processor.analysis.semantic_report import join_key
 from src.modules.content_processor.knowledge.numeric import np
 from src.modules.research.build import estimated_visits
 from src.modules.topical_map.collect import path_words
-from src.modules.topical_map.learn import Embed, stems, text_vectors
+from src.modules.topical_map.learn import Embed, group_key, stems, text_vectors
 from src.modules.topical_map.models import (
     FIT_WEIGHT,
     Action,
@@ -29,9 +29,10 @@ from src.modules.topical_map.models import (
     Keyword,
     PageType,
     PlannedPage,
+    SitePage,
     ThemeList,
 )
-from src.modules.topical_map.organise import Group, PageGroup
+from src.modules.topical_map.organise import SELLS, Group, PageGroup
 
 __all__ = ["client_position", "plan_pages", "reachable"]
 
@@ -62,7 +63,12 @@ _EVENT = re.compile(
     r"|white-?papers?|case-stud(y|ies)|download|careers?)(/|$)"
 )
 _ARTICLE = re.compile(r"/(blogs?|articles?|insights?|resources?|glossary)(/|$)")
+NARROWER: Final = 0.15
+"""Taken off when all of an address's words are about something narrower."""
+SAME_SUBTHEME: Final = 0.08
 HARD: Final = 60
+UNKNOWN_KD: Final = 50
+"""Difficulty used in a page's score when no source gave one."""
 NEAREST: Final = 25
 
 
@@ -100,6 +106,7 @@ def _matches(
     known: Mapping[str, ClientPage],
     domains: Sequence[str],
     embed: Embed | None,
+    topics: Mapping[str, SitePage],
 ) -> dict[int, tuple[ClientPage, str]]:
     """Page number -> (the client address that should serve it, why)."""
     addresses = [
@@ -149,12 +156,15 @@ def _matches(
     for strength in ranks:
         serves.update(strength)
     for n, strength in enumerate(ranks):
+        wanted = {w for g in pages[n].groups for w in stems(g.head.keyword)}
         # a little for size, so that of two equal claims the bigger page wins
         size = 0.03 * math.log10(1 + sum(g.weight for g in pages[n].groups))
         seen = set()
         for key, value in strength.items():
             i = row_of.get(key)
-            if i is None:
+            place = _place(pages[n].groups[0], domains)
+            main = place[0] if place and _resolve(join_key(place[1]), known) == key else _FAR
+            if i is None or not _sells(pages[n], addresses[i], topics, main):
                 continue
             alike = float(close[n, i])
             # on the first two result pages Google itself has judged that the page fits
@@ -167,8 +177,18 @@ def _matches(
                 _words_shared(text, used[int(i)], counts)
                 for text in (pages[n].name, pages[n].groups[0].head.keyword)
             )
-            if int(i) not in seen and alike >= SAME_SUBJECT and shared >= WORDS_SHARED:
+            if int(i) in seen or alike < SAME_SUBJECT or shared < WORDS_SHARED:
+                continue
+            topic = topics.get(addresses[int(i)].key)
+            if topics and (topic is None or topic.theme_id != pages[n].theme_id):
+                continue  # the same words, but a page about another theme
+            if _sells(pages[n], addresses[int(i)], topics, _FAR):
+                slug = stems(path_words(addresses[int(i)].url))
+                narrower = sum(w not in wanted for w in slug) / len(slug) if slug else 0.0
                 score = size + alike - _unsuited(addresses[int(i)].url, pages[n].page_type)
+                score -= NARROWER * narrower
+                if topic is not None and topic.subtheme == pages[n].subtheme:
+                    score += SAME_SUBTHEME
                 options.append((score, n, int(i), COVERS))
     options.sort(key=lambda o: (-o[0], o[1], o[2]))
     out: dict[int, tuple[ClientPage, str]] = {}
@@ -182,10 +202,24 @@ def _matches(
         if n in out or place is None or place[0] > 20 or not place[1]:
             continue
         found = row_of.get(_resolve(join_key(place[1]), known))
-        if found is not None and found not in taken:
+        if (
+            found is not None
+            and found not in taken
+            and _sells(page, addresses[found], topics, place[0])
+        ):
             out[n] = (addresses[found], RANKS)
             taken.add(found)
     return out
+
+
+def _sells(
+    page: PageGroup, address: ClientPage, topics: Mapping[str, SitePage], place: int
+) -> bool:
+    """Whether the address suits: an article only sells while Google shows it on page one."""
+    if page.page_type not in SELLS or place <= 10:
+        return True
+    topic = topics.get(address.key)
+    return topic is None or topic.kind == "main"
 
 
 def _unsuited(url: str, page_type: PageType) -> float:
@@ -213,8 +247,10 @@ def _slug(name: str) -> str:
     return "/" + words[:80].rstrip("-")
 
 
-def _rival(page: PageGroup, competitors: Mapping[str, str]) -> tuple[str, int | None, str, int]:
-    """The competitor seen most on page one, its best place and URL, and its page-one count."""
+def _rival(
+    page: PageGroup, competitors: Mapping[str, str]
+) -> tuple[str, int | None, str, dict[str, int]]:
+    """The competitor seen most on page one, its best place and URL, and page-one counts."""
     top: dict[str, int] = {}
     best: dict[str, tuple[int, str]] = {}
     for g in page.groups:
@@ -222,12 +258,19 @@ def _rival(page: PageGroup, competitors: Mapping[str, str]) -> tuple[str, int | 
             places = [k.positions[domain] for k in g.members if domain in k.positions]
             if places:
                 place = min(places)
-                best[domain] = min(best.get(domain, place), place)
+                # the place for the page's leading search, unless that one is far down
+                if domain not in best or (best[domain][0] > 10 and place < best[domain]):
+                    best[domain] = place
                 top[domain] = top.get(domain, 0) + (place[0] <= 10)
     if not best:
-        return "", None, "", 0
+        return "", None, "", {}
     leader = min(best, key=lambda d: (-top[d], best[d][0], d))
-    return competitors[leader], best[leader][0], best[leader][1], sum(top.values())
+    return (
+        competitors[leader],
+        best[leader][0],
+        best[leader][1],
+        {competitors[d]: n for d, n in top.items()},
+    )
 
 
 def plan_pages(
@@ -239,14 +282,17 @@ def plan_pages(
     embed: Embed | None,
     *,
     list_cut: bool = False,
+    topics: Mapping[str, SitePage] | None = None,
 ) -> list[PlannedPage]:
     """Every planned page with its address, action and priority, most valuable first."""
-    names = {t.theme_id: t.name for t in themes.themes}
-    matched = _matches(pages, known, domains, embed)
+    by_id = {t.theme_id: t for t in themes.themes}
+    for page in pages:
+        own = group_key(page.name)  # the search the page is named after leads, then the biggest
+        page.groups.sort(key=lambda g: (g.key != own, -g.weight, g.key))
+    matched = _matches(pages, known, domains, embed, topics or {})
     owner = {a.key: n for n, (a, _) in matched.items()}
     out: list[PlannedPage] = []
     for n, page in enumerate(pages):
-        page.groups.sort(key=lambda g: (-g.weight, g.key))
         head = page.groups[0]
         found = matched.get(n)
         places = [(g, _place(g, domains)) for g in page.groups]
@@ -258,6 +304,7 @@ def plan_pages(
             if action == "Improve" and mine is not None and mine[0] <= 3:
                 action = "Defend"
         extra, weighted, volume, counted, out_of_reach = 0.0, 0.0, 0, 0, 0
+        score = 0.0
         notes: list[str] = []
         for g, place in places:
             demand = g.demand
@@ -283,6 +330,7 @@ def plan_pages(
             if goal is None:
                 out_of_reach += demand
                 continue
+            score += demand * (100 - (UNKNOWN_KD if kd is None else kd)) / 100
             now = estimated_visits(demand, place[0] if place else _FAR)
             extra += max(0.0, estimated_visits(demand, goal) - now)
         if out_of_reach:
@@ -314,7 +362,12 @@ def plan_pages(
             PlannedPage(
                 page_id=f"p{n + 1}",
                 theme_id=page.theme_id,
-                theme=names.get(page.theme_id, ""),
+                theme=by_id[page.theme_id].name,
+                suite=by_id[page.theme_id].suite,
+                subtheme=page.subtheme or by_id[page.theme_id].name,
+                h1=page.name,
+                score=round(score, 1),
+                tier="Tier 1" if score >= 1000 else "Tier 2" if score >= 250 else "Tier 3",
                 name=page.name,
                 page_type=page.page_type,
                 funnel=funnel,
@@ -335,7 +388,8 @@ def plan_pages(
                 competitor=rival,
                 competitor_position=rival_place,
                 competitor_url=rival_url,
-                competitors_top10=rival_top,
+                competitors_top10=sum(rival_top.values()),
+                rivals_top=rival_top,
                 ads_cost=round(sum(ads), 2) if ads else None,
                 extra_visits=round(extra, 1),
                 priority=(extra * FIT_WEIGHT[page.fit] * FUNNEL_WEIGHT[funnel] / EFFORT[action]),
@@ -345,15 +399,38 @@ def plan_pages(
         )
         for k in words:
             k.page_id = f"p{n + 1}"
+    _folders(out)
     out.sort(key=lambda p: (-p.priority, -p.demand, p.name))
     first, following = min(40, math.ceil(len(out) * 0.15)), math.ceil(len(out) * 0.5)
     for i, p in enumerate(out):
-        p.priority = round(p.priority, 1)
+        p.priority, p.build = round(p.priority, 1), i + 1
         p.phase = (
             "Do first" if i < first and p.priority > 0 else "Next" if i < following else "Later"
         )
         p.why = _why(p, list_cut)
     return out
+
+
+def _folders(pages: Sequence[PlannedPage]) -> None:
+    """Put a page to build in the folder the client already uses for such pages."""
+    used: dict[tuple[str, bool], Counter[str]] = {}
+    for p in pages:
+        parent = urlsplit(p.url).path.rstrip("/").rpartition("/")[0]
+        if parent:
+            for group in (p.subtheme, p.theme, ""):
+                used.setdefault((group, p.page_type in SELLS), Counter())[parent] += 1
+    for p in pages:
+        if p.suggested_path:
+            found = next(
+                (
+                    used[g, p.page_type in SELLS]
+                    for g in (p.subtheme, p.theme, "")
+                    if (g, p.page_type in SELLS) in used
+                ),
+                None,
+            )
+            if found:
+                p.suggested_path = found.most_common(1)[0][0] + p.suggested_path
 
 
 def _why(p: PlannedPage, list_cut: bool) -> str:

@@ -22,13 +22,14 @@ from src.core.schemas import StrictModel
 
 __all__ = ["KIND_WORDS", "ExportError", "ExportRow", "KeywordExport", "read_export"]
 
-Kind = Literal["ads_terms", "ads_keywords", "positions", "search_console", "keywords"]
+Kind = Literal["ads_terms", "ads_keywords", "positions", "search_console", "keywords", "pages"]
 KIND_WORDS: Final[dict[str, str]] = {
     "ads_terms": "Google Ads search terms",
     "ads_keywords": "Google Ads keywords",
     "positions": "Organic positions (Semrush or Ahrefs)",
     "search_console": "Search Console queries",
     "keywords": "Keyword list",
+    "pages": "List of website pages",
 }
 MAX_ROWS: Final = 300_000
 _HEADER_LINES: Final = 25
@@ -48,6 +49,8 @@ _ALIASES: Final[dict[str, tuple[str, ...]]] = {
         "avg position",
     ),
     "url": ("url", "current url", "best position url", "landing page", "page", "top pages"),
+    "title": ("title", "page title"),
+    "group": ("pillar (l2)", "cluster", "theme", "cluster name", "suite", "category"),
     "clicks": ("clicks", "url clicks"),
     "impressions": ("impressions", "impr."),
     "cost": ("cost", "cost (usd)", "spend"),
@@ -73,6 +76,8 @@ class ExportRow(StrictModel):
     impressions: int | None = None
     cost: float | None = None
     conversions: float | None = None
+    title: str = ""
+    group: str = ""
 
 
 class KeywordExport(StrictModel):
@@ -85,6 +90,18 @@ class KeywordExport(StrictModel):
     uploaded_at: datetime
     rows: list[ExportRow] = Field(default_factory=list)
     skipped: int = 0
+
+    @property
+    def floor(self) -> int | None:
+        """The lowest volume a list sorted by volume reaches (None when it is not sorted so).
+
+        A website's positions sorted by volume hold every search it ranks for down to there:
+        a bigger search missing from the list is not in the top 100.
+        """
+        volumes = [r.volume for r in self.rows if r.volume is not None]
+        if self.kind != "positions" or len(volumes) < 500:
+            return None
+        return volumes[-1] if volumes == sorted(volumes, reverse=True) else None
 
     @property
     def kind_words(self) -> str:
@@ -155,6 +172,8 @@ def _columns(header: list[object]) -> dict[str, int]:
 def _find_header(rows: list[list[object]]) -> tuple[int, dict[str, int]] | None:
     for i, row in enumerate(rows[:_HEADER_LINES]):
         columns = _columns(row)
+        if "url" in columns and "title" in columns:
+            return i, columns
         if ("term" in columns or "keyword" in columns) and len(
             [c for c in row if str(c or "").strip()]
         ) >= 1:
@@ -163,6 +182,9 @@ def _find_header(rows: list[list[object]]) -> tuple[int, dict[str, int]] | None:
 
 
 def _kind(columns: dict[str, int]) -> Kind:
+    figures = {"volume", "position", "impressions", "cost", "term"} & set(columns)
+    if "url" in columns and "title" in columns and not figures:
+        return "pages"
     if "term" in columns:
         return "ads_terms"
     if "cost" in columns:
@@ -198,13 +220,26 @@ def read_export(file_name: str, data: bytes, *, website: str = "", now: datetime
                 return row[i] if i is not None and i < len(row) else None
 
             word = " ".join(str(get("term") or get("keyword") or "").split()).strip('"[]+')
+            if kind == "pages":
+                address = str(get("url") or "").split("#:~:")[0].strip()
+                if address.startswith("http"):
+                    count = _number(get("keyword"))
+                    out.append(
+                        ExportRow(
+                            keyword="",
+                            url=address,
+                            title=" ".join(str(get("title") or "").split())[:300],
+                            clicks=int(count) if count is not None else None,
+                        )
+                    )
+                continue
             if not word or len(word) > 200 or word.casefold().startswith("total"):
                 skipped += 1
                 continue
             volume, clicks, impressions = (
                 _number(get(f)) for f in ("volume", "clicks", "impressions")
             )
-            url = str(get("url") or "").strip()
+            url = str(get("url") or "").split("#:~:")[0].strip()
             out.append(
                 ExportRow(
                     keyword=word.casefold(),
@@ -217,12 +252,13 @@ def read_export(file_name: str, data: bytes, *, website: str = "", now: datetime
                     impressions=int(impressions) if impressions is not None else None,
                     cost=_number(get("cost")),
                     conversions=_number(get("conversions")),
+                    group=" ".join(str(get("group") or "").split())[:120],
                 )
             )
         if not out:
             continue
         site = website.casefold().removeprefix("www.")
-        if not site and kind in ("positions", "search_console"):
+        if not site and kind in ("positions", "search_console", "pages"):
             hosts = [_host(r.url) for r in out[:500] if r.url]
             site = max(set(hosts), key=hosts.count) if hosts else ""
         return KeywordExport(

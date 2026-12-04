@@ -1500,3 +1500,12 @@ git worktree add ../content-processor-lane4 -b lane/L4-verify
 - **Checked:** GEP on real data (see RFC section 13); tests `tests/modules/topical_map/` 9, Search Console paging 1, `webui/src/test/topical.test.tsx` 1.
 - **Not done:** RFC section 13, last paragraph. John Hancock's search data is still dummy data imported as if real.
 - **Open contract requests:** none.
+
+## 2026-12-04 feat/topical-map (levels, coverage against competitors, certainty, playbook rules)
+
+- **Branch / worktree:** `feat/topical-map` at `../content-processor-rfc10`.
+- **What landed:** `topical_map/coverage.py` (client and competitor pages per sub-theme, missing pages), `confidence.py`, `rationale.py`; levels L0-L3; new workbook (13 sheets, each with what to review and why); page-list exports; coverage table on the Themes tab; `get_topical_map` returns sub-themes.
+- **Shared code:** `export/tabular.py` `Table.guide` (lines above coloured, filterable headers) and `Table.marks` (cell colours); `export/start_here.py`, used by the theming, research, gaps and GEO workbooks; cards `topic-cluster-map` v3, `keyword-value-matrix` v3, `keyword-page-map` v4, `content-brief` v3.
+- **Checked:** GEP on real data (RFC 0010 section 14); `tests/modules/topical_map/` 14, `topical.test.tsx` 1.
+- **Not done:** RFC 0010 section 14, last paragraph.
+- **Open contract requests:** none.

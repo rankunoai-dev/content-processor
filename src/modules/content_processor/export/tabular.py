@@ -72,6 +72,11 @@ class Table:
     """XLSX only: cells of these columns wrap text, so line breaks show in Excel."""
     widths: Mapping[str, float] = field(default_factory=dict)
     """XLSX only: column widths in characters."""
+    guide: tuple[str, ...] = ()
+    """XLSX only: lines above the headers (what to review and why). The headers then get a
+    colour and filter arrows."""
+    marks: Mapping[str, Mapping[str, str]] = field(default_factory=dict)
+    """XLSX only: column -> {cell text: "good" / "check" / "bad"}, shown as a cell colour."""
 
 
 @dataclass
@@ -279,29 +284,44 @@ class _Sheet:
             for i, name in enumerate(table.columns)
             if name in table.widths
         )
+        guide = table.guide if isinstance(table, Table) else ()
+        marks = table.marks if isinstance(table, Table) else {}
+        top = len(guide) + 1
         header = "".join(
-            self.cell(f"{_column_letter(i)}1", name, style=1)
+            self.cell(f"{_column_letter(i)}{top}", name, style=_HEAD_STYLE if guide else 1)
             for i, name in enumerate(table.columns)
+        )
+        lines = "".join(
+            f'<row r="{r}">{self.cell(f"A{r}", text, style=_GUIDE_STYLE)}</row>'
+            for r, text in enumerate(guide, start=1)
         )
         yield (
             '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
             '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
-            '<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" '
+            '<sheetViews><sheetView workbookViewId="0">'
+            f'<pane ySplit="{top}" topLeftCell="A{top + 1}" '
             'activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>'
             + (f"<cols>{cols}</cols>" if cols else "")
-            + f'<sheetData><row r="1">{header}</row>'
+            + f'<sheetData>{lines}<row r="{top}">{header}</row>'
         )
-        for r, row in enumerate(rows, start=2):
+        r = top
+        for r, row in enumerate(rows, start=top + 1):
             cells = "".join(
                 self.cell(
                     f"{_column_letter(i)}{r}",
                     row.get(name),
-                    style=_WRAP_STYLE if name in table.wrap_columns else 0,
+                    style=_MARK_STYLES.get(marks[name].get(str(row.get(name)), ""), 0)
+                    if name in marks
+                    else _WRAP_STYLE
+                    if name in table.wrap_columns
+                    else 0,
                 )
                 for i, name in enumerate(table.columns)
             )
             yield f'<row r="{r}">{cells}</row>'
-        yield "</sheetData></worksheet>"
+        last = _column_letter(max(0, len(table.columns) - 1))
+        filters = f'<autoFilter ref="A{top}:{last}{r}"/>' if guide and r > top else ""
+        yield f"</sheetData>{filters}</worksheet>"
 
 
 _CONTENT_TYPES_HEAD = (
@@ -323,20 +343,39 @@ _ROOT_RELS = (
     'Target="xl/workbook.xml"/></Relationships>'
 )
 _WRAP_STYLE = 2
+_HEAD_STYLE = 3
+_GUIDE_STYLE = 4
+_MARK_STYLES = {"good": 5, "check": 6, "bad": 7}
 
 _STYLES = (
     '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
     '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
-    '<fonts count="2"><font><sz val="11"/><name val="Calibri"/></font>'
-    '<font><b/><sz val="11"/><name val="Calibri"/></font></fonts>'
-    '<fills count="2"><fill><patternFill patternType="none"/></fill>'
-    '<fill><patternFill patternType="gray125"/></fill></fills>'
+    '<fonts count="4"><font><sz val="11"/><name val="Calibri"/></font>'
+    '<font><b/><sz val="11"/><name val="Calibri"/></font>'
+    '<font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font>'
+    '<font><sz val="11"/><color rgb="FF404040"/><name val="Calibri"/></font></fonts>'
+    '<fills count="6"><fill><patternFill patternType="none"/></fill>'
+    '<fill><patternFill patternType="gray125"/></fill>'
+    + "".join(
+        f'<fill><patternFill patternType="solid"><fgColor rgb="FF{c}"/></patternFill></fill>'
+        for c in ("1F4E78", "C6EFCE", "FFEB9C", "FFC7CE")
+    )
+    + "</fills>"
     '<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>'
     '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>'
-    '<cellXfs count="3"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'
+    '<cellXfs count="8"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'
     '<xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/>'
     '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1">'
-    '<alignment wrapText="1" vertical="top"/></xf></cellXfs>'
+    '<alignment wrapText="1" vertical="top"/></xf>'
+    '<xf numFmtId="0" fontId="2" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1" '
+    'applyAlignment="1"><alignment wrapText="1" vertical="center"/></xf>'
+    '<xf numFmtId="0" fontId="3" fillId="0" borderId="0" xfId="0" applyFont="1"/>'
+    + "".join(
+        f'<xf numFmtId="0" fontId="0" fillId="{i}" borderId="0" xfId="0" applyFill="1" '
+        'applyAlignment="1"><alignment vertical="top"/></xf>'
+        for i in (3, 4, 5)
+    )
+    + "</cellXfs>"
     '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>'
     "</styleSheet>"
 )
@@ -346,7 +385,7 @@ def _sheet_parts(
     table: Table | StreamTable, max_rows: int
 ) -> list[tuple[Table | StreamTable, int]]:
     """(table, rows on this sheet) for each sheet the table needs, header included."""
-    per_sheet = max(1, max_rows - 1)
+    per_sheet = max(1, max_rows - 1 - len(table.guide if isinstance(table, Table) else ()))
     total = len(table.rows) if isinstance(table, Table) else table.count
     if total <= per_sheet:
         return [(table, total)]

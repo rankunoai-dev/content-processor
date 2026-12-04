@@ -282,7 +282,7 @@ directly (check with search_knowledge, role "faq", and cite the search).
     # -- Module 2: Theming & topics --------------------------------------------------------
     ActionCard(
         id="topic-cluster-map",
-        version=2,
+        version=3,
         title="Topic Cluster & Pillar Map",
         module="theming",
         category="Information architecture",
@@ -309,7 +309,10 @@ a pillar should cover but no page does; check with search_knowledge and cite the
 diluted pillars (one page trying to cover many topics; read it with get_page).
 
 Phase 4 - Propose the target cluster structure and the internal links between hub and spokes
-(source page, target page, suggested anchor text).
+(source page, target page, suggested anchor text). Use levels: L0 product line, L1 theme, L2
+sub-theme, L3 page, with the number of pages on each and the breadcrumb of each new page. When a
+topical map exists (get_topical_map), keep its levels, names and coverage, and name any change.
+Propose a new page only when it has its own searches, a clear scope and no existing page.
 """,
         required_tools=["get_theme_map", "get_offering_catalog", "list_pages"],
         optional_tools=["get_topical_map", "get_page", "get_page_facts", "search_knowledge"],
@@ -477,7 +480,7 @@ could (search_knowledge on {{client}}).
     ),
     ActionCard(
         id="keyword-value-matrix",
-        version=2,
+        version=3,
         title="High-Value Keyword Treemap",
         module="research",
         category="Keyword research",
@@ -492,7 +495,10 @@ Size keyword opportunities for {{client}} against {{competitors}}.
 
 Phase 1 - get_keyword_rankings for each website. Phase 2 - group keywords into themes (use
 get_offering_catalog of {{client}} as the theme list). Phase 3 - per theme: volume, client
-positions, competitor positions, value (CPC from get_keyword_metrics), gap.
+positions, competitor positions, value (CPC from get_keyword_metrics), gap. Phase 4 - score each
+keyword group = volume x (100 - difficulty) / 100: Tier 1 from 1,000, Tier 2 from 250, else Tier 3
+(leave the score empty when volume or difficulty is unknown). List the keywords you set aside, each
+with a reason. A relevant keyword with few searches is low priority, never set aside.
 """,
         required_tools=["get_keyword_rankings", "get_keyword_metrics", "get_offering_catalog"],
         optional_tools=["get_topical_map", "get_search_demand", "get_gap_findings"],
@@ -506,14 +512,15 @@ positions, competitor positions, value (CPC from get_keyword_metrics), gap.
         output_format="""\
 # Revenue Potential Matrix: {client}
 ## Themes by value (Mermaid treemap-style mindmap)
-| Theme | Keywords | Volume | Client avg position | Best competitor | Value | Gap |
+| Theme | Keywords | Volume | Score | Tier | Client avg position | Best competitor | Value | Gap |
 ## Top 20 keyword gaps
+## Keywords set aside, and why
 ## Limits of this analysis
 """,
     ),
     ActionCard(
         id="keyword-page-map",
-        version=3,
+        version=4,
         title="Keyword-to-Page Mapping",
         module="research",
         category="Keyword research",
@@ -536,6 +543,11 @@ get_gap_findings when available to identify competitor-owned keywords.
    (search_knowledge) to specify exact additions (subtopics, H2s, tables, FAQs, schema, proof
    points, internal links). For every recommendation, state the exact proof/grounds (ranking/CTR
    data, missing entity/section vs. competitor URL, or fact/chunk citation).
+4. Test every cluster: would someone who typed any of its keywords find the answer on this page,
+   judging by its heading? If not, move that keyword. Watch for keywords that name an industry, a
+   job title, a small-business buyer or another product: they often need another page.
+5. Give every new or upgraded page its reasons: SEO (demand, intent, difficulty) and business
+   (buyer, value, fit), and 2 to 4 things its content must do, each starting with a verb.
 """,
         required_tools=["get_keyword_rankings", "list_pages"],
         optional_tools=[
@@ -551,7 +563,7 @@ get_gap_findings when available to identify competitor-owned keywords.
         ],
         output_format="""\
 # Keyword Map: {website}
-| Keyword cluster | Volume | Target page | Current ranking page | Action |
+| Keyword cluster | Volume | Target page | Current ranking page | Action | SEO reason | Business reason | Content focus |
 ## Keywords without a strong page (competitor owns it)
 | Keyword / cluster | Volume | Competitor ranking URL | Client gap | Recommended new/upgraded page | Evidence |
 ## How to rank existing pages higher (with proof)
@@ -923,7 +935,7 @@ the client that cover this topic.
     ),
     ActionCard(
         id="content-brief",
-        version=2,
+        version=3,
         title="Winning Content Brief Generator",
         module="gap",
         category="Content creation",
@@ -951,7 +963,8 @@ its offering pillar for internal links (get_offering_catalog).
 Phase 3 - Search data: if get_serp_overview / get_keyword_metrics are available, use intent,
 SERP features and related keywords; otherwise write "not available (Research module not
 connected)" and base the brief on competitor coverage only.
-Phase 4 - Synthesise the brief.
+Phase 4 - Synthesise the brief. Say who the buyer is and what they are deciding, the page's
+breadcrumb, and which close keywords belong to another page (name it) and must stay out of this one.
 With the page report (get_page_report, sections pages and links), name the client pages
 the new page should link to and receive links from, and any existing page that already
 competes for the keyword (cannibalisation) so the brief differentiates from it.

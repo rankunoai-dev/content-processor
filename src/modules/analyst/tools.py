@@ -2134,6 +2134,7 @@ def _topical_map(play: Playground, args: TopicalMapInput) -> dict[str, Any]:
         "built_at": found.built_at.date().isoformat(),
         "themes": [
             {
+                "product_line": t.suite,
                 "theme": t.name,
                 "fit": t.fit,
                 "pages": sum(p.theme_id == t.theme_id for p in found.pages),
@@ -2142,11 +2143,23 @@ def _topical_map(play: Playground, args: TopicalMapInput) -> dict[str, Any]:
             for t in found.themes.themes
         ],
         "themes_approved": found.themes.approved,
+        "sub_themes": [
+            r.model_dump(exclude={"suite", "theme_id"})
+            for r in found.coverage
+            if not args.theme or args.theme.casefold() in r.theme.casefold()
+        ][:80],
         "matching_pages": len(pages),
         "pages": [
             {
                 **p.model_dump(
-                    exclude={"also_targets", "factors", "theme_id", "competitors_top10", "url_read"}
+                    exclude={
+                        "also_targets",
+                        "factors",
+                        "theme_id",
+                        "competitors_top10",
+                        "rivals_top",
+                        "url_read",
+                    }
                 ),
                 "also_targets": p.also_targets[:12],
             }
@@ -2156,6 +2169,7 @@ def _topical_map(play: Playground, args: TopicalMapInput) -> dict[str, Any]:
         "notes": [
             "a blank figure is unknown, not zero",
             "extra visits are estimates from search volume, difficulty and position",
+            "competitor pages are those known to rank in Google: never say a competitor has none",
         ],
     }
 

@@ -12,7 +12,9 @@ import re
 import threading
 from datetime import UTC, datetime
 from pathlib import Path
+from typing import Final
 
+from src.modules.content_processor.export.start_here import SheetNote, start_here
 from src.modules.content_processor.export.tabular import Cell, Table, write_xlsx
 from src.modules.gaps.models import FindingStatus, GapReport, GapSettings, StatusEntry
 
@@ -143,6 +145,25 @@ _HOW_TO_READ: list[tuple[str, str]] = [
 ]
 
 
+_SHEETS: Final[dict[str, SheetNote]] = {
+    "Findings": (
+        "What competitors have and the client lacks, most important first",
+        "The top priorities, and whether each fits what the client sells",
+        "This is the list of work",
+    ),
+    "Evidence": (
+        "The pages and searches behind every finding",
+        "The links of a finding before acting on it",
+        "It lets the client check the claim",
+    ),
+    "Resolved": (
+        "Findings of the last report that are gone",
+        "Whether the fix was intended",
+        "It shows progress",
+    ),
+}
+
+
 def gap_tables(report: GapReport) -> list[Table]:
     """The workbook's sheets."""
     findings: list[dict[str, Cell]] = [
@@ -199,5 +220,5 @@ def gap_tables(report: GapReport) -> list[Table]:
 def write_gap_workbook(report: GapReport, path: Path) -> Path:
     """The report's workbook."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    write_xlsx(path, gap_tables(report))
+    write_xlsx(path, start_here("Gaps against competitors", gap_tables(report), _SHEETS))
     return path

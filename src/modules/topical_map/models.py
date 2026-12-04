@@ -19,10 +19,13 @@ __all__ = [
     "Action",
     "BuildStatus",
     "ClientPage",
+    "Confidence",
+    "CoverageRow",
     "Fit",
     "Keyword",
     "PageType",
     "PlannedPage",
+    "SitePage",
     "SourceState",
     "ThemeDef",
     "ThemeList",
@@ -53,6 +56,10 @@ class TopicalSetup(StrictModel):
     database: str = Field(default="us", pattern=r"^[a-z]{2}(-[a-z]+)?$", description="Market")
     brand_terms: list[str] = Field(default_factory=list, max_length=100)
     business: str = Field(default="", max_length=2000, description="What the client sells")
+    audience: str = Field(default="", max_length=1000, description="Who buys it, and who does not")
+    suites: list[str] = Field(
+        default_factory=list, max_length=12, description="The client's product lines (level 0)"
+    )
     not_offered: list[str] = Field(default_factory=list, max_length=200)
     section: str = Field(
         default="", max_length=200, description="Only this folder of the website, e.g. /software"
@@ -72,6 +79,7 @@ class ThemeDef(StrictModel):
     name: str = Field(min_length=2, max_length=80)
     description: str = Field(default="", max_length=400)
     fit: Fit = "Medium"
+    suite: str = Field(default="", max_length=80, description="Level 0: the product line")
 
 
 class ThemeList(StrictModel):
@@ -117,6 +125,12 @@ class Keyword:
     group: str = ""
     """Plurals and other word orders of one search share a group; its demand counts once."""
     brand: str = ""
+    team_group: str = ""
+    """The group a person gave it in an uploaded list."""
+    checked: bool = False
+    """A ranking list of the client has it with no position: it was checked and not found."""
+    list_volume: int | None = None
+    """Its volume in an uploaded ranking list: the same source knows this search."""
     near_me: bool = False
     theme_id: str = ""
     page_id: str = ""
@@ -156,6 +170,15 @@ class PlannedPage(StrictModel):
     page_id: str
     theme_id: str
     theme: str
+    suite: str = ""
+    subtheme: str = ""
+    h1: str = ""
+    tier: Literal["Tier 1", "Tier 2", "Tier 3"] = "Tier 3"
+    build: int = 0
+    score: float = Field(default=0.0, description="Searches in reach x (100 - difficulty) / 100")
+    buyer: str = ""
+    value: str = ""
+    focus: list[str] = Field(default_factory=list)
     name: str
     page_type: PageType
     funnel: Literal["TOFU", "MOFU", "BOFU"]
@@ -176,7 +199,16 @@ class PlannedPage(StrictModel):
     competitor: str = ""
     competitor_position: int | None = None
     competitor_url: str = ""
+    closest: str = Field(default="", description="To build: the nearest client page today")
+    closest_kind: str = ""
+    overlap: bool = Field(default=False, description="The nearest page may already cover this")
+    missing: bool = Field(
+        default=False, description="A competitor has a page for this and the client has none"
+    )
     competitors_top10: int = 0
+    rivals_top: dict[str, int] = Field(
+        default_factory=dict, description="competitor -> searches on page one"
+    )
     ads_cost: float | None = None
     extra_visits: float = 0.0
     priority: float = 0.0
@@ -184,6 +216,74 @@ class PlannedPage(StrictModel):
     phase: Literal["Do first", "Next", "Later"] = "Later"
     why: str = ""
     notes: list[str] = Field(default_factory=list)
+
+
+class SitePage(StrictModel):
+    """One address of the client or a competitor, and the subject it is about."""
+
+    website: str
+    url: str
+    title: str = ""
+    kind: Literal["main", "article", "company"] = "main"
+    theme_id: str = Field(default="", description="Empty: no theme (company pages, odd ones)")
+    subtheme: str = ""
+    keywords: int = Field(default=0, description="Searches it ranks for, when a list says so")
+    sources: list[str] = Field(default_factory=list)
+
+
+class CoverageRow(StrictModel):
+    """One sub-theme: the client's pages against each competitor's."""
+
+    suite: str
+    theme_id: str
+    theme: str
+    subtheme: str
+    client_main: int = 0
+    client_articles: int = 0
+    rivals: dict[str, tuple[int, int]] = Field(
+        default_factory=dict, description="competitor -> (main pages, articles)"
+    )
+    client_top10: int = 0
+    rivals_top10: int = 0
+    searches: int = 0
+    selling: bool = Field(default=False, description="People here look for a product or service")
+    demand: int = 0
+    status: Literal[
+        "Missing",
+        "Articles only",
+        "Competitors stronger",
+        "Ranks poorly",
+        "Covered",
+        "Only the client",
+        "No pages",
+    ] = "No pages"
+    why: str = ""
+    proof: dict[str, str] = Field(
+        default_factory=dict, description="competitor -> one of its pages on this"
+    )
+    closest: str = Field(default="", description="The client page nearest to a gap")
+    confidence: Literal["High", "Medium", "Low"] = "Medium"
+
+
+class Confidence(StrictModel):
+    """How sure the theme list is, from checks that can be repeated."""
+
+    reruns: list[int] = Field(default_factory=list, description="Themes found by each fresh run")
+    rerun_agreement: list[float] = Field(default_factory=list, description="Share sorted alike")
+    local_agreement: float | None = None
+    team_agreement: float | None = Field(
+        default=None, description="Share placed as in a keyword list the team had grouped itself"
+    )
+    team_keywords: int = 0
+    team_groups: int = 0
+    pages_placed: float | None = Field(
+        default=None, description="Share of the client's subject pages that fit a theme"
+    )
+    leftovers: list[str] = Field(default_factory=list)
+    themes: dict[str, float] = Field(default_factory=dict, description="theme id -> agreement")
+    moved: dict[str, str] = Field(
+        default_factory=dict, description="theme id -> where fresh runs put its searches"
+    )
 
 
 class TopicalMap(StrictModel):
@@ -196,6 +296,8 @@ class TopicalMap(StrictModel):
     database: str = "us"
     themes: ThemeList
     pages: list[PlannedPage] = Field(default_factory=list)
+    coverage: list[CoverageRow] = Field(default_factory=list)
+    confidence: Confidence = Field(default_factory=Confidence)
     sources: list[SourceState] = Field(default_factory=list)
     client_domains: list[str] = Field(default_factory=list)
     competitor_domains: dict[str, str] = Field(default_factory=dict)

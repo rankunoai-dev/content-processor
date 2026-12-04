@@ -2954,7 +2954,6 @@ export const GEO = {
   },
   output: { diagnosis: 'Diagnosis only', briefs: 'Plus briefs', drafts: 'Plus briefs and drafts' },
   writer: { context_pack: 'Context pack ($0)', claude: 'Claude Opus 5.5' },
-  planTitle: 'Plan: causes, actions, briefs and drafts',
   plan: {
     help:
       'Builds the full report from the latest tracker report: every prompt matched to the client\'s own pages and rankings, the cause of every gap, a plan in priority order, the pages that win each answer read and compared, a brief per top action, the off-site sources, technical checks (AI crawlers, failing addresses, Copilot readiness) and a measurement plan. Free: it reads what the app holds, the cited pages and the client\'s robots.txt.',
@@ -3058,4 +3057,12 @@ export const TOPICAL = {
   competitor: 'Closest competitor',
   extra: 'Extra visits in reach',
   searches: (n: number) => `${n} searches:`,
+  suite: 'Product line',
+  subtheme: 'Sub-theme',
+  coverageTitle: (gaps: number) => `Coverage against competitors (${gaps} gaps)`,
+  coverageHelp:
+    'Client pages are complete. A competitor page is counted only when it ranks in Google, so it certainly exists; competitors may have more.',
+  coverage: 'Coverage',
+  clientUrls: 'Client pages',
+  rivalUrls: 'Competitor pages known',
 };

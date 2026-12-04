@@ -64,6 +64,10 @@ class Collected:
     offerings: list[str] = field(default_factory=list)
     notes: list[str] = field(default_factory=list)
     semrush_units: int = 0
+    site_lists: dict[str, KeywordExport] = field(default_factory=dict)
+    """website -> an uploaded list of its pages"""
+    client_floor: int | None = None
+    """Every search of this volume or more that the client ranks for (top 100) is known."""
     client_list_cut: bool = False
     """The client's keyword list stopped at a limit: a missing search may still rank."""
 
@@ -224,10 +228,25 @@ def _metrics(
 
 def _uploads(found: Collected, uploads: Sequence[KeywordExport]) -> None:
     for export in uploads:
+        if export.kind == "pages":
+            found.site_lists[export.website] = export
+            found.sources.append(
+                SourceState(
+                    key=f"upload:{export.upload_id}",
+                    name=f"{export.kind_words}: {export.file_name}",
+                    state="used",
+                    detail=f"{export.website}: {len(export.rows):,} pages",
+                )
+            )
+            continue
+        if export.floor is not None and export.website in found.client_domains:
+            found.client_floor = min(export.floor, found.client_floor or export.floor)
         name = f"upload: {export.kind_words}"
         for row in export.rows:
             word = found.word(row.keyword, name)
             _metrics(word, row.volume, row.difficulty, row.cpc)
+            if row.group:
+                word.team_group = row.group
             if export.kind in ("ads_terms", "ads_keywords"):
                 word.ads_cost = (word.ads_cost or 0.0) + (row.cost or 0.0)
                 word.ads_clicks = (word.ads_clicks or 0) + (row.clicks or 0)
@@ -236,6 +255,9 @@ def _uploads(found: Collected, uploads: Sequence[KeywordExport]) -> None:
                 _search_console(word, row.impressions or 0, row.clicks or 0, row.position, row.url)
             elif export.website:
                 _set_position(word, export.website, row.position, row.url)
+                word.list_volume = max(word.list_volume or 0, row.volume or 0)
+                if row.position is None and export.website in found.client_domains:
+                    word.checked = True
         found.sources.append(
             SourceState(
                 key=f"upload:{export.upload_id}",

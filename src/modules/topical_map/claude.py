@@ -18,6 +18,8 @@ __all__ = ["ClaudeError", "JsonClaude"]
 
 _CHARS_PER_TOKEN: Final = 3.0
 CARD: Final = "topical-map"
+MIN_ANSWER: Final = 4000
+"""Tokens an answer needs at least: a smaller allowance would cut it short."""
 
 
 class ClaudeError(RuntimeError):
@@ -43,7 +45,7 @@ class JsonClaude:
         self.settings = settings
         self._client_for = client_for
         self._client: Any = None
-        self._lock = threading.Lock()
+        self._lock = threading.Condition()
         self._held = 0.0
         self.calls = 0
 
@@ -53,14 +55,18 @@ class JsonClaude:
 
         tokens = int(characters / _CHARS_PER_TOKEN) + 500
         price = price_for(model)
+        worst_in = tokens * max(price.input, price.cache_write) / 1_000_000
         with self._lock:
-            refusal = self.budget.refusal()
-            if refusal:
-                raise ClaudeError(refusal)
-            worst_in = tokens * max(price.input, price.cache_write) / 1_000_000
-            room = self.budget.left - self._held - worst_in
-            limit = min(wanted, int(room * 1_000_000 / price.output)) if room > 0 else 0
-            if limit < min(wanted, 2000):
+            while True:
+                refusal = self.budget.refusal()
+                if refusal:
+                    raise ClaudeError(refusal)
+                room = self.budget.left - self._held - worst_in
+                limit = min(wanted, int(room * 1_000_000 / price.output)) if room > 0 else 0
+                if limit >= min(wanted, MIN_ANSWER) or self._held < 1e-9:
+                    break
+                self._lock.wait()  # a running call gives back most of what it holds
+            if limit < min(wanted, MIN_ANSWER):
                 raise ClaudeError(
                     f"the Claude budget left (${self.budget.left:.2f}) cannot pay for this step"
                 )
@@ -123,6 +129,7 @@ class JsonClaude:
         finally:
             with self._lock:
                 self._held = max(0.0, self._held - held)
+                self._lock.notify_all()
         if response.stop_reason == "refusal":
             raise ClaudeError("Claude declined this request")
         if response.stop_reason == "max_tokens":

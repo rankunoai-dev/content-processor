@@ -11,11 +11,20 @@ from typing import Any
 
 from src.core.logger import get_logger
 from src.modules.analyst.policy import Budget, DataPolicy, SpendLog
+from src.modules.content_processor.analysis.semantic_report import join_key
 from src.modules.content_processor.export.tabular import write_xlsx
 from src.modules.content_processor.projects.store import ProjectStore
 from src.modules.research.service import ResearchSettings
 from src.modules.topical_map.claude import ClaudeError, JsonClaude
 from src.modules.topical_map.collect import Collected, collect
+from src.modules.topical_map.confidence import theme_confidence
+from src.modules.topical_map.coverage import (
+    coverage_rows,
+    nearest_pages,
+    page_confidence,
+    site_pages,
+    subthemes,
+)
 from src.modules.topical_map.learn import Embed
 from src.modules.topical_map.models import (
     BuildStatus,
@@ -27,6 +36,7 @@ from src.modules.topical_map.models import (
 )
 from src.modules.topical_map.organise import (
     NOT_RELEVANT,
+    REASONS,
     Earlier,
     Group,
     PageGroup,
@@ -36,6 +46,7 @@ from src.modules.topical_map.organise import (
     suggest_themes,
 )
 from src.modules.topical_map.plan import plan_pages
+from src.modules.topical_map.rationale import explain_pages
 from src.modules.topical_map.report import topical_tables
 from src.modules.topical_map.store import TopicalStore
 
@@ -151,6 +162,8 @@ def _business(setup: TopicalSetup, found: Collected) -> str:
         f"{', '.join(setup.brand_terms[:3]) or 'The client'} offers: "
         + ", ".join(found.offerings[:60])
     )
+    if setup.audience:
+        text += f"\nBuyers: {setup.audience}"
     if setup.not_offered:
         text += f"\nIt does not offer: {', '.join(setup.not_offered)}"
     return text
@@ -168,12 +181,15 @@ def _earlier(store: TopicalStore, themes: ThemeList, project_id: str) -> Earlier
     for k in store.keywords(project_id, last.map_id):
         if k.theme_id:
             out.themes[k.group] = k.theme_id
+            if k.theme_id == NOT_RELEVANT:
+                out.reasons[k.group] = k.excluded
         if k.page_id and not k.excluded:
             held.setdefault(k.page_id, set()).add(k.group)
     out.pages = [
-        (PageGroup(p.name, p.page_type, p.fit, p.theme_id), held[p.page_id])
+        (PageGroup(p.name, p.page_type, p.fit, p.theme_id, subtheme=p.subtheme), held[p.page_id])
         for p in last.pages
-        if p.page_id in held
+        # pages grouped without Claude have no sub-theme of their own: Claude designs them now
+        if p.page_id in held and p.subtheme != p.theme
     ]
     return out
 
@@ -228,7 +244,9 @@ def build_map(
     if themes is None or not themes.themes:
         say("suggesting themes")
         try:
-            themes = suggest_themes(groups, business, found.offerings, claude, model, built)
+            themes = suggest_themes(
+                groups, business, found.offerings, claude, model, built, setup.suites
+            )
         except ClaudeError as exc:
             notes.append(f"Themes were not suggested by Claude: {exc}")
             themes = suggest_themes(groups, business, found.offerings, None, model, built)
@@ -251,11 +269,45 @@ def build_map(
         for k in g.members:
             k.theme_id, k.review = g.theme_id, g.review
             if g.theme_id == NOT_RELEVANT:
-                k.excluded = "not about what the client does"
+                k.excluded = g.reason or REASONS[1]
+                if k.team_group and not k.review:
+                    k.review = "set aside, although the team's own list has it"
+    last = store.latest(project_id)
+    say("checking how sure the themes are")
+    confidence = theme_confidence(
+        groups,
+        themes,
+        business,
+        found.offerings,
+        setup.suites,
+        claude,
+        model,
+        settings.cp_topical_label_model,
+        last.confidence if last is not None and earlier is not None else None,
+        notes,
+    )
     say("grouping searches into pages")
     pages = make_pages(
         groups, themes, business, claude, model, embed, notes=notes, say=say, earlier=earlier
     )
+    theme_names = {t.theme_id: t.name for t in themes.themes}
+    for page in pages:
+        page.subtheme = page.subtheme or theme_names[page.theme_id]
+    say("sorting every website page into the themes")
+    labels = store.page_labels(project_id)
+    site = site_pages(
+        found,
+        found.keywords.values(),
+        subthemes(pages),
+        themes,
+        business,
+        claude,
+        settings.cp_topical_label_model,
+        embed,
+        labels,
+        notes,
+    )
+    store.save_page_labels(project_id, labels)
     say("matching pages to the client's website")
     planned = plan_pages(
         pages,
@@ -265,7 +317,11 @@ def build_map(
         found.competitors,
         embed,
         list_cut=found.client_list_cut,
+        topics={join_key(p.url): p for p in site if p.website == "client"},
     )
+    nearest_pages(planned, site, embed)
+    explain_pages(planned, business, claude, model, last, notes)
+    page_confidence(site, confidence)
     words: list[Keyword] = sorted(found.keywords.values(), key=lambda k: k.keyword)
     found.sources.append(
         SourceState(
@@ -285,6 +341,8 @@ def build_map(
         database=setup.database,
         themes=themes,
         pages=planned,
+        coverage=coverage_rows(site, planned, themes, found.competitors, embed),
+        confidence=confidence,
         sources=found.sources,
         client_domains=found.client_domains,
         competitor_domains=found.competitors,
@@ -293,6 +351,7 @@ def build_map(
             "set_aside": sum(bool(k.excluded) for k in words),
             "to_review": sum(bool(k.review) and not k.excluded for k in words),
             "client_pages": len(found.pages),
+            "client_floor": found.client_floor or 0,
             "client_pages_read": sum(p.read for p in found.pages.values()),
             "semrush_units": found.semrush_units,
             "claude_usd": round(claude.budget.spent, 4) if claude else 0.0,
@@ -301,8 +360,9 @@ def build_map(
     )
     say("writing the workbook")
     store.save_map(result, words)
+    store.save_site_pages(project_id, map_id, site)
     path = store.workbook(project_id, map_id)
-    write_xlsx(path, topical_tables(result, words))
+    write_xlsx(path, topical_tables(result, words, site))
     eta_book(projects.root).record("topical_map", time.monotonic() - started, 1)
     return result, path
 

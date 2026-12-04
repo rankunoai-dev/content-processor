@@ -7,6 +7,21 @@ export interface TopicalTheme {
   name: string;
   description: string;
   fit: 'High' | 'Medium' | 'Low';
+  suite: string;
+}
+
+export interface TopicalCoverage {
+  suite: string;
+  theme_id: string;
+  theme: string;
+  subtheme: string;
+  client_main: number;
+  client_articles: number;
+  rivals: Record<string, [number, number]>;
+  demand: number;
+  status: string;
+  why: string;
+  proof: Record<string, string>;
 }
 
 export interface TopicalSource {
@@ -69,6 +84,7 @@ export interface TopicalMapData {
   built_at: string;
   themes: { themes: TopicalTheme[]; approved: boolean };
   pages: TopicalPage[];
+  coverage: TopicalCoverage[];
   sources: TopicalSource[];
   stats: Record<string, number>;
 }

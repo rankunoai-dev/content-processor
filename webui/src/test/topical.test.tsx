@@ -19,7 +19,7 @@ const project: Project = {
   last_run: null,
 };
 
-const themes = [{ theme_id: 't1', name: 'Spend analysis', description: 'Seeing what is bought', fit: 'High' as const }];
+const themes = [{ theme_id: 't1', name: 'Spend analysis', description: 'Seeing what is bought', fit: 'High' as const, suite: 'Source-to-Pay' }];
 const state: TopicalState = {
   themes: { themes, approved: false, source: 'suggested by Claude' },
   uploads: [],
@@ -36,6 +36,12 @@ const map: TopicalMapData = {
   themes: { themes, approved: false },
   sources: [],
   stats: {},
+  coverage: [
+    {
+      suite: 'Source-to-Pay', theme_id: 't1', theme: 'Spend analysis', subtheme: 'Spend cubes', client_main: 0, client_articles: 0,
+      rivals: { Ivalua: [2, 1] }, demand: 400, status: 'Missing', why: 'w', proof: { Ivalua: 'https://ivalua.com/cube' },
+    },
+  ],
   pages: [
     {
       page_id: 'p1', theme_id: 't1', theme: 'Spend analysis', name: 'Spend analysis software', page_type: 'Product page',
@@ -71,6 +77,7 @@ describe('Topical map', () => {
     expect(page.closest('a')).toHaveAttribute('href', 'https://gep.com/spend');
     expect(screen.getByText('Coupa 2')).toBeInTheDocument();
     expect(screen.getByText('Suggested, not approved yet')).toBeInTheDocument();
+    expect(screen.getByText('Ivalua 3')).toHaveAttribute('href', 'https://ivalua.com/cube');
     expect(screen.getByText('real positions')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Build the topical map/ })).toBeDisabled();
   }, 30_000);

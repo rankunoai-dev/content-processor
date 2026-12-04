@@ -29,7 +29,7 @@ from src.modules.geo.briefs import BriefIndex, write_briefs
 from src.modules.geo.context import load_inputs
 from src.modules.geo.diagnose import Action, RowDiagnosis, diagnose
 from src.modules.geo.match import PromptMatch, match_prompts
-from src.modules.geo.report import geo_tables
+from src.modules.geo.report import geo_book, geo_tables
 from src.modules.geo.sources import CitedPassage, Reader, read_winning_pages
 from src.modules.geo.technical import (
     FetchStatus,
@@ -216,7 +216,7 @@ def full_build(
     )
     (folder / "build.json").write_text(result.model_dump_json(), encoding="utf-8")
     path = store.workbook(project_id, import_id)
-    write_xlsx(path, [*geo_tables(analysis), *build_tables(result, analysis)])
+    write_xlsx(path, geo_book([*geo_tables(analysis), *build_tables(result, analysis)]))
     eta_book(projects.root).record("geo_build", time.monotonic() - started, max(len(prompts), 1))
     return result, path
 

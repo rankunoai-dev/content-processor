@@ -20,6 +20,7 @@ from src.modules.topical_map.importers import KeywordExport
 from src.modules.topical_map.models import (
     BuildStatus,
     Keyword,
+    SitePage,
     ThemeList,
     TopicalMap,
     TopicalSetup,
@@ -153,6 +154,20 @@ class TopicalStore:
             for line in handle:
                 if line.strip():
                     yield Keyword.from_json(json.loads(line))
+
+    def save_site_pages(self, project_id: str, map_id: str, pages: Iterable[SitePage]) -> None:
+        """Keep the addresses of a map, with the sub-theme each belongs to."""
+        path = self.map_folder(project_id, map_id) / "site_pages.jsonl"
+        write_atomic(path, "\n".join(p.model_dump_json() for p in pages))
+
+    def page_labels(self, project_id: str) -> dict[str, dict[str, int]]:
+        """Claude's earlier answers about website pages."""
+        text = read_text_retry(self.folder(project_id) / "page_labels.json")
+        return dict(json.loads(text)) if text else {}
+
+    def save_page_labels(self, project_id: str, labels: dict[str, dict[str, int]]) -> None:
+        """Keep them, so that the next build asks only about new pages."""
+        write_atomic(self.folder(project_id) / "page_labels.json", json.dumps(labels))
 
     def workbook(self, project_id: str, map_id: str) -> Path:
         """Where a map's workbook is."""

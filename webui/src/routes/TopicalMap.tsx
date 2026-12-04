@@ -12,6 +12,7 @@ import {
   useTopicalKeywords,
   useTopicalMap,
   useTopicalState,
+  type TopicalCoverage,
   type TopicalMapData,
   type TopicalPage,
   type TopicalSource,
@@ -54,7 +55,7 @@ function ThemeEditor({ themes, approved, locked, saving, onSave }: {
     setRows((old) => old.map((t) => (t.theme_id === id ? { ...t, ...change } : t)));
   const add = () => {
     const next = Math.max(0, ...rows.map((t) => Number(t.theme_id.slice(1)))) + 1;
-    setRows([...rows, { theme_id: `t${next}`, name: '', description: '', fit: 'Medium' }]);
+    setRows([...rows, { theme_id: `t${next}`, name: '', description: '', fit: 'Medium', suite: '' }]);
   };
   return (
     <Card
@@ -75,6 +76,13 @@ function ThemeEditor({ themes, approved, locked, saving, onSave }: {
               width: 280,
               render: (_v, t) => (
                 <Input aria-label={TOPICAL.theme} value={t.name} disabled={locked} onChange={(e) => set(t.theme_id, { name: e.target.value })} />
+              ),
+            },
+            {
+              title: TOPICAL.suite,
+              width: 200,
+              render: (_v, t) => (
+                <Input aria-label={TOPICAL.suite} value={t.suite} disabled={locked} onChange={(e) => set(t.theme_id, { suite: e.target.value })} />
               ),
             },
             {
@@ -140,6 +148,42 @@ function PageKeywords({ projectId, mapId, page }: { projectId: string; mapId: st
         )}
       </QueryState>
     </Space>
+  );
+}
+
+const GAPS: Record<string, string> = { Missing: 'red', 'Articles only': 'orange', 'Competitors stronger': 'orange' };
+
+function Coverage({ rows }: { rows: TopicalCoverage[] }) {
+  const order = (r: TopicalCoverage) => (r.status in GAPS ? Object.keys(GAPS).indexOf(r.status) : 9);
+  return (
+    <Card size="small" title={TOPICAL.coverageTitle(rows.filter((r) => r.status in GAPS).length)}>
+      <Typography.Paragraph type="secondary">{TOPICAL.coverageHelp}</Typography.Paragraph>
+      <Table<TopicalCoverage>
+        rowKey={(r) => `${r.theme_id} ${r.subtheme}`}
+        size="small"
+        scroll={{ x: 900 }}
+        dataSource={[...rows].sort((a, b) => order(a) - order(b) || b.demand - a.demand)}
+        pagination={{ pageSize: 10, hideOnSinglePage: true }}
+        expandable={{ expandedRowRender: (r) => r.why }}
+        columns={[
+          { title: TOPICAL.coverage, dataIndex: 'status', render: (s: string) => <Tag color={GAPS[s] ?? 'green'}>{s}</Tag> },
+          { title: TOPICAL.subtheme, dataIndex: 'subtheme' },
+          { title: TOPICAL.theme, dataIndex: 'theme' },
+          { title: TOPICAL.suite, dataIndex: 'suite' },
+          { title: TOPICAL.clientUrls, align: 'right', render: (_v, r) => r.client_main + r.client_articles },
+          {
+            title: TOPICAL.rivalUrls,
+            render: (_v, r) =>
+              Object.entries(r.rivals).map(([name, [main, articles]]) => (
+                <a key={name} href={r.proof[name]} target="_blank" rel="noreferrer noopener" style={{ marginRight: 12 }}>
+                  {name} {main + articles}
+                </a>
+              )),
+          },
+          { title: TOPICAL.demand, dataIndex: 'demand', align: 'right', render: (v: number) => v.toLocaleString() },
+        ]}
+      />
+    </Card>
   );
 }
 
@@ -271,7 +315,12 @@ export function TopicalMap({ project, token }: { project: Project; token: string
                 />
               ) : null}
               <QueryState query={map} rows={6}>
-                {(m) => (m === null ? <Typography.Text>{TOPICAL.none}</Typography.Text> : <Plan projectId={id} map={m} />)}
+                {(m) => (m === null ? <Typography.Text>{TOPICAL.none}</Typography.Text> : (
+                  <>
+                    {m.coverage.length > 0 ? <Coverage rows={m.coverage} /> : null}
+                    <Plan projectId={id} map={m} />
+                  </>
+                ))}
               </QueryState>
             </Space>
           );

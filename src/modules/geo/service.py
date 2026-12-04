@@ -13,7 +13,7 @@ from src.modules.content_processor.projects.store import ProjectStore
 from src.modules.geo.analysis import STATE_WORDS, Analysis, analyse
 from src.modules.geo.importer import read_tracker
 from src.modules.geo.models import Competitor, GeoSetup, TrackerImport
-from src.modules.geo.report import KIND_WORDS, geo_tables
+from src.modules.geo.report import KIND_WORDS, geo_book, geo_tables
 from src.modules.geo.store import GeoStore
 
 __all__ = [
@@ -75,7 +75,7 @@ def build_report(projects: ProjectStore, imported: TrackerImport) -> tuple[Analy
     analysis = analyse(imported, setup)
     path = geo_store(projects).workbook(imported.project_id, imported.import_id)
     path.parent.mkdir(parents=True, exist_ok=True)
-    write_xlsx(path, geo_tables(analysis))
+    write_xlsx(path, geo_book(geo_tables(analysis)))
     return analysis, path
 
 
