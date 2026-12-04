@@ -1030,8 +1030,8 @@ PASSAGE_COMMENTS: dict[str, str] = {
         "word-matching misses."
     ),
     "Topics come from": (
-        "Heading, page title, written (by the in-house AI model from the passage) or shared "
-        "words (no model was available)."
+        "Heading, page title, written (by the in-house AI model from the passage), reviewed "
+        "(named after reading the passage) or shared words (no model was available)."
     ),
     "Page meaning score": "The pair's score on the whole page.",
 }

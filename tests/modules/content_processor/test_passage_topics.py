@@ -95,6 +95,20 @@ def test_written_topics_are_kept_for_the_next_build_and_capped(tmp_path: Path):
     cache.close()
 
 
+def test_a_reviewed_topic_wins_over_headings_and_the_model(tmp_path: Path):
+    a = page("a", "News one", ELIGIBLE, ("Galleri test members",))
+    b = page("b", "News two", OFFERED)
+    cache = TopicCache(tmp_path / "semantic.sqlite")
+    cache.review("Who can get the Galleri test", ELIGIBLE)
+    cache.review("Galleri test age limit", ELIGIBLE, OFFERED)
+    found = pair(a, b)
+    label_passages([found], [a, b], FakeChat("Galleri cancer test"), cache, 9)
+    cache.close()
+    m = found.passages[0]
+    assert (m.topic, m.topic_a) == ("Galleri test age limit", "Who can get the Galleri test")
+    assert (m.topic_a_from, m.topic_b_from) == ("reviewed", "written")
+
+
 def test_without_a_model_every_passage_still_has_topics():
     a, b = page("a", "News one", ELIGIBLE), page("b", "News two", OFFERED)
     for chat in (None, FakeChat()):  # off, and not answering

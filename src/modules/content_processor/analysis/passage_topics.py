@@ -32,8 +32,10 @@ from src.modules.content_processor.analysis.semantic import (
     words_of,
 )
 
-__all__ = ["TopicCache", "TopicReport", "brand_words", "fits", "label_passages"]
+__all__ = ["REVIEWED", "TopicCache", "TopicReport", "brand_words", "fits", "label_passages"]
 
+REVIEWED: Final = "reviewed"
+"""Topics a reviewer wrote after reading the passages: they win over every other source."""
 FROM_HEADING: Final = "heading"
 FROM_TITLE: Final = "page title"
 FROM_MODEL: Final = "written"
@@ -141,6 +143,14 @@ class TopicCache:
                 "INSERT OR REPLACE INTO passage_topics (model, hash, topic) VALUES (?, ?, ?)",
                 (model, key, topic),
             )
+
+    def reviewed(self, *texts: str) -> str:
+        """The reviewer's topic of one passage, or of a pair of them ('' when there is none)."""
+        return self.get(REVIEWED, _hash("\x00".join(texts))) or ""
+
+    def review(self, topic: str, *texts: str) -> None:
+        """Keep a reviewer's topic of one passage, or of a pair (in the report's A, B order)."""
+        self.put(REVIEWED, _hash("\x00".join(texts)), topic)
 
     def close(self) -> None:
         """Close the file."""
@@ -337,7 +347,14 @@ def label_passages(
             report.passages += 1
             m.topic_a, m.topic_a_from = _side(a, m.text_a, brand)
             m.topic_b, m.topic_b_from = _side(b, m.text_b, brand)
-            shared = writer.both(m, a, b)
+            own_a = cache.reviewed(m.text_a) if cache else ""
+            own_b = cache.reviewed(m.text_b) if cache else ""
+            shared = cache.reviewed(m.text_a, m.text_b) if cache else ""
+            if own_a:
+                m.topic_a, m.topic_a_from = own_a, REVIEWED
+            if own_b:
+                m.topic_b, m.topic_b_from = own_b, REVIEWED
+            shared = shared or writer.both(m, a, b)
             if shared and m.wording == "same wording":  # one text, so one topic on both sides
                 m.topic_a, m.topic_a_from = (m.topic_a or shared), (m.topic_a_from or FROM_MODEL)
                 m.topic_b, m.topic_b_from = (m.topic_b or shared), (m.topic_b_from or FROM_MODEL)
