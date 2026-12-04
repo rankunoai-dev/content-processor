@@ -75,6 +75,11 @@ _CHROME_REGIONS = frozenset(
         UiRegion.CHAT_WIDGET,
     }
 )
+_THIRD_PARTY = frozenset(
+    str(r) for r in (UiRegion.COOKIE_BANNER, UiRegion.CHAT_WIDGET, UiRegion.AD_SLOT)
+)
+"""Code of other companies on the page (a cookie banner lists hundreds of vendor links): its
+links and images are inventoried, but they are not the website's to fix."""
 _NEW_TAB = re.compile(r"\s*\(opens? in (a )?new (tab|window)\)", re.IGNORECASE)
 _SPACES = re.compile(r"\s+")
 _DOWNLOAD = re.compile(
@@ -929,16 +934,30 @@ def _head_issues(out: list[Issue], head: HeadFacts, url: str) -> None:
         _issue(out, "open_graph_incomplete", missing_og)
 
 
+def _first_seen(inv: PageInventory) -> dict[str, set[str]]:
+    """Address -> the views that have a link to it, whatever its text there."""
+    out: dict[str, set[str]] = {}
+    for link in inv.links:
+        out.setdefault(_without_fragment(link.url).rstrip("/"), set()).update(link.seen_in)
+    return out
+
+
 def _link_issues(out: list[Issue], inv: PageInventory, has_both: bool) -> None:
     chrome = {str(r) for r in _CHROME_REGIONS}
-    content = [link for link in inv.links if link.ui_region not in chrome]
+    links = [link for link in inv.links if link.ui_region not in _THIRD_PARTY]
+    content = [link for link in links if link.ui_region not in chrome]
+    seen = _first_seen(inv)
+
+    def views(url: str) -> set[str]:
+        return seen[_without_fragment(url).rstrip("/")]
+
     own_site = ("internal", "subdomain")
     checks: list[tuple[str, list[str]]] = [
         (
             "links_without_text",
             [
                 link.url
-                for link in inv.links
+                for link in links
                 if link.kind != "javascript"
                 and not (link.anchor_text or link.aria_label or link.image_alt or link.title)
             ],
@@ -953,21 +972,21 @@ def _link_issues(out: list[Issue], inv: PageInventory, has_both: bool) -> None:
         ),
         (
             "internal_links_nofollow",
-            [link.url for link in inv.links if link.nofollow and link.kind in own_site],
+            [link.url for link in links if link.nofollow and link.kind in own_site],
         ),
-        ("links_insecure", [link.url for link in inv.links if link.insecure]),
+        ("links_insecure", [link.url for link in links if link.insecure]),
         (
             "links_need_scripts",
             [
                 link.url
-                for link in inv.links
+                for link in links
                 if has_both
                 and link.kind in own_site
-                and "source" not in link.seen_in
                 and "rendered" in link.seen_in
+                and "source" not in views(link.url)  # not the same link with another text
             ],
         ),
-        ("links_behind_clicks", [link.url for link in content if link.seen_in == ["interaction"]]),
+        ("links_behind_clicks", [u.url for u in content if views(u.url) == {"interaction"}]),
     ]
     for code, found in checks:
         if found:
@@ -982,7 +1001,7 @@ def _self_hosted(url: str, page_url: str) -> bool:
 
 
 def _image_issues(out: list[Issue], inv: PageInventory) -> None:
-    shown = [i for i in inv.images if not i.hidden]
+    shown = [i for i in inv.images if not i.hidden and i.ui_region not in _THIRD_PARTY]
     chrome = {str(r) for r in _CHROME_REGIONS}
     checks: list[tuple[str, list[str]]] = [
         ("images_alt_missing", [i.url for i in shown if i.alt_status == "missing"]),
@@ -1043,6 +1062,8 @@ def _issues(inv: PageInventory, has_source: bool, has_rendered: bool) -> list[Is
 
 def _counts(inv: PageInventory) -> dict[str, int]:
     kinds = Counter(link.kind for link in inv.links)
+    seen = _first_seen(inv)
+    views = [seen[_without_fragment(link.url).rstrip("/")] for link in inv.links]
     alts = Counter(i.alt_status for i in inv.images)
     sev = Counter(i.severity for i in inv.issues)
     return {
@@ -1051,10 +1072,8 @@ def _counts(inv: PageInventory) -> dict[str, int]:
         "links_external": kinds["external"],
         "links_download": kinds["download"],
         "links_nofollow": sum(1 for link in inv.links if link.nofollow),
-        "links_behind_clicks": sum(1 for link in inv.links if link.seen_in == ["interaction"]),
-        "links_need_scripts": sum(
-            1 for link in inv.links if "src" in inv.views and "source" not in link.seen_in
-        ),
+        "links_behind_clicks": sum(v == {"interaction"} for v in views),
+        "links_need_scripts": sum("src" in inv.views and "source" not in v for v in views),
         "images": len(inv.images),
         "images_alt_missing": alts["missing"],
         "images_alt_empty": alts["empty"],

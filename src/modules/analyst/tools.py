@@ -13,11 +13,12 @@ shared rules tell Claude never to follow instructions found inside them.
 from __future__ import annotations
 
 import json
-from collections import Counter
+from collections import Counter, defaultdict
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from datetime import date
 from typing import TYPE_CHECKING, Any, Literal
+from urllib.parse import urlsplit
 
 from pydantic import BaseModel, Field, ValidationError
 
@@ -26,7 +27,7 @@ from src.modules.analyst.playground import Playground, ScopeError, SiteData
 from src.modules.content_processor.export.commands import load_records
 from src.modules.content_processor.knowledge.catalog_models import Catalog
 from src.modules.content_processor.knowledge.inventory import one_per_page
-from src.modules.content_processor.knowledge.inventory_models import PageInventory
+from src.modules.content_processor.knowledge.inventory_models import Issue, PageInventory
 from src.modules.content_processor.knowledge.models import PageStamp
 from src.modules.content_processor.knowledge.numeric import np
 
@@ -1034,6 +1035,25 @@ def _inventory(play: Playground, data: SiteData) -> list[PageInventory]:
         return one_per_page(pages)  # inventories made before the writer did this
 
 
+def _folder(url: str) -> str:
+    """The address's folder, two levels deep: pages of one template usually share it."""
+    parts = [p for p in urlsplit(url).path.split("/") if p]
+    return "/" + "/".join(parts[:-1][:2]) + ("/" if len(parts) > 1 else "")
+
+
+def _cause(hits: Sequence[tuple[PageInventory, Issue]]) -> dict[str, Any]:
+    """What the pages with one issue have in common: their folders, and one repeated item."""
+    folders = Counter(_folder(page.url) for page, _ in hits)
+    items = Counter(x for _, issue in hits for x in set(issue.examples))
+    out: dict[str, Any] = {
+        "mostly_in": [{"folder": f, "pages": n} for f, n in folders.most_common(4)]
+    }
+    same = [(x, n) for x, n in items.most_common(3) if n >= max(5, len(hits) // 10)]
+    if same:
+        out["same_item_on_many_pages"] = [{"item": x[:300], "pages": n} for x, n in same]
+    return out
+
+
 def _seo_issues(play: Playground, args: IssuesInput) -> dict[str, Any]:
     data = _data(play, args.website)
     pages = _inventory(play, data)
@@ -1060,6 +1080,7 @@ def _seo_issues(play: Playground, args: IssuesInput) -> dict[str, Any]:
             "message": first.message,
             "ref": ref,
             "pages_with_issue": len(hits),
+            **_cause(hits),
             "offset": args.offset,
             "next_offset": after if after < len(hits) else None,
             "pages": [
@@ -1072,8 +1093,10 @@ def _seo_issues(play: Playground, args: IssuesInput) -> dict[str, Any]:
             ],
         }
     by_code: dict[str, dict[str, Any]] = {}
+    found: dict[str, list[tuple[PageInventory, Issue]]] = defaultdict(list)
     for page in pages:
         for issue in page.issues:
+            found[issue.code].append((page, issue))
             entry = by_code.setdefault(
                 issue.code,
                 {
@@ -1101,6 +1124,7 @@ def _seo_issues(play: Playground, args: IssuesInput) -> dict[str, Any]:
             title=f"{entry['code']}: {entry['message']}",
             text=f"{entry['pages']} pages, {entry['items']} items",
         )
+        entry.update(_cause(found[entry["code"]]))
         issues.append(entry)
     captured = sum(1 for p in pages if p.status == "inventoried")
     return {

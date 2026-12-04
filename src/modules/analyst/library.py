@@ -209,7 +209,7 @@ and page type; say which you used.
     ),
     ActionCard(
         id="technical-hygiene",
-        version=1,
+        version=2,
         title="Technical SEO / GEO Hygiene",
         module="content",
         category="Technical SEO",
@@ -222,11 +222,14 @@ and page type; say which you used.
         prompt_template="""\
 Build the technical SEO and GEO fix list for {{website}}.
 
-Phase 1 - Read get_seo_issues (already called). Group issues by root cause (a template or CMS
-field usually causes many pages' issues at once), not by page.
+Phase 1 - Read get_seo_issues (already called). Group issues by root cause, not by page. Take the
+cause from the data: mostly_in names the folders (templates) of the affected pages, and
+same_item_on_many_pages the one image, link or text that repeats. Never name a template, menu or
+component that these do not show. When one shared item causes most of an issue, the fix is that item.
 
-Phase 2 - Sample. For the top root causes, read two example pages with get_page_facts to
-confirm the cause and give a concrete before/after.
+Phase 2 - Sample. For the top root causes, read two example pages from different folders with
+get_page_facts to confirm the cause and give a concrete before/after. Write "cause not confirmed"
+when the pages do not show it.
 
 Phase 3 - Prioritise each root cause by impact (indexing and rich results first, then
 snippets and AI answer eligibility, then hygiene) and effort (template fix vs page by page).
