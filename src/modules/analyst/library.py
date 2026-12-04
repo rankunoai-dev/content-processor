@@ -157,7 +157,7 @@ client only makes a claim, or gives nothing (check absence per rule 3).
     ),
     ActionCard(
         id="cannibalization-diagnostic",
-        version=1,
+        version=2,
         title="Page Cannibalization Diagnostic",
         module="content",
         category="Site architecture",
@@ -171,21 +171,31 @@ client only makes a claim, or gives nothing (check absence per rule 3).
         prompt_template="""\
 Diagnose keyword and topic cannibalization on {{website}}.
 
-Phase 1 - Candidates. Start from find_similar_pages (already called). Lower min_similarity to
-0.75 if fewer than five pairs came back. Add pages with the same or near-same title/H1 from
-list_pages.
+Phase 1 - Candidates. Start from find_similar_pages (already called): pages hidden from search
+engines and translations are already left out. Go on with next_offset while pairs still look like
+the same subject. Each pair comes with titles, words, dates and canonicals: judge the clear ones
+from those facts. Lower min_similarity to 0.75 if fewer than five pairs came back.
 
-Phase 2 - Confirm. For each candidate pair read both pages (get_page). A pair is
-cannibalization only when both target the same intent and topic; pages that share boilerplate
-but serve different intents (for example a product page and its FAQ) are not.
+Phase 2 - Confirm. Read both pages (get_page) only where the facts do not decide; you have a limited
+number of tool calls. A pair is cannibalization only when both target the same intent and topic;
+pages that share boilerplate but serve different intents (for example a product page and its FAQ)
+are not. Check which page ranks for the subject (get_keyword_rankings), and links between the pages
+(get_internal_links), when available.
 
 Phase 3 - Decide per confirmed cluster: keep (canonical winner), merge (combine content into
 the winner, 301 the loser), redirect only, differentiate (re-target one page, name the new
-intent), or canonicalise. Choose the winner by content depth, freshness, page type and how the
-site links to it; say which you used.
+intent), or canonicalise. Choose the winner by rankings first, then links, content depth, freshness
+and page type; say which you used.
 """,
         required_tools=["find_similar_pages", "get_page"],
-        optional_tools=["list_pages", "get_page_facts", "search_knowledge"],
+        optional_tools=[
+            "list_pages",
+            "get_page_facts",
+            "search_knowledge",
+            "get_keyword_rankings",
+            "get_internal_links",
+            "get_technical_checks",
+        ],
         prefetch=[Prefetch(tool="find_similar_pages", args={"website": "{{website}}"})],
         output_format="""\
 # Pruning & 301 Merge Plan: {website}
@@ -237,7 +247,7 @@ headings, images without alt text.
     ),
     ActionCard(
         id="ai-answer-readiness",
-        version=1,
+        version=2,
         title="AI Answer Readiness (GEO) Audit",
         module="content",
         category="Generative engine optimisation",
@@ -251,21 +261,27 @@ headings, images without alt text.
         prompt_template="""\
 Score how ready {{website}} is to be quoted by AI answer engines for: {{topic}}.
 
-Phase 1 - Inventory. Use list_pages (already called) to pick the 5-10 pages most relevant to
-the topic; read each with get_page.
+Phase 1 - The whole website. get_answer_readiness (already called) has scored every page by code:
+report its totals first. Call it again with the topic to find the pages that matter for it.
 
-Phase 2 - Score each page 0-5 on: direct answer in the first 100 words; question-shaped
-headings; FAQ block (and FAQPage markup in schema_types); concrete facts and numbers with
-sources; named entities (products, people, organisations) stated plainly; freshness (dates);
-structured data present; scannable structure (lists, tables). Cite what you saw.
+Phase 2 - The 5-8 most relevant pages: read each with get_page, check the code's result and say
+what is weak in the text itself. Use get_keyword_rankings, when available, to put pages that
+already rank first. Read one strong competitor page on the topic (get_page), when the project has
+competitors, and compare. Cite what you saw.
 
 Phase 3 - Gaps. List the questions a buyer would ask about the topic that no page answers
 directly (check with search_knowledge, role "faq", and cite the search).
 """,
-        required_tools=["list_pages", "get_page", "search_knowledge"],
-        optional_tools=["get_page_facts", "get_seo_issues"],
+        required_tools=["get_answer_readiness", "get_page", "search_knowledge"],
+        optional_tools=[
+            "list_pages",
+            "get_page_facts",
+            "get_seo_issues",
+            "get_keyword_rankings",
+            "get_topical_map",
+        ],
         prefetch=[
-            Prefetch(tool="list_pages", args={"website": "{{website}}"}),
+            Prefetch(tool="get_answer_readiness", args={"website": "{{website}}"}),
             Prefetch(
                 tool="search_knowledge",
                 args={"query": "{{topic}}", "websites": ["{{website}}"], "role": "faq"},

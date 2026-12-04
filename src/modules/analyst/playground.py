@@ -21,9 +21,10 @@ import hashlib
 import json
 from dataclasses import dataclass, field
 from pathlib import Path
+from typing import TYPE_CHECKING
 
 from src.modules.content_processor.knowledge.federated import space_namespace
-from src.modules.content_processor.knowledge.models import PageStamp
+from src.modules.content_processor.knowledge.models import Chunk, PageStamp
 from src.modules.content_processor.knowledge.vector_store import VectorStore
 from src.modules.content_processor.live import LiveReader
 from src.modules.content_processor.projects.models import RunState
@@ -32,6 +33,9 @@ from src.modules.content_processor.projects.store import ProjectNotFoundError, P
 from src.modules.content_processor.projects.urls import domain_of
 from src.modules.content_processor.projects.websites import SiteCopy, Website, WebsiteGraph
 from src.modules.content_processor.webapi.projects_api import KnowledgeAccess
+
+if TYPE_CHECKING:
+    from src.modules.geo.readiness import Readiness
 
 __all__ = ["EvidenceLedger", "LedgerEntry", "Playground", "ScopeError", "SiteData"]
 
@@ -187,6 +191,7 @@ class Playground:
                 self._client_side |= self.graph.family_keys(website)
         self._site_cache: dict[str, SiteData | None] = {}
         self._stamps: dict[str, dict[str, PageStamp]] = {}
+        self._readiness: dict[str, list[Readiness]] = {}
 
     # -- scope -----------------------------------------------------------------
 
@@ -270,6 +275,22 @@ class Playground:
     def open_store(self, data: SiteData) -> VectorStore:
         """The website's vector store (close it after use)."""
         return self.access.open_store(data.copy.space())
+
+    def readiness(self, data: SiteData) -> list[Readiness]:
+        """Every searchable page of the website scored for AI answers (kept for the run)."""
+        from src.modules.geo.readiness import check_page, facts_of_site
+
+        key = data.website.key
+        if key not in self._readiness:
+            path = data.file(".chunks.jsonl")
+            chunks: list[Chunk] = []
+            if path is not None:
+                with path.open(encoding="utf-8") as lines:
+                    chunks = [Chunk.model_validate_json(x) for x in lines if x.strip()]
+            pages = facts_of_site(self.stamps(data).values(), chunks)
+            found = [check_page(p, [data.website.name]) for p in pages]
+            self._readiness[key] = found
+        return self._readiness[key]
 
     def stamps(self, data: SiteData) -> dict[str, PageStamp]:
         """The website's page stamps by URL (both requested and final address)."""

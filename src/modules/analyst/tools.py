@@ -223,6 +223,24 @@ class SimilarInput(StrictModel):
 
     website: str = Field(min_length=3, max_length=300)
     min_similarity: float = Field(default=0.85, ge=0.5, le=0.99)
+    offset: int = Field(default=0, ge=0, description="Skip this many pairs (next_offset)")
+
+
+class ReadinessInput(StrictModel):
+    """How ready a website's pages are to be quoted by AI answer engines."""
+
+    website: str = Field(min_length=3, max_length=300, description="Domain, e.g. example.com")
+    topic: str | None = Field(
+        default=None, max_length=200, description="Only pages whose title or address has its words"
+    )
+    path_contains: str | None = Field(
+        default=None, max_length=200, description="Only addresses containing this text"
+    )
+    failing: str | None = Field(
+        default=None, max_length=40, description="Only pages that fail this check"
+    )
+    offset: int = Field(default=0, ge=0)
+    limit: int = Field(default=40, ge=1, le=200)
 
 
 class ThemeInput(StrictModel):
@@ -1287,6 +1305,74 @@ def _core_web_vitals(play: Playground, args: VitalsInput) -> dict[str, Any]:
     }
 
 
+def _day(stamp: PageStamp | None) -> str | None:
+    moment = (stamp.modified_at or stamp.published_at) if stamp else None
+    return moment.date().isoformat() if moment else None
+
+
+def _answer_readiness(play: Playground, args: ReadinessInput) -> dict[str, Any]:
+    from src.modules.geo.readiness import CHECKS, Readiness
+    from src.modules.topical_map.learn import stems
+
+    data = _data(play, args.website)
+    pages: list[Readiness] = play.readiness(data)
+    if args.failing and args.failing not in CHECKS:
+        raise ToolError(f"no check {args.failing!r}; checks: {', '.join(CHECKS)}")
+    wanted = set(stems(args.topic or ""))
+    rows = [
+        p
+        for p in pages
+        if (not args.path_contains or args.path_contains.casefold() in p.url.casefold())
+        and (not wanted or wanted <= set(stems(f"{p.title} {p.url.replace('/', ' ')}")))
+        and (not args.failing or p.passed[args.failing] is False)
+    ]
+    if not rows:
+        msg = f"no page of {data.website.name} matches (of {len(pages)} scored)"
+        raise ToolError(msg)
+    rows.sort(key=lambda p: (-p.score, p.url))
+    window = rows[args.offset : args.offset + args.limit]
+    ref = play.ledger.fact(
+        f"{data.website.key}\x1freadiness",
+        kind="readiness",
+        website=data.website.key,
+        title="AI answer readiness of every page",
+        text=f"{len(pages)} pages scored by code on {len(CHECKS)} checks",
+    )
+    after = args.offset + len(window)
+    return {
+        "ref": ref,
+        "website": data.website.key,
+        "pages_scored": len(pages),
+        "pages_matching": len(rows),
+        "average_score_out_of_5": round(sum(p.score for p in rows) / len(rows), 2),
+        "checks": {
+            name: {
+                "means": means,
+                "fix": fix,
+                "pages_passing": sum(p.passed[name] is True for p in rows),
+            }
+            for name, (means, fix) in CHECKS.items()
+        },
+        "next_offset": after if after < len(rows) else None,
+        "pages": [
+            {
+                "url": p.url,
+                "title": p.title,
+                "score": p.score,
+                "words": p.words,
+                "fails": [name for name, ok in p.passed.items() if ok is False],
+                "opening": p.opening[:240],
+            }
+            for p in window
+        ],
+        "notes": [
+            "scored by code on every searchable page; files, copies, pages hidden from search "
+            "engines and pages with under 80 words are left out",
+            "the score says how quotable a page is written, not how often it is quoted",
+        ],
+    }
+
+
 def _similar_pages(play: Playground, args: SimilarInput) -> dict[str, Any]:
     data = _data(play, args.website)
     store = play.open_store(data)
@@ -1299,12 +1385,29 @@ def _similar_pages(play: Playground, args: SimilarInput) -> dict[str, Any]:
         return {"website": data.website.key, "pairs": [], "notes": ["fewer than two pages"]}
     from src.modules.content_processor.analysis.semantic import _candidates
 
+    stamps = play.stamps(data)
+    # a page search engines may not show cannot compete with another page
+    shown = []
+    for p in pages:
+        s = stamps.get(p.url)
+        if s is None or "noindex" not in (s.robots_meta or "").casefold():
+            shown.append(p)
+    hidden, pages = len(pages) - len(shown), shown
+    if len(pages) < 2:
+        return {"website": data.website.key, "pairs": [], "notes": ["fewer than two pages"]}
     matrix = np.asarray([p.embedding for p in pages], dtype=np.float32)
     norms = np.linalg.norm(matrix, axis=1, keepdims=True)
     unit = (matrix / np.where(norms == 0, 1, norms)).astype(np.float32)
     # compared 512 pages at a time (a 7,000-page website would need 200 MB at once)
     found, capped = _candidates(unit, args.min_similarity, _PAIR_POOL)
-    stamps = play.stamps(data)
+
+    def language(i: int) -> str:
+        s = stamps.get(pages[i].url)
+        return (s.lang or "").casefold().split("-")[0] if s else ""
+
+    everything = len(found)
+    found = [(i, j, v) for i, j, v in found if language(i) == language(j)]
+    translations = everything - len(found)
 
     def titled(i: int, j: int) -> bool:
         sa, sb = stamps.get(pages[i].url), stamps.get(pages[j].url)
@@ -1315,7 +1418,8 @@ def _similar_pages(play: Playground, args: SimilarInput) -> dict[str, Any]:
     copies = [(i, j, sim) for i, j, sim in found if not titled(i, j)]
     series = [(i, j, sim) for i, j, sim in found if titled(i, j)]
     pairs = []
-    for i, j, similarity in [*copies, *series]:
+    ordered = [*copies, *series]
+    for i, j, similarity in ordered[args.offset :]:
         a, b = pages[i], pages[j]
         sa, sb = stamps.get(a.url), stamps.get(b.url)
         same_title = titled(i, j)
@@ -1336,6 +1440,12 @@ def _similar_pages(play: Playground, args: SimilarInput) -> dict[str, Any]:
                 "title_a": sa.title if sa else a.title,
                 "title_b": sb.title if sb else b.title,
                 "same_title": same_title,
+                "words_a": sa.main_word_count if sa else None,
+                "words_b": sb.main_word_count if sb else None,
+                "updated_a": _day(sa),
+                "updated_b": _day(sb),
+                "canonical_a": sa.canonical if sa else None,
+                "canonical_b": sb.canonical if sb else None,
                 "page_type_a": a.page_type,
                 "page_type_b": b.page_type,
                 "offering_a": a.offering_id,
@@ -1347,18 +1457,29 @@ def _similar_pages(play: Playground, args: SimilarInput) -> dict[str, Any]:
         )
         if len(pairs) >= _MAX_PAIRS:
             break
+    after = len(ordered) - args.offset - len(pairs)
     notes = [
         f"{len(copies)} pair(s) with different titles (possible copies) listed first, then "
         f"{len(series)} pair(s) sharing a title (recurring or templated pages)"
         + (f"; only the strongest {_PAIR_POOL} pairs were kept" if capped else "")
-        + (f"; {len(found) - len(pairs)} more not listed" if len(found) > len(pairs) else "")
+        + (f"; {after} more: use next_offset" if after > 0 else "")
     ]
+    if hidden:
+        notes.append(f"{hidden} page(s) hidden from search engines (noindex) were left out")
+    if translations:
+        notes.append(f"{translations} pair(s) in two languages were left out: use hreflang")
     if str(model).startswith("hashing-"):
         notes.append(
             "similarity is word overlap (offline embedder), not meaning: confirm each pair "
             "with get_page before calling it cannibalization"
         )
-    return {"website": data.website.key, "pages": len(pages), "pairs": pairs, "notes": notes}
+    return {
+        "website": data.website.key,
+        "pages": len(pages),
+        "next_offset": args.offset + len(pairs) if after > 0 else None,
+        "pairs": pairs,
+        "notes": notes,
+    }
 
 
 def _changes(play: Playground, args: WebsiteInput) -> dict[str, Any]:
@@ -2311,6 +2432,15 @@ TOOLS: dict[str, ToolSpec] = {
             "and duplicate candidates), with titles, page types and offerings.",
             SimilarInput,
             _similar_pages,
+        ),
+        ToolSpec(
+            "get_answer_readiness",
+            "geo",
+            "How ready every page is to be quoted by AI answer engines: eight yes/no checks by "
+            "code (direct answer, question headings, FAQ markup, figures, company named, fresh, "
+            "content markup, scannable), totals, and pages by topic, folder or failed check.",
+            ReadinessInput,
+            _answer_readiness,
         ),
         ToolSpec(
             "get_changes",
