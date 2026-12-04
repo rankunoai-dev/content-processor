@@ -14,7 +14,8 @@ import threading
 from pathlib import Path
 from typing import Any
 
-from src.modules.content_processor.export.tabular import Cell, Table, write_xlsx
+from src.modules.content_processor.export.tabular import Cell, Table
+from src.modules.report_core import write_workbook
 from src.modules.theming.models import ThemeMap
 
 __all__ = [
@@ -326,5 +327,5 @@ def theme_tables(theme_map: ThemeMap) -> list[Table]:
 def write_theme_workbook(theme_map: ThemeMap, path: Path) -> Path:
     """`<project>_themes.xlsx` with themes, ownership, topics, pages and how to read."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    write_xlsx(path, theme_tables(theme_map))
+    write_workbook(path, "themes", theme_tables(theme_map))
     return path

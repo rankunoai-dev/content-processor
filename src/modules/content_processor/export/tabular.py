@@ -72,6 +72,13 @@ class Table:
     """XLSX only: cells of these columns wrap text, so line breaks show in Excel."""
     widths: Mapping[str, float] = field(default_factory=dict)
     """XLSX only: column widths in characters."""
+    guide: tuple[str, ...] = ()
+    """XLSX only: lines above the headers (what to review and why). The headers then get a
+    colour and filter arrows."""
+    marks: Mapping[str, Mapping[str, str]] = field(default_factory=dict)
+    """XLSX only: column -> {cell text: "good" / "check" / "bad"}, shown as a cell colour."""
+    notes: Mapping[str, str] = field(default_factory=dict)
+    """XLSX only: column -> comment on its header cell (what it means, where it comes from)."""
 
 
 @dataclass
@@ -279,29 +286,99 @@ class _Sheet:
             for i, name in enumerate(table.columns)
             if name in table.widths
         )
+        guide = table.guide if isinstance(table, Table) else ()
+        marks = table.marks if isinstance(table, Table) else {}
+        top = len(guide) + 1
         header = "".join(
-            self.cell(f"{_column_letter(i)}1", name, style=1)
+            self.cell(f"{_column_letter(i)}{top}", name, style=_HEAD_STYLE if guide else 1)
             for i, name in enumerate(table.columns)
+        )
+        lines = "".join(
+            f'<row r="{r}">{self.cell(f"A{r}", text, style=_GUIDE_STYLE)}</row>'
+            for r, text in enumerate(guide, start=1)
         )
         yield (
             '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-            '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
-            '<sheetViews><sheetView workbookViewId="0"><pane ySplit="1" topLeftCell="A2" '
+            '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" '
+            'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
+            '<sheetViews><sheetView workbookViewId="0">'
+            f'<pane ySplit="{top}" topLeftCell="A{top + 1}" '
             'activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>'
             + (f"<cols>{cols}</cols>" if cols else "")
-            + f'<sheetData><row r="1">{header}</row>'
+            + f'<sheetData>{lines}<row r="{top}">{header}</row>'
         )
-        for r, row in enumerate(rows, start=2):
+        r = top
+        for r, row in enumerate(rows, start=top + 1):
             cells = "".join(
                 self.cell(
                     f"{_column_letter(i)}{r}",
                     row.get(name),
-                    style=_WRAP_STYLE if name in table.wrap_columns else 0,
+                    style=_MARK_STYLES.get(marks[name].get(str(row.get(name)), ""), 0)
+                    if name in marks
+                    else _WRAP_STYLE
+                    if name in table.wrap_columns
+                    else 0,
                 )
                 for i, name in enumerate(table.columns)
             )
             yield f'<row r="{r}">{cells}</row>'
-        yield "</sheetData></worksheet>"
+        last = _column_letter(max(0, len(table.columns) - 1))
+        filters = f'<autoFilter ref="A{top}:{last}{r}"/>' if guide and r > top else ""
+        drawing = '<legacyDrawing r:id="rId1"/>' if _header_notes(table) else ""
+        yield f"</sheetData>{filters}{drawing}</worksheet>"
+
+
+def _header_notes(table: Table | StreamTable) -> list[tuple[int, str]]:
+    """(column index, comment) for the headers that have one."""
+    if not isinstance(table, Table):
+        return []
+    return [(i, table.notes[c]) for i, c in enumerate(table.columns) if table.notes.get(c)]
+
+
+def _comments_xml(notes: Sequence[tuple[int, str]], row: int) -> str:
+    items = "".join(
+        f'<comment ref="{_column_letter(i)}{row}" authorId="0"><text><r><rPr><sz val="9"/>'
+        f'</rPr><t xml:space="preserve">{escape(xml_safe(text)[0])}</t></r></text></comment>'
+        for i, text in notes
+    )
+    return (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<comments xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+        f"<authors><author>RankUno</author></authors><commentList>{items}</commentList></comments>"
+    )
+
+
+def _comments_vml(notes: Sequence[tuple[int, str]], row: int) -> str:
+    """The boxes Excel draws the comments in, tall enough for their text."""
+    shapes = "".join(
+        f'<v:shape id="_x0000_s{1025 + n}" type="#_x0000_t202" style="position:absolute;'
+        f"width:300pt;height:{30 + 13 * sum(len(x) // 58 + 1 for x in text.splitlines())}pt;"
+        'visibility:hidden" fillcolor="#ffffe1" o:insetmode="auto"><v:fill color2="#ffffe1"/>'
+        '<v:textbox style="mso-direction-alt:auto"/><x:ClientData ObjectType="Note">'
+        f"<x:MoveWithCells/><x:AutoFill>False</x:AutoFill><x:Row>{row - 1}</x:Row>"
+        f"<x:Column>{i}</x:Column></x:ClientData></v:shape>"
+        for n, (i, text) in enumerate(notes)
+    )
+    return (
+        '<xml xmlns:v="urn:schemas-microsoft-com:vml" '
+        'xmlns:o="urn:schemas-microsoft-com:office:office" '
+        'xmlns:x="urn:schemas-microsoft-com:office:excel">'
+        '<v:shapetype id="_x0000_t202" coordsize="21600,21600" o:spt="202" '
+        'path="m,l,21600r21600,l21600,xe"><v:stroke joinstyle="miter"/>'
+        f'<v:path gradientshapeok="t" o:connecttype="rect"/></v:shapetype>{shapes}</xml>'
+    )
+
+
+def _comments_rels(sheet: int) -> str:
+    base = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+    return (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+        f'<Relationship Id="rId1" Type="{base}/vmlDrawing" '
+        f'Target="../drawings/vmlDrawing{sheet}.vml"/>'
+        f'<Relationship Id="rId2" Type="{base}/comments" Target="../comments{sheet}.xml"/>'
+        "</Relationships>"
+    )
 
 
 _CONTENT_TYPES_HEAD = (
@@ -310,6 +387,8 @@ _CONTENT_TYPES_HEAD = (
     '<Default Extension="rels" '
     'ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
     '<Default Extension="xml" ContentType="application/xml"/>'
+    '<Default Extension="vml" '
+    'ContentType="application/vnd.openxmlformats-officedocument.vmlDrawing"/>'
     '<Override PartName="/xl/workbook.xml" '
     'ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>'
     '<Override PartName="/xl/styles.xml" '
@@ -323,20 +402,39 @@ _ROOT_RELS = (
     'Target="xl/workbook.xml"/></Relationships>'
 )
 _WRAP_STYLE = 2
+_HEAD_STYLE = 3
+_GUIDE_STYLE = 4
+_MARK_STYLES = {"good": 5, "check": 6, "bad": 7}
 
 _STYLES = (
     '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
     '<styleSheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
-    '<fonts count="2"><font><sz val="11"/><name val="Calibri"/></font>'
-    '<font><b/><sz val="11"/><name val="Calibri"/></font></fonts>'
-    '<fills count="2"><fill><patternFill patternType="none"/></fill>'
-    '<fill><patternFill patternType="gray125"/></fill></fills>'
+    '<fonts count="4"><font><sz val="11"/><name val="Calibri"/></font>'
+    '<font><b/><sz val="11"/><name val="Calibri"/></font>'
+    '<font><b/><sz val="11"/><color rgb="FFFFFFFF"/><name val="Calibri"/></font>'
+    '<font><sz val="11"/><color rgb="FF404040"/><name val="Calibri"/></font></fonts>'
+    '<fills count="6"><fill><patternFill patternType="none"/></fill>'
+    '<fill><patternFill patternType="gray125"/></fill>'
+    + "".join(
+        f'<fill><patternFill patternType="solid"><fgColor rgb="FF{c}"/></patternFill></fill>'
+        for c in ("1F4E78", "C6EFCE", "FFEB9C", "FFC7CE")
+    )
+    + "</fills>"
     '<borders count="1"><border><left/><right/><top/><bottom/><diagonal/></border></borders>'
     '<cellStyleXfs count="1"><xf numFmtId="0" fontId="0" fillId="0" borderId="0"/></cellStyleXfs>'
-    '<cellXfs count="3"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'
+    '<cellXfs count="8"><xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0"/>'
     '<xf numFmtId="0" fontId="1" fillId="0" borderId="0" xfId="0" applyFont="1"/>'
     '<xf numFmtId="0" fontId="0" fillId="0" borderId="0" xfId="0" applyAlignment="1">'
-    '<alignment wrapText="1" vertical="top"/></xf></cellXfs>'
+    '<alignment wrapText="1" vertical="top"/></xf>'
+    '<xf numFmtId="0" fontId="2" fillId="2" borderId="0" xfId="0" applyFont="1" applyFill="1" '
+    'applyAlignment="1"><alignment wrapText="1" vertical="center"/></xf>'
+    '<xf numFmtId="0" fontId="3" fillId="0" borderId="0" xfId="0" applyFont="1"/>'
+    + "".join(
+        f'<xf numFmtId="0" fontId="0" fillId="{i}" borderId="0" xfId="0" applyFill="1" '
+        'applyAlignment="1"><alignment vertical="top"/></xf>'
+        for i in (3, 4, 5)
+    )
+    + "</cellXfs>"
     '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>'
     "</styleSheet>"
 )
@@ -346,7 +444,7 @@ def _sheet_parts(
     table: Table | StreamTable, max_rows: int
 ) -> list[tuple[Table | StreamTable, int]]:
     """(table, rows on this sheet) for each sheet the table needs, header included."""
-    per_sheet = max(1, max_rows - 1)
+    per_sheet = max(1, max_rows - 1 - len(table.guide if isinstance(table, Table) else ()))
     total = len(table.rows) if isinstance(table, Table) else table.count
     if total <= per_sheet:
         return [(table, total)]
@@ -383,6 +481,11 @@ def write_xlsx(
         f'<Override PartName="/xl/worksheets/sheet{i}.xml" '
         'ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'
         for i in range(1, len(sheets) + 1)
+    ) + "".join(
+        f'<Override PartName="/xl/comments{i}.xml" '
+        'ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.comments+xml"/>'
+        for i, (_name, table, _count) in enumerate(sheets, start=1)
+        if _header_notes(table)
     )
     workbook_sheets = "".join(
         f'<sheet name="{escape(name, {chr(34): "&quot;"})}" sheetId="{i}" r:id="rId{i}"/>'
@@ -426,6 +529,11 @@ def write_xlsx(
                 for piece in sheet.pieces(table, islice(sources[id(table)], count)):
                     out.write(piece.encode("utf-8"))
             replaced += sheet.replaced
+            if notes := _header_notes(table):
+                top = len(table.guide) + 1 if isinstance(table, Table) else 1
+                archive.writestr(f"xl/worksheets/_rels/sheet{i}.xml.rels", _comments_rels(i))
+                archive.writestr(f"xl/comments{i}.xml", _comments_xml(notes, top))
+                archive.writestr(f"xl/drawings/vmlDrawing{i}.vml", _comments_vml(notes, top))
     for table in tables:  # a stream must give exactly the rows it promised
         if isinstance(table, StreamTable) and next(sources[id(table)], None) is not None:
             msg = f"sheet {table.name!r} gave more rows than its count {table.count}"

@@ -13,8 +13,9 @@ import threading
 from datetime import UTC, datetime
 from pathlib import Path
 
-from src.modules.content_processor.export.tabular import Cell, Table, write_xlsx
+from src.modules.content_processor.export.tabular import Cell, Table
 from src.modules.gaps.models import FindingStatus, GapReport, GapSettings, StatusEntry
+from src.modules.report_core import write_workbook
 
 __all__ = ["GapStore", "gap_tables", "write_gap_workbook"]
 
@@ -199,5 +200,5 @@ def gap_tables(report: GapReport) -> list[Table]:
 def write_gap_workbook(report: GapReport, path: Path) -> Path:
     """The report's workbook."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    write_xlsx(path, gap_tables(report))
+    write_workbook(path, "gaps", gap_tables(report))
     return path

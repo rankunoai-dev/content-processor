@@ -39,7 +39,8 @@ from pathlib import Path
 from typing import Any, Final, Literal
 from xml.sax.saxutils import escape
 
-from src.modules.content_processor.export.tabular import Cell, Table, write_csv, write_xlsx
+from src.modules.content_processor.export.tabular import Cell, Table, write_csv
+from src.modules.report_core import write_workbook
 
 __all__ = [
     "FORMATS",
@@ -263,7 +264,7 @@ def write_report(report: Report, fmt: Format, folder: Path, name: str) -> Path:
     base = folder / name
     if fmt == "xlsx":
         target = base.with_suffix(".xlsx")
-        write_xlsx(target, report.tables)
+        write_workbook(target, report.key, report.tables)
         return target
     if fmt == "csv":
         return _write_csv(report, base)

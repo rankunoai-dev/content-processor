@@ -11,7 +11,8 @@ searches. Pure code, $0.
 2. **Funnel.** Buying wording or a model number is BOFU; comparison or a short commercial
    head term is MOFU; questions and everything else TOFU (from `intent.py`).
 3. **Topic and owner.** A search's topic is the theme whose terms share most of its words
-   (not the page it lands on); the owner is the client's pillar page of that theme. A
+   (not the page it lands on); the owner is the client's pillar page of that theme,
+   never a tag page, a blog category or a file. A
    model number goes to the page whose address carries it.
 4. **Status.** Aligned on the owner; also aligned when a TOFU or MOFU search lands on an
    article of the same theme, or on a page of the theme more specific than the owner;
@@ -107,6 +108,12 @@ _UTILITY: Final = frozenset({"legal", "careers", "contact", "about", "form"})
 _UTILITY_URL: Final = re.compile(
     r"/(author|authors|tag|tags|sitemap|search|page/\d+|login|account|cart|checkout)(/|$|\?)"
 )
+_LIST_OR_FILE: Final = re.compile(
+    r"/(tags?|archives?|authors?|search|page/\d+)(/|$|\?)"
+    r"|/(blog|news|insights?|articles?|resources)/(.*/)?categor(y|ies)(/|$)"
+    r"|\.(pdf|docx?|xlsx?|pptx?|csv|zip)$"
+)
+"""Addresses that list other pages, and files: they cannot own a search."""
 _ARTICLE_URL: Final = re.compile(
     r"/(blog|news|insights?|articles?|resources|podcasts?|guides?|stories|press)(/|$)"
 )
@@ -177,6 +184,8 @@ class _Topics:
         self.page_theme: dict[str, str] = {}
         self.page_types: dict[str, str | None] = {}
         self.pillars: set[str] = set()
+        self.unfit: set[str] = set()
+        """Themes whose main page is a list page or a file."""
         self.urls = list(urls)
         if theme_map is None:
             return
@@ -185,6 +194,9 @@ class _Topics:
             self.labels[t.theme_id] = t.label
             for cov in t.coverage:
                 if cov.website.removeprefix("www.") == website and cov.pillar is not None:
+                    if _LIST_OR_FILE.search(_path(cov.pillar.url)):
+                        self.unfit.add(t.theme_id)
+                        continue
                     self.owner[t.theme_id] = cov.pillar.url
                     self.pillars.add(page_key(cov.pillar.url))
         for p in theme_map.pages:
@@ -320,7 +332,13 @@ def build_plan(
         if model_page is None and topic is None:
             status, why = "unplaced", "no theme matches its words"
         elif owner is None:
-            status, why = "no_page", "the client has no page for this theme yet"
+            status = "no_page"
+            why = (
+                "the theme's main page is a tag page, blog category or file; it cannot own a "
+                "search: choose the page by hand"
+                if topic in topics.unfit
+                else "the client has no page for this theme yet"
+            )
         elif page_key(owner) == page_key(page):
             status = "aligned"
         elif (

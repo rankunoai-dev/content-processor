@@ -11,7 +11,8 @@ import re
 import threading
 from pathlib import Path
 
-from src.modules.content_processor.export.tabular import Cell, Table, write_xlsx
+from src.modules.content_processor.export.tabular import Cell, Table
+from src.modules.report_core import write_workbook
 from src.modules.research.build import estimated_visits
 from src.modules.research.gsc import GscSnapshot
 from src.modules.research.intent import INTENTS
@@ -250,7 +251,7 @@ def write_research_workbook(
 ) -> Path:
     """The snapshot's workbook."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    write_xlsx(path, research_tables(snapshot, moves))
+    write_workbook(path, "research", research_tables(snapshot, moves))
     return path
 
 
@@ -580,5 +581,15 @@ def plan_tables(report: PageReport) -> list[Table]:
 def write_page_workbook(report: PageReport, path: Path) -> Path:
     """The page report's workbook."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    write_xlsx(path, [*plan_tables(report), *page_tables(report)])
+    missing: dict[str, str] = {}
+    if report.gsc_imported_at is None:
+        missing["gsc"] = (
+            f"there is no Google Search Console data for {report.website}; pull it or import an "
+            "export in the Research tab"
+        )
+    if report.research_snapshot_id is None:
+        missing["semrush"] = (
+            "there is no Semrush data; pull it or import an export in the Research tab"
+        )
+    write_workbook(path, "pages", [*plan_tables(report), *page_tables(report)], missing)
     return path
