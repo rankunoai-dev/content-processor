@@ -62,6 +62,8 @@ _ADMIN_PATHS: Final = (
 )
 # Saving or removing a platform connection is admin work; listing them (GET) is viewer work.
 _ADMIN_WRITES: Final = re.compile(r"^/api/connections(/.*)?$")
+# Downloading what a screen shows: a POST only to carry the tables; it changes nothing.
+_VIEW_DOWNLOAD: Final = re.compile(r"^/api/exports/view\.[a-z]+$")
 _PUBLIC: Final = {("GET", "/api/auth/me"), ("POST", "/api/auth/login")}
 _SIGNED_IN: Final = {("POST", "/api/auth/logout"), ("POST", "/api/auth/password")}
 
@@ -77,7 +79,7 @@ def required_role(method: str, path: str) -> Need:
         return "admin"
     if verb != "GET" and _ADMIN_WRITES.match(path):
         return "admin"
-    if verb == "GET" or path == "/api/mcp/call":
+    if verb == "GET" or path == "/api/mcp/call" or _VIEW_DOWNLOAD.match(path):
         return "viewer"
     if any(p.match(path) for p in REVIEW_PATHS):
         return "reviewer"

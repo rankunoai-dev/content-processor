@@ -1,4 +1,6 @@
-import { Card, Space, Statistic, Table, Typography } from 'antd';
+import { Card, Space, Statistic, Typography } from 'antd';
+import { DownloadBar } from '../components/DataDownload';
+import { DataTable } from '../components/DataTable';
 import { type LinkAudit, type LinkAuditRow, useLinkAudit } from '../api/links';
 import { QueryState } from '../components/QueryState';
 import { LINKS } from '../vocabulary';
@@ -34,7 +36,9 @@ function AuditBody({ audit }: { audit: LinkAudit }) {
       <UrlList title={LINKS.orphans} urls={audit.orphans} />
       <UrlList title={LINKS.nearOrphans} urls={audit.near_orphans} />
       <Typography.Text strong>{LINKS.top}</Typography.Text>
-      <Table<LinkAuditRow>
+      <DataTable<LinkAuditRow>
+        name={LINKS.top}
+        allRows={async () => audit.top_by_pagerank}
         size="small"
         rowKey="url"
         pagination={false}
@@ -58,6 +62,7 @@ function UrlList({ title, urls }: { title: string; urls: string[] }) {
       <Typography.Text strong>
         {title} ({urls.length})
       </Typography.Text>
+      <DownloadBar name={title} rows={urls.map((url) => ({ url }))} columns={[{ title: LINKS.page, dataIndex: 'url' }]} />
       <ul style={{ margin: '4px 0 0 16px', fontSize: 13 }}>
         {shown.map((u) => (
           <li key={u}>

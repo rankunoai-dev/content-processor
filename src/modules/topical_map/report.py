@@ -11,7 +11,7 @@ from collections import Counter, defaultdict
 from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 
-from src.modules.content_processor.export.tabular import Cell, Table
+from src.modules.content_processor.export.tabular import Cell, Table, url_list
 from src.modules.topical_map.models import (
     CoverageRow,
     Keyword,
@@ -295,7 +295,11 @@ def _missing_pages(found: TopicalMap) -> list[Row]:
     ]
 
 
-def _coverage(found: TopicalMap) -> list[Row]:
+def _coverage(found: TopicalMap, site: Sequence[SitePage]) -> list[Row]:
+    mine: dict[tuple[str, str], list[str]] = defaultdict(list)
+    for p in site:
+        if p.website == "client" and p.theme_id and p.kind != "company":
+            mine[p.theme_id, p.subtheme].append(p.url)
     order = {
         s: i
         for i, s in enumerate((*GAPS, "Ranks poorly", "Covered", "Only the client", "No pages"))
@@ -320,6 +324,7 @@ def _coverage(found: TopicalMap) -> list[Row]:
             "Best competitor's keywords on page one": r.rivals_top10,
             "Why": r.why,
             "Closest client page": r.closest,
+            "Page URLs": url_list(mine[r.theme_id, r.subtheme], "Client URLs"),
             **{f"{n} page (proof)": r.proof.get(n, "") for n in found.competitor_domains.values()},
         }
         for r in rows
@@ -572,7 +577,8 @@ def topical_tables(
         "Product line (L0)": 22, "Theme (L1)": 28, "Sub-theme (L2)": 28, "Page (L3)": 36,
         "Keyword": 38, "Client URL": 58, "Client URL is": 32, "Client position": 16,
         "Why": 70, "Notes": 60,
-        "What belongs here": 80, "Closest client page": 58, "Heading (H1)": 40, "URL": 70,
+        "What belongs here": 80, "Closest client page": 58, "Page URLs": 58,
+        "Heading (H1)": 40, "URL": 70,
         "Title": 60, "New URL (if to build)": 40, "Breadcrumb": 60, "Primary keyword": 32,
         "Also targets": 60, "Competitor URL": 58, "SEO reason": 70, "Business reason": 70,
         "Content focus": 70, "Why now": 60, "Check": 44, "Why it was set aside": 46,
@@ -630,7 +636,7 @@ def topical_tables(
     ]
     tables = [
         _table("Theme structure", _structure(found), wide, status),
-        _table("Coverage gaps", _coverage(found), wide, status),
+        _table("Coverage gaps", _coverage(found, site), wide, status),
         _table("Missing pages", _missing_pages(found), wide),
         _table("Page plan", [_page_row(p) for p in found.pages], wide),
         _table("Competitors ahead", ahead, wide),

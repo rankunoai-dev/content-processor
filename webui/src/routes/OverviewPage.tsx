@@ -1,5 +1,6 @@
 import { RightOutlined } from '@ant-design/icons';
 import { Card, Col, Empty, List, Progress, Row, Space, Statistic, Tag, Typography } from 'antd';
+import { DownloadBar } from '../components/DataDownload';
 import { Link, useParams } from 'react-router-dom';
 import { Cell, Pie, PieChart, ResponsiveContainer, Tooltip as ChartTooltip } from 'recharts';
 import type { Count, Overview } from '../api/types';
@@ -8,6 +9,8 @@ import { QueryState } from '../components/QueryState';
 import { HelpTip, PageHeading, TechName } from '../components/bits';
 import { pagesHref } from '../state/viewParams';
 import {
+  DATA_NAMES,
+  DATA_COLUMNS,
   BADGE_ORDER,
   OVERVIEW,
   STOP_REASONS,
@@ -70,6 +73,15 @@ function StatusDonut({ data }: { data: Overview }) {
   );
   return (
     <Card title={OVERVIEW.donutTitle} className="panel-card">
+      <DownloadBar
+        quiet
+        name={OVERVIEW.donutTitle}
+        rows={slices}
+        columns={[
+          { title: DATA_COLUMNS.status, dataIndex: 'name' },
+          { title: DATA_NAMES.runPages, dataIndex: 'value' },
+        ]}
+      />
       {slices.length === 0 ? (
         <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} />
       ) : (
@@ -109,6 +121,16 @@ function TopReasons({ run, data }: { run: string; data: Overview }) {
   const max = Math.max(1, ...data.issues.map((i) => i.pages));
   return (
     <Card title={OVERVIEW.topReasons} className="panel-card">
+      <DownloadBar
+        quiet
+        name={OVERVIEW.topReasons}
+        rows={data.issues}
+        columns={[
+          { title: DATA_COLUMNS.reason, download: (i) => issueInfo(i.key).title },
+          { title: DATA_NAMES.runPages, dataIndex: 'pages' },
+          { title: DATA_COLUMNS.todo, download: (i) => issueInfo(i.key).todo },
+        ]}
+      />
       {data.issues.length === 0 ? (
         <Empty image={Empty.PRESENTED_IMAGE_SIMPLE} description={OVERVIEW.topReasonsEmpty} />
       ) : (
@@ -169,6 +191,15 @@ function CountList({
       className="panel-card"
       size="small"
     >
+      <DownloadBar
+        quiet
+        name={title}
+        rows={counts}
+        columns={[
+          { title, download: (c) => label(c.value) },
+          { title: DATA_NAMES.runPages, dataIndex: 'count' },
+        ]}
+      />
       {counts.length === 0 ? (
         <Typography.Text type="secondary">—</Typography.Text>
       ) : (

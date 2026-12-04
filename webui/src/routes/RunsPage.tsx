@@ -1,12 +1,13 @@
 import { CalendarOutlined, GlobalOutlined, RightOutlined, WarningOutlined } from '@ant-design/icons';
 import { Badge, Card, Col, Empty, Progress, Row, Space, Tag, Typography } from 'antd';
+import { DownloadBar } from '../components/DataDownload';
 import { Link } from 'react-router-dom';
 import type { RunSummary } from '../api/types';
 import { useRuns } from '../api/queries';
 import { QueryState } from '../components/QueryState';
 import { StatusBar, StatusLegend } from '../components/StatusBar';
 import { PageHeading, TechName } from '../components/bits';
-import { RUNS, formatDate } from '../vocabulary';
+import { DATA_NAMES, DATA_COLUMNS, RUNS, formatDate } from '../vocabulary';
 
 function dateRange(run: RunSummary): string {
   const from = formatDate(run.captured_from);
@@ -103,6 +104,20 @@ export default function RunsPage() {
               }
             />
           ) : (
+            <>
+            <DownloadBar
+              quiet
+              name={RUNS.title}
+              rows={data.runs}
+              columns={[
+                { title: DATA_COLUMNS.name, dataIndex: 'name' },
+                { title: DATA_COLUMNS.website, download: (r) => r.hosts.join(', ') },
+                { title: DATA_COLUMNS.date, download: dateRange },
+                { title: DATA_NAMES.runPages, dataIndex: 'page_count' },
+                { title: DATA_COLUMNS.fullyCaptured, dataIndex: 'fully_captured_pct' },
+                { title: DATA_COLUMNS.issues, dataIndex: 'issue_count' },
+              ]}
+            />
             <Row gutter={[16, 16]}>
               {data.runs.map((run) => (
                 <Col key={run.name} xs={24} lg={12} xxl={8}>
@@ -110,6 +125,7 @@ export default function RunsPage() {
                 </Col>
               ))}
             </Row>
+            </>
           )
         }
       </QueryState>

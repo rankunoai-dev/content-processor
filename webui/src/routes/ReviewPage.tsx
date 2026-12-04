@@ -1,4 +1,5 @@
-import { Button, Card, Input, Popover, Select, Space, Table, Tooltip, Typography } from 'antd';
+import { Button, Card, Input, Popover, Select, Space, Tooltip, Typography } from 'antd';
+import { DataTable } from '../components/DataTable';
 import { useState } from 'react';
 import { useParams } from 'react-router-dom';
 import type { ReviewItem, ReviewResponse } from '../api/types';
@@ -8,7 +9,7 @@ import { QueryState } from '../components/QueryState';
 import { PageHeading, PageLink, ReportSourceNote, StatusTag, TechName } from '../components/bits';
 import { usePreferences } from '../state/preferences';
 import { useDecisionSaver } from '../state/useDecisionSaver';
-import { PAGES, REVIEW, REVIEW_ACTIONS, SAVING, headlineIssue, issueInfo } from '../vocabulary';
+import { DATA_NAMES, PAGES, REVIEW, REVIEW_ACTIONS, SAVING, headlineIssue, issueInfo } from '../vocabulary';
 
 function ReviewDecision({ run, item }: { run: string; item: ReviewItem }) {
   const { save, saving, canSave } = useDecisionSaver(run);
@@ -97,7 +98,8 @@ export default function ReviewPage() {
           <Space direction="vertical" size={12} style={{ width: '100%' }}>
             <ReportSourceNote source={data.source} generatedAt={data.generated_at} stale={data.stale} />
             <Card size="small" className="table-card">
-              <Table<ReviewItem>
+              <DataTable<ReviewItem>
+                name={DATA_NAMES.reviewPages}
                 size={density}
                 rowKey="url"
                 dataSource={data.items}
@@ -114,6 +116,7 @@ export default function ReviewPage() {
                   {
                     key: 'issue',
                     title: REVIEW.mainIssue,
+                    download: (r) => (r.issue_keys.length ? r.issue_keys : r.gap_types).map((k) => issueInfo(k).title).join('; '),
                     width: 260,
                     render: (_, r) => {
                       const keys = r.issue_keys.length ? r.issue_keys : r.gap_types;
@@ -150,6 +153,8 @@ export default function ReviewPage() {
                   {
                     key: 'decision',
                     title: REVIEW.decision,
+                    download: (r) =>
+                      [REVIEW_ACTIONS[r.operator_action] ?? r.operator_action, r.operator_note].filter(Boolean).join(': ') || null,
                     width: 240,
                     render: (_, r) => <ReviewDecision run={runId} item={r} />,
                   },

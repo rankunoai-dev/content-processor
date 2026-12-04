@@ -18,6 +18,7 @@ import {
   type TopicalSource,
   type TopicalTheme,
 } from '../api/topical';
+import { DataTable } from '../components/DataTable';
 import { Countdown } from '../components/Eta';
 import { QueryState } from '../components/QueryState';
 import { TOPICAL } from '../vocabulary';
@@ -158,7 +159,8 @@ function Coverage({ rows }: { rows: TopicalCoverage[] }) {
   return (
     <Card size="small" title={TOPICAL.coverageTitle(rows.filter((r) => r.status in GAPS).length)}>
       <Typography.Paragraph type="secondary">{TOPICAL.coverageHelp}</Typography.Paragraph>
-      <Table<TopicalCoverage>
+      <DataTable<TopicalCoverage>
+        name={TOPICAL.coverage}
         rowKey={(r) => `${r.theme_id} ${r.subtheme}`}
         size="small"
         scroll={{ x: 900 }}
@@ -211,7 +213,8 @@ function Plan({ projectId, map }: { projectId: string; map: TopicalMapData }) {
           options={map.themes.themes.map((t) => ({ value: t.theme_id, label: t.name }))}
         />
       </Space>
-      <Table<TopicalPage>
+      <DataTable<TopicalPage>
+        name={TOPICAL.page}
         rowKey="page_id"
         size="small"
         scroll={{ x: 1000 }}

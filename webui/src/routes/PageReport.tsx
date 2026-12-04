@@ -4,7 +4,8 @@
  * Search Console CTR, unlinked and unranked pages).
  */
 import { CloudDownloadOutlined, DownloadOutlined, UploadOutlined } from '@ant-design/icons';
-import { Alert, App as AntApp, Button, Card, Input, Select, Space, Table, Tabs, Tag, Typography, Upload } from 'antd';
+import { Alert, App as AntApp, Button, Card, Input, Select, Space, Tabs, Tag, Typography, Upload } from 'antd';
+import { DataTable } from '../components/DataTable';
 import { useMemo, useState } from 'react';
 import type { Project } from '../api/projects';
 import {
@@ -23,7 +24,7 @@ import {
   type PageRow,
 } from '../api/research';
 import { QueryState } from '../components/QueryState';
-import { RESEARCH } from '../vocabulary';
+import { DATA_NAMES, RESEARCH } from '../vocabulary';
 import { ActionEta } from '../components/Eta';
 
 const C = RESEARCH.pageColumns;
@@ -133,9 +134,10 @@ export function GscCard({ project, token }: { project: Project; token: string | 
   );
 }
 
-function PagesTable({ rows }: { rows: PageRow[] }) {
+function PagesTable({ name, rows }: { name: string; rows: PageRow[] }) {
   return (
-    <Table<PageRow>
+    <DataTable<PageRow>
+      name={name}
       rowKey="url"
       size="small"
       scroll={{ x: 1100 }}
@@ -220,7 +222,8 @@ function ReportTabs({ report }: { report: PageReport }) {
                         plan.alignment.filter((a) => a.status === 'needs_work').length,
                       )}
                     </Typography.Text>
-                    <Table<ConsolidationPair>
+                    <DataTable<ConsolidationPair>
+                      name={DATA_NAMES.consolidation}
                       rowKey="group"
                       size="small"
                       pagination={{ pageSize: 10, hideOnSinglePage: true }}
@@ -269,7 +272,8 @@ function ReportTabs({ report }: { report: PageReport }) {
                 key: 'alignment',
                 label: tab(RESEARCH.alignmentTab, plan.alignment.length),
                 children: (
-                  <Table<PageAlignment>
+                  <DataTable<PageAlignment>
+                    name={DATA_NAMES.alignment}
                     rowKey="url"
                     size="small"
                     pagination={{ pageSize: 15, hideOnSinglePage: true }}
@@ -293,13 +297,14 @@ function ReportTabs({ report }: { report: PageReport }) {
         {
           key: 'pages',
           label: tab(RESEARCH.pagesTabs.pages, ranking.length),
-          children: <PagesTable rows={ranking.length > 0 ? ranking : report.pages} />,
+          children: <PagesTable name={RESEARCH.pagesTabs.pages} rows={ranking.length > 0 ? ranking : report.pages} />,
         },
         {
           key: 'cannibalisation',
           label: tab(RESEARCH.pagesTabs.cannibalisation, report.cannibalisation.length),
           children: (
-            <Table<Cannibalisation>
+            <DataTable<Cannibalisation>
+              name={RESEARCH.pagesTabs.cannibalisation}
               rowKey={(c) => `${c.source}:${c.keyword}`}
               size="small"
               pagination={{ pageSize: 15, hideOnSinglePage: true }}
@@ -326,13 +331,14 @@ function ReportTabs({ report }: { report: PageReport }) {
         {
           key: 'stuck',
           label: tab(RESEARCH.pagesTabs.stuck, stuck.length),
-          children: <PagesTable rows={stuck} />,
+          children: <PagesTable name={RESEARCH.pagesTabs.stuck} rows={stuck} />,
         },
         {
           key: 'links',
           label: tab(RESEARCH.pagesTabs.links, report.link_suggestions.length),
           children: (
-            <Table<LinkSuggestion>
+            <DataTable<LinkSuggestion>
+              name={RESEARCH.pagesTabs.links}
               rowKey={(s) => `${s.source_url}>${s.target_url}`}
               size="small"
               pagination={{ pageSize: 15, hideOnSinglePage: true }}
@@ -350,7 +356,8 @@ function ReportTabs({ report }: { report: PageReport }) {
           key: 'ctr',
           label: tab(RESEARCH.pagesTabs.ctr, report.ctr_opportunities.length),
           children: (
-            <Table<CtrOpportunity>
+            <DataTable<CtrOpportunity>
+              name={RESEARCH.pagesTabs.ctr}
               rowKey={(o) => `${o.kind}:${o.label}`}
               size="small"
               pagination={{ pageSize: 15, hideOnSinglePage: true }}
@@ -380,9 +387,9 @@ function ReportTabs({ report }: { report: PageReport }) {
           children: (
             <Space direction="vertical" style={{ width: '100%' }}>
               <Typography.Text strong>{`${RESEARCH.unlinkedTitle} (${report.orphans.length})`}</Typography.Text>
-              <UrlList urls={report.orphans} />
+              <UrlList name={RESEARCH.unlinkedTitle} urls={report.orphans} />
               <Typography.Text strong>{`${RESEARCH.unrankedTitle} (${report.zero_traffic.length})`}</Typography.Text>
-              <UrlList urls={report.zero_traffic} />
+              <UrlList name={RESEARCH.unrankedTitle} urls={report.zero_traffic} />
             </Space>
           ),
         },
@@ -391,10 +398,11 @@ function ReportTabs({ report }: { report: PageReport }) {
   );
 }
 
-function UrlList({ urls }: { urls: string[] }) {
+function UrlList({ name, urls }: { name: string; urls: string[] }) {
   if (urls.length === 0) return <Typography.Text type="secondary">{RESEARCH.noneHere}</Typography.Text>;
   return (
-    <Table<{ url: string }>
+    <DataTable<{ url: string }>
+      name={name}
       rowKey="url"
       size="small"
       showHeader={false}

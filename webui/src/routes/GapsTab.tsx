@@ -17,13 +17,14 @@ import {
   Tooltip,
   Typography,
 } from 'antd';
+import { DownloadBar } from '../components/DataDownload';
 import { useState } from 'react';
 import { useBuildGaps, useGaps, useSetStatus, type Finding, type FindingStatus, type GapReport } from '../api/gaps';
 import type { Project } from '../api/projects';
 import { DownloadMenu } from '../components/DownloadMenu';
 import { GapSettingsCard } from './GapSettingsCard';
 import { QueryState } from '../components/QueryState';
-import { GAP_SETTINGS, GAPS } from '../vocabulary';
+import { DATA_NAMES, DATA_COLUMNS, GAP_SETTINGS, GAPS } from '../vocabulary';
 import { ActionEta } from '../components/Eta';
 
 const STATUSES: FindingStatus[] = ['open', 'accepted', 'done', 'dismissed'];
@@ -129,12 +130,34 @@ function ReportView({ report, project, token }: { report: GapReport; project: Pr
         {shown.length === 0 ? (
           <Typography.Text type="secondary">{GAPS.none}</Typography.Text>
         ) : (
+          <>
+          <DownloadBar
+            name={DATA_NAMES.findings}
+            rows={shown}
+            columns={[
+              { title: GAPS.priority, dataIndex: 'priority' },
+              { title: DATA_COLUMNS.severity, download: (f) => GAPS.severity[f.severity] },
+              { title: GAPS.kind, download: (f) => GAPS.kinds[f.kind] ?? f.kind },
+              { title: DATA_COLUMNS.title, dataIndex: 'title' },
+              { title: DATA_COLUMNS.detail, dataIndex: 'detail' },
+              { title: GAPS.action, dataIndex: 'action' },
+              { title: DATA_COLUMNS.theme, dataIndex: 'theme' },
+              { title: DATA_COLUMNS.searches, dataIndex: 'demand' },
+              {
+                title: GAPS.evidence,
+                download: (f) => f.evidence.map((e) => [e.label, e.url, e.website].filter(Boolean).join(', ')).join('; '),
+              },
+              { title: GAPS.status, download: (f) => GAPS.statuses[f.status] },
+              { title: DATA_COLUMNS.note, dataIndex: 'note' },
+            ]}
+          />
           <List
             size="small"
             dataSource={shown}
             pagination={{ pageSize: 20, hideOnSinglePage: true }}
             renderItem={(f) => <FindingItem finding={f} project={project} token={token} />}
           />
+          </>
         )}
       </Card>
       {report.resolved.length > 0 ? (

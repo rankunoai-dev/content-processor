@@ -2,7 +2,8 @@
  * The shared scrape queue: what is being scraped now, who waits and in which order,
  * and whose turn came. One scrape runs at a time for every project and person.
  */
-import { Card, Empty, Progress, Space, Table, Tag, Typography } from 'antd';
+import { Card, Empty, Progress, Space, Tag, Typography } from 'antd';
+import { DataTable } from '../components/DataTable';
 import { Link } from 'react-router-dom';
 import { useSharedQueue, type QueueItem } from '../api/projects';
 import { QueryState } from '../components/QueryState';
@@ -64,7 +65,8 @@ export default function QueuePage() {
             </Card>
             {data.total_label ? <EtaLine plain label={ETA.queueTotal(data.total_label)} /> : null}
             <Card title={`${QUEUE.waiting} (${data.waiting.length})`}>
-              <Table
+              <DataTable
+                name={QUEUE.waiting}
                 rowKey={(i: QueueItem) => i.run.run_id}
                 size="small"
                 pagination={false}
@@ -88,7 +90,8 @@ export default function QueuePage() {
             </Card>
             {data.ready.length > 0 ? (
               <Card title={QUEUE.ready}>
-                <Table
+                <DataTable
+                  name={QUEUE.ready}
                   rowKey={(i: QueueItem) => i.run.run_id}
                   size="small"
                   pagination={false}

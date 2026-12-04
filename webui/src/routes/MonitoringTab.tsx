@@ -16,11 +16,12 @@ import {
   Select,
   Space,
   Switch,
-  Table,
-  Tag,
+    Tag,
   Tooltip,
   Typography,
 } from 'antd';
+import { DownloadBar } from '../components/DataDownload';
+import { DataTable } from '../components/DataTable';
 import { useEffect } from 'react';
 import {
   splitAddresses,
@@ -41,7 +42,7 @@ import type { Project } from '../api/projects';
 import { DownloadMenu } from '../components/DownloadMenu';
 import { RecrawlCard } from './RecrawlCard';
 import { QueryState } from '../components/QueryState';
-import { MONITORING, RECRAWL, THEMES } from '../vocabulary';
+import { DATA_COLUMNS, DATA_NAMES, MONITORING, RECRAWL, THEMES } from '../vocabulary';
 import { ActionEta } from '../components/Eta';
 
 const RESCRAPE_DAYS = [0, 1, 3, 7, 14, 30];
@@ -224,7 +225,8 @@ function SignalsCard({ check }: { check: MonitorCheck }) {
         {s.rankings.length === 0 ? (
           <Typography.Text type="secondary">{MONITORING.noRankMoves}</Typography.Text>
         ) : (
-          <Table<RankSignal>
+          <DataTable<RankSignal>
+            name={DATA_NAMES.rankings}
             scroll={{ x: true }}
             rowKey={(r) => `${r.website}|${r.keyword}`}
             size="small"
@@ -292,6 +294,16 @@ function CheckView({ check }: { check: MonitorCheck }) {
         {check.alerts.length === 0 ? (
           <Typography.Text type="secondary">{MONITORING.noAlerts}</Typography.Text>
         ) : (
+          <>
+          <DownloadBar
+            name={MONITORING.alerts}
+            rows={check.alerts}
+            columns={[
+              { title: DATA_COLUMNS.severity, download: (a) => MONITORING.severity[a.severity] },
+              { title: DATA_COLUMNS.title, dataIndex: 'title' },
+              { title: DATA_COLUMNS.detail, dataIndex: 'detail' },
+            ]}
+          />
           <List
             size="small"
             dataSource={check.alerts}
@@ -307,10 +319,12 @@ function CheckView({ check }: { check: MonitorCheck }) {
               </List.Item>
             )}
           />
+          </>
         )}
       </Card>
       <SignalsCard check={check} />
-      <Table<SiteDiff>
+      <DataTable<SiteDiff>
+        name={DATA_NAMES.checkedWebsites}
         scroll={{ x: true }}
         rowKey="website"
         size="small"
@@ -335,7 +349,8 @@ function CheckView({ check }: { check: MonitorCheck }) {
         {moved.length === 0 ? (
           <Typography.Text type="secondary">{MONITORING.noDrift}</Typography.Text>
         ) : (
-          <Table<ThemeDrift>
+          <DataTable<ThemeDrift>
+            name={MONITORING.drift}
             scroll={{ x: true }}
             rowKey="theme_id"
             size="small"

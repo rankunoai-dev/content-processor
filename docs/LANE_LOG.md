@@ -1538,3 +1538,19 @@ git worktree add ../content-processor-lane4 -b lane/L4-verify
 - **New issue codes:** `structured_data_dates`, `description_other_language` (also read from stored inventories by `late_issues`).
 - **Audited and fine:** run bundle, duplication, similarity, contradictions, page report, research, backlinks.
 - **Open contract requests:** none.
+
+## [2026-12-03] Download what a screen shows, on every screen (`feat/download-everything`)
+
+- **Branch / worktree:** `feat/download-everything` at `../content-processor-dlall`, from main `a300b93`.
+- **Why (user):** everything shown in any module must download as CSV, Excel or PDF.
+- **What landed:** `POST /api/exports/view.{fmt}` (`src/modules/reports/view.py`; same writers as the module reports, 20 MB body cap, viewer role, long cells split for Excel). UI: `components/sheets.ts` (cells read back as the text shown; numbers and percentages typed; addresses in their own column), `DataTable` (antd `Table` + download; `allRows` for server-paged tables, `nested` for tables inside opened rows), `DownloadBar` for lists and cards, `ScreenDownload` in the header. **New tables should use `DataTable`**; a component with hooks inside a cell needs `readAs` or the column's `download`.
+- **Left as plain tables:** accounts, connections, lists of report files.
+- **Checked:** GEP's project tabs in a real browser against the running app's data (7,273 addresses, 665 keywords, Excel / CSV / PDF).
+- **Open contract requests:** none.
+
+## 2026-12-04 fix/page-wrappers (pages whose text was filed as a menu)
+
+- **Branch / worktree:** `fix/page-wrappers` at `../content-processor-wrappers`.
+- **Why:** Drupal wraps every page in `dialog-off-canvas-main-canvas`; `adapters/regions.py` read it as a hamburger menu, so 92% of gep.com's pages kept no main text and 1,557 looked like copies of each other.
+- **What landed:** the wrapper is ignored and a `<main>` is never part of a menu; CLI `relabel` corrects saved records from their saved HTML into a new file; a redirect to a page no longer takes the page out of the search (`indexing.load_run`, `playground.stamps`).
+- **After it:** run `relabel`, then `stamp`, `catalog`, `index`, `inventory` for each affected website. Sampled: gep.com all pages, John Hancock none.

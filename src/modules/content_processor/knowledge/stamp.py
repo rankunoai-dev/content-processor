@@ -681,7 +681,16 @@ def _mark_duplicates(collected: _Pass1) -> None:
     for members in groups.values():
         if len(members) < 2:
             continue
-        keep = min(members, key=lambda i: (i in points, -named[i], len(lites[i].url), lites[i].url))
+        keep = min(
+            members,
+            key=lambda i: (
+                i in points,
+                -named[i],
+                len(lites[i].url),
+                lites[i].url,
+                lites[i].requested_url != lites[i].url,  # the page itself, not a redirect to it
+            ),
+        )
         for i in members:
             if i != keep:
                 lites[i].duplicate_of = lites[keep].url

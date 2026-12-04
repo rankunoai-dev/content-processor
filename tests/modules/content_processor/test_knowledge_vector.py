@@ -764,6 +764,13 @@ def test_load_run_and_label_review(tmp_path: Path) -> None:
     _write_run(tmp_path / "bare", catalog=False, structured=False)
     assert load_run(tmp_path / "bare", "jh").catalog is None
 
+    # a redirect to a page is stored as its copy, with the page's own key: the page stays
+    page = run.stamps["pg-term"]
+    copy = page.model_copy(update={"knowledge_eligible": False, "duplicate_of": page.url})
+    with (tmp_path / "jh.stamps.jsonl").open("a", encoding="utf-8") as out:
+        out.write(copy.model_dump_json() + "\n")
+    assert load_run(tmp_path, "jh").stamps["pg-term"].knowledge_eligible
+
     labels = Labeller(STAMPS, CATALOG).label(CHUNKS)
     files = write_label_review(labels, CHUNKS, tmp_path / "out", "jh")
     lines = Path(files["labels"]).read_text(encoding="utf-8").splitlines()

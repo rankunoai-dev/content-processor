@@ -1,8 +1,9 @@
-import { Alert, Card, Space, Statistic, Table, Tag, Typography } from 'antd';
+import { Alert, Card, Space, Statistic, Tag, Typography } from 'antd';
+import { DataTable } from '../components/DataTable';
 import { Link } from 'react-router-dom';
 import { type PortfolioProject, usePortfolio } from '../api/portfolio';
 import { QueryState } from '../components/QueryState';
-import { PORTFOLIO, formatDate } from '../vocabulary';
+import { DATA_NAMES, PORTFOLIO, formatDate } from '../vocabulary';
 
 /** Portfolio (directors): every project's urgent gaps, high alerts and last scrape. */
 export function PortfolioPage() {
@@ -23,7 +24,8 @@ export function PortfolioPage() {
                 <Statistic title={PORTFOLIO.projects} value={p.projects.length} />
               </Space>
               <Card size="small">
-                <Table<PortfolioProject>
+                <DataTable<PortfolioProject>
+                  name={DATA_NAMES.portfolio}
                   size="small"
                   rowKey="project_id"
                   pagination={false}

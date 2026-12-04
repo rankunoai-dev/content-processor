@@ -4,7 +4,8 @@
  * leaky pages, decays, calls to action nobody completes, AI referrals and edits.
  */
 import { CloudDownloadOutlined, DownloadOutlined, UploadOutlined } from '@ant-design/icons';
-import { Alert, App as AntApp, Button, Card, Input, Space, Table, Tabs, Typography, Upload } from 'antd';
+import { Alert, App as AntApp, Button, Card, Input, Space, Tabs, Typography, Upload } from 'antd';
+import { DataTable } from '../components/DataTable';
 import { useState } from 'react';
 import {
   analyticsApi,
@@ -34,7 +35,8 @@ function Url({ url }: { url: string }) {
 
 function Rollup({ rows, label }: { rows: GroupRollup[]; label: string }) {
   return (
-    <Table<GroupRollup>
+    <DataTable<GroupRollup>
+      name={label}
       rowKey="key"
       size="small"
       pagination={{ pageSize: 10, hideOnSinglePage: true }}
@@ -73,7 +75,8 @@ function Report({ report, projectId }: { report: AnalyticsReport; projectId: str
             key: 'leaky',
             label: `${ANALYTICS.tabs.leaky} (${report.leaky.length})`,
             children: (
-              <Table
+              <DataTable
+                name={ANALYTICS.tabs.leaky}
                 rowKey="url"
                 size="small"
                 pagination={{ pageSize: 10, hideOnSinglePage: true }}
@@ -91,7 +94,8 @@ function Report({ report, projectId }: { report: AnalyticsReport; projectId: str
             key: 'decays',
             label: `${ANALYTICS.tabs.decays} (${report.decays.length})`,
             children: (
-              <Table
+              <DataTable
+                name={ANALYTICS.tabs.decays}
                 rowKey={(d) => `${d.metric}${d.url}`}
                 size="small"
                 pagination={{ pageSize: 10, hideOnSinglePage: true }}
@@ -108,7 +112,8 @@ function Report({ report, projectId }: { report: AnalyticsReport; projectId: str
             key: 'ctas',
             label: `${ANALYTICS.tabs.ctas} (${report.cta_gaps.length})`,
             children: (
-              <Table
+              <DataTable
+                name={ANALYTICS.tabs.ctas}
                 rowKey="url"
                 size="small"
                 pagination={{ pageSize: 10, hideOnSinglePage: true }}
@@ -125,7 +130,8 @@ function Report({ report, projectId }: { report: AnalyticsReport; projectId: str
             key: 'ai',
             label: `${ANALYTICS.tabs.ai} (${report.ai_referrals.length})`,
             children: (
-              <Table
+              <DataTable
+                name={ANALYTICS.tabs.ai}
                 rowKey="url"
                 size="small"
                 pagination={{ pageSize: 10, hideOnSinglePage: true }}
@@ -142,7 +148,8 @@ function Report({ report, projectId }: { report: AnalyticsReport; projectId: str
             key: 'edits',
             label: `${ANALYTICS.tabs.edits} (${report.post_edit.length})`,
             children: (
-              <Table
+              <DataTable
+                name={ANALYTICS.tabs.edits}
                 rowKey="url"
                 size="small"
                 pagination={{ pageSize: 10, hideOnSinglePage: true }}

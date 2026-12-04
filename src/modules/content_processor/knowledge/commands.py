@@ -33,6 +33,7 @@ import sys
 import time
 from collections.abc import Callable, Iterator
 from datetime import UTC, datetime
+from itertools import islice
 from pathlib import Path
 from typing import Any
 
@@ -62,7 +63,9 @@ from src.modules.content_processor.knowledge.inventory import (
 from src.modules.content_processor.knowledge.inventory_models import PageInventory
 from src.modules.content_processor.knowledge.inventory_report import write_inventory
 from src.modules.content_processor.knowledge.models import Chunk, PageStamp, SiteStamp
+from src.modules.content_processor.knowledge.relabel import relabel_record
 from src.modules.content_processor.knowledge.stamp import (
+    PROGRESS_EVERY,
     PayloadLoader,
     Stamped,
     StampFiles,
@@ -183,6 +186,39 @@ def stamp_file(
     return write_stamped(
         stamped, lambda: iter_records(records_path), files, run_id=first.run_id, progress=progress
     )
+
+
+def _worker_relabel(line: str) -> tuple[str, int]:
+    record, changed = relabel_record(UrlRecord.model_validate_json(line), _WORKER["load"])
+    return (record.model_dump_json() if changed else line.rstrip("\n")), changed
+
+
+def cmd_relabel(args: argparse.Namespace) -> int:
+    """Write a copy of a run's records with the places of the texts decided again."""
+    source, target = Path(args.records), Path(args.out)
+    if source.resolve() == target.resolve():
+        sys.stderr.write("--out must be another file: the saved records are never overwritten\n")
+        return 2
+    root = Path(args.evidence_root) if args.evidence_root else get_settings().cp_evidence_root
+    workers = args.workers or get_settings().cp_stamp_workers
+    target.parent.mkdir(parents=True, exist_ok=True)
+    pages = changed_pages = 0
+    start = (str(root), args.tenant, "relabel", datetime.now(UTC).isoformat())
+    with (
+        multiprocessing.get_context("spawn").Pool(workers, _worker_start, start) as pool,
+        source.open(encoding="utf-8") as handle,
+        target.open("w", encoding="utf-8", newline="\n") as out,
+    ):
+        while batch := [line for line in islice(handle, workers * 4) if line.strip()]:
+            for text, changed in pool.imap(_worker_relabel, batch):
+                out.write(text + "\n")
+                pages += 1
+                changed_pages += bool(changed)
+                if pages % PROGRESS_EVERY == 0:
+                    sys.stderr.write(f"{pages} pages read, {changed_pages} corrected\n")
+                    sys.stderr.flush()
+    sys.stdout.write(json.dumps({"pages": pages, "corrected": changed_pages}) + "\n")
+    return 0
 
 
 def cmd_stamp(args: argparse.Namespace) -> int:
@@ -430,6 +466,19 @@ def register(subparsers: Any) -> None:
     )
     _add_exit_with_parent(parser)
     parser.set_defaults(func=cmd_stamp)
+
+    again = subparsers.add_parser(
+        "relabel", help="correct where the texts of saved pages sit (menu, main content, ...)"
+    )
+    again.add_argument("--records", required=True, help="UrlRecord JSONL file (kept as it is)")
+    again.add_argument("--out", required=True, help="the corrected copy to write")
+    again.add_argument("--tenant", required=True, help="evidence tenant, e.g. rankuno-dev")
+    again.add_argument(
+        "--evidence-root", default=None, help="evidence store root (default: CP_EVIDENCE_ROOT)"
+    )
+    again.add_argument("--workers", type=int, default=0, help="processes reading pages in parallel")
+    _add_exit_with_parent(again)
+    again.set_defaults(func=cmd_relabel)
 
     cat = subparsers.add_parser("catalog", help="build the site's offering catalog from stamps")
     cat.add_argument("--stamps", required=True, help="<run>.stamps.jsonl written by `stamp`")

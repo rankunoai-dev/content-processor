@@ -1,4 +1,5 @@
 import { Card, Col, Descriptions, Row, Segmented, Select, Space, Tag, Tooltip, Typography } from 'antd';
+import { DownloadBar } from '../components/DataDownload';
 import { useMemo } from 'react';
 import { useParams } from 'react-router-dom';
 import type { Contradiction, ContradictionsResponse, Statement } from '../api/types';
@@ -9,6 +10,7 @@ import { PageHeading, PageLink, ReportSourceNote, StatusTag, TechName } from '..
 import { useDecisionSaver } from '../state/useDecisionSaver';
 import { useViewParams } from '../state/viewParams';
 import {
+  DATA_COLUMNS,
   BUCKETS,
   CONFIDENCE,
   CONTRADICTIONS,
@@ -156,6 +158,20 @@ export default function ContradictionsPage() {
                   ]}
                 />
               </Space>
+              <DownloadBar
+                name={CONTRADICTIONS.title}
+                rows={shown}
+                columns={[
+                  { title: DATA_COLUMNS.group, download: (i) => BUCKETS[i.bucket]?.label ?? humanize(i.bucket) },
+                  { title: CONTRADICTIONS.score, dataIndex: 'contradiction_pct' },
+                  { title: CONTRADICTIONS.statementA, download: (i) => i.a.quote },
+                  { title: DATA_COLUMNS.pageA, download: (i) => i.a.url },
+                  { title: CONTRADICTIONS.statementB, download: (i) => i.b.quote },
+                  { title: DATA_COLUMNS.pageB, download: (i) => i.b.url },
+                  { title: CONTRADICTIONS.confidence, download: (i) => humanize(i.confidence) },
+                  { title: CONTRADICTIONS.decision, download: (i) => (i.reviewer_decision ? humanize(i.reviewer_decision) : null) },
+                ]}
+              />
               {shown.length === 0 ? (
                 <Typography.Text type="secondary">{CONTRADICTIONS.emptyFiltered}</Typography.Text>
               ) : (

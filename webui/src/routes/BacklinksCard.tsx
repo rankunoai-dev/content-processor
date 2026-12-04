@@ -5,7 +5,8 @@
  * pages, and download the workbook.
  */
 import { CloudDownloadOutlined, DownloadOutlined, UploadOutlined } from '@ant-design/icons';
-import { Alert, App as AntApp, Button, Card, Empty, Select, Space, Table, Tag, Typography, Upload } from 'antd';
+import { Alert, App as AntApp, Button, Card, Empty, Select, Space, Tag, Typography, Upload } from 'antd';
+import { DataTable } from '../components/DataTable';
 import { useMemo, useState } from 'react';
 import {
   backlinksApi,
@@ -22,7 +23,7 @@ import {
 } from '../api/backlinks';
 import type { Project } from '../api/projects';
 import { QueryState } from '../components/QueryState';
-import { BACKLINKS } from '../vocabulary';
+import { DATA_NAMES, BACKLINKS } from '../vocabulary';
 import { ActionEta } from '../components/Eta';
 import { useProject } from '../api/projects';
 
@@ -160,7 +161,8 @@ function SnapshotView({ snapshot, projectId }: { snapshot: BacklinkSnapshot; pro
         </Typography.Text>
       </Space>
       {notes.length > 0 ? <Alert type="warning" showIcon message={notes.join(' ')} /> : null}
-      <Table<WebsiteBacklinks>
+      <DataTable<WebsiteBacklinks>
+        name={DATA_NAMES.backlinkWebsites}
         rowKey="website"
         size="small"
         pagination={false}
@@ -199,7 +201,8 @@ function SnapshotView({ snapshot, projectId }: { snapshot: BacklinkSnapshot; pro
           <Typography.Text strong>
             {BACKLINKS.intersectTitle(insights.link_intersect.length, insights.min_competitors)}
           </Typography.Text>
-          <Table<IntersectDomain>
+          <DataTable<IntersectDomain>
+            name={DATA_NAMES.linkOpportunities}
             rowKey="domain"
             size="small"
             pagination={{ pageSize: 10, hideOnSinglePage: true }}
@@ -220,7 +223,8 @@ function SnapshotView({ snapshot, projectId }: { snapshot: BacklinkSnapshot; pro
       {insights.client_top_pages.length > 0 ? (
         <Space direction="vertical" style={{ width: '100%' }}>
           <Typography.Text strong>{BACKLINKS.topPagesTitle}</Typography.Text>
-          <Table<TopPage>
+          <DataTable<TopPage>
+            name={BACKLINKS.topPagesTitle}
             rowKey="url"
             size="small"
             pagination={{ pageSize: 10, hideOnSinglePage: true }}
