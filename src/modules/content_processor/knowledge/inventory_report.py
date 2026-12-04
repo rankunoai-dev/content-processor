@@ -6,7 +6,7 @@ from collections import Counter
 from collections.abc import Sequence
 from pathlib import Path
 
-from src.modules.content_processor.export.tabular import Cell, Table, write_xlsx
+from src.modules.content_processor.export.tabular import Cell, Table, url_list, write_xlsx
 from src.modules.content_processor.knowledge.inventory_models import PageInventory, SeenIn
 
 __all__ = ["inventory_tables", "seen_label", "write_inventory"]
@@ -182,11 +182,13 @@ def inventory_tables(pages: Sequence[PageInventory]) -> list[Table]:
         key=lambda r: (_SEVERITY_ORDER[str(r["Severity"])], str(r["Issue"]), str(r["Page"])),
     )
     affected: Counter[str] = Counter()
+    addresses: dict[str, list[str]] = {}
     items: Counter[str] = Counter()
     meaning: dict[str, tuple[str, str]] = {}
     for p in done:
         for i in p.issues:
             affected[i.code] += 1
+            addresses.setdefault(i.code, []).append(p.url)
             items[i.code] += i.count
             meaning[i.code] = (i.severity, i.message)
     summary: list[dict[str, Cell]] = sorted(
@@ -196,6 +198,7 @@ def inventory_tables(pages: Sequence[PageInventory]) -> list[Table]:
                 "Severity": meaning[code][0],
                 "What it means": meaning[code][1],
                 "Pages affected": n,
+                "Page URLs": url_list(addresses[code], "Issues"),
                 "Share of pages": round(n / len(done), 3) if done else None,
                 "Items": items[code],
             }
@@ -205,7 +208,13 @@ def inventory_tables(pages: Sequence[PageInventory]) -> list[Table]:
     )
     wide = {"Page": 60.0, "Link": 60.0, "Image": 60.0, "Address": 60.0, "What it means": 70.0}
     return [
-        Table("Issue summary", list(summary[0]) if summary else ["Issue"], summary, widths=wide),
+        Table(
+            "Issue summary",
+            list(summary[0]) if summary else ["Issue"],
+            summary,
+            frozenset({"Page URLs"}),
+            {**wide, "Page URLs": 70.0},
+        ),
         Table("Pages", list(page_rows[0]) if page_rows else ["Page"], page_rows, widths=wide),
         Table(
             "Issues",

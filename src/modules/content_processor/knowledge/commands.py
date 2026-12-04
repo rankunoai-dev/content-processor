@@ -54,7 +54,11 @@ from src.modules.content_processor.knowledge.assist import (
 )
 from src.modules.content_processor.knowledge.catalog import build_catalog
 from src.modules.content_processor.knowledge.catalog_report import write_catalog
-from src.modules.content_processor.knowledge.inventory import InventoryResult, inventory_records
+from src.modules.content_processor.knowledge.inventory import (
+    InventoryResult,
+    inventory_records,
+    one_per_page,
+)
 from src.modules.content_processor.knowledge.inventory_models import PageInventory
 from src.modules.content_processor.knowledge.inventory_report import write_inventory
 from src.modules.content_processor.knowledge.models import Chunk, PageStamp, SiteStamp
@@ -359,6 +363,7 @@ def inventory_file(
         ]
     from src.modules.content_processor.knowledge.inventory import _summary
 
+    pages = one_per_page(pages)
     return InventoryResult(pages, _summary(pages))
 
 

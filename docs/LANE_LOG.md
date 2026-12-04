@@ -1509,3 +1509,13 @@ git worktree add ../content-processor-lane4 -b lane/L4-verify
 - **Checked:** John Hancock, 340 passages, all with topics, every other cell equal to bundle `20261202-115516`; about 4 topics a second.
 - **Open contract requests:** none.
 - **Update (same day):** reviewed topics (`TopicCache.review`, model name `reviewed`) win over headings and the model. John Hancock's 340 passages reviewed by Claude and stored in its semantic cache; bundle `20261204-102756` updated.
+
+## [2026-12-04] Addresses behind every count (`feat/affected-urls`)
+
+- **Branch / worktree:** `feat/affected-urls` at `../content-processor-urls`, from main `e2ebc5d`.
+- **Why (user):** reports said "43 pages" without the pages; asked for an audit of every generated report.
+- **What landed:** `analyst/affected.py` (cited `issue` / `theme` / `offering` facts -> their pages, inventory streamed, kept in the run's `affected.json`), `analyst/workbook.py` (`result.xlsx`: Page URLs per row, Affected pages sheet; `url_appendix` for md / docx / pdf), UI button. `tabular.url_list` and the shared **Page URLs** column (Themes, Topics, Theme drift, Template changes, Gaps findings, GA4 rollups, auditor rules, SEO issue summary). Alerts keep every URL (was 20, 10 shown), gap evidence 5,000 (was 15). **New tables that count pages should use `url_list`.**
+- **Fixed:** inventories counted a page once per address that redirects to it (GEP: 384 extra rows, "43 pages" was 37): `one_per_page`.
+- **New issue codes:** `structured_data_dates`, `description_other_language` (also read from stored inventories by `late_issues`).
+- **Audited and fine:** run bundle, duplication, similarity, contradictions, page report, research, backlinks.
+- **Open contract requests:** none.

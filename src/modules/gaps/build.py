@@ -81,7 +81,7 @@ _INFORMATIONAL_SHARE = 0.2  # buyer intent is a small part: priority down
 _MAX_PAGE_FINDINGS = 10
 _WORD = re.compile(r"[a-z0-9]+")
 _STOP = {"and", "for", "the", "of", "with", "our", "your", "services", "service", "solutions"}
-_MAX_EVIDENCE = 15
+_MAX_EVIDENCE = 5_000
 # Menu labels that are navigation or site sections, not offerings
 _NOT_OFFERING = re.compile(
     r"^(next|previous|prev|read|learn|see|view|back|go to|more)\b|"

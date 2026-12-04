@@ -12,7 +12,7 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Final
 
-from src.modules.content_processor.export.tabular import Cell, Table
+from src.modules.content_processor.export.tabular import Cell, Table, url_list
 from src.modules.content_processor.projects.models import ProjectRecord, RunState
 from src.modules.content_processor.projects.store import ProjectStore
 from src.modules.reports.writers import Report
@@ -194,7 +194,7 @@ def _monitoring_history(ctx: Context) -> Report | None:
                     "Website": a.website,
                     "Alert": a.title,
                     "Detail": a.detail,
-                    "Pages": "\n".join(a.urls[:10]),
+                    "Pages": url_list(a.urls),
                     "Check": check.check_id,
                 }
             )

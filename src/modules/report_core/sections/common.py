@@ -8,6 +8,11 @@ from src.modules.report_core.rules import Column
 
 COMMON: Final[dict[str, Column]] = {
     "URL": Column("The page's address.", source=("scrape",)),
+    "Page URLs": Column(
+        "The addresses of the pages the row counts.",
+        "A long list shows the first 25 and names the sheet that has every address.",
+        ("scrape",),
+    ),
     "Title": Column("The page's title tag.", source=("scrape",)),
     "Website": Column("The website the row is about.", source=("person",)),
     "Role": Column("Client or competitor, as set in the project.", source=("person",)),

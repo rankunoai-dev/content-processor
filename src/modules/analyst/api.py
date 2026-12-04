@@ -35,11 +35,13 @@ from pydantic import Field
 from starlette.background import BackgroundTask
 
 from src.core.schemas import StrictModel
+from src.modules.analyst.affected import load_ledger, read_affected
 from src.modules.analyst.desktop import deliverable_text
 from src.modules.analyst.library import CARDS, card
 from src.modules.analyst.models import ActionCard, Backend, Preflight, RunRecord
 from src.modules.analyst.runs import CardRunner
 from src.modules.analyst.tools import TOOLS
+from src.modules.analyst.workbook import card_workbook, url_appendix
 from src.modules.content_processor.projects.security import TokenSigner
 from src.modules.content_processor.projects.store import ProjectNotFoundError
 from src.modules.reports.writers import (
@@ -56,6 +58,7 @@ TokenHeader = Annotated[str | None, Header(alias="X-Project-Token")]
 _MAX_TEXT = 2_000_000
 _EVENT_POLL_S = 0.5
 _EVENT_TIMEOUT_S = 1_800.0
+_EXCEL_MEDIA = "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"
 _WORD_MEDIA = "application/vnd.openxmlformats-officedocument.wordprocessingml.document"
 
 
@@ -296,9 +299,25 @@ def register_analyst_routes(
         else:
             stem = f"{record.card_id}_{run_id}_{name.removesuffix('.md')}"
         raw_text = source.read_text(encoding="utf-8")
+        ledger, problems = {}, {}
+        if (folder / "ledger.json").exists():
+            ledger = load_ledger(folder / "ledger.json")
+            cited = [e for ref, e in ledger.items() if f"[{ref}]" in raw_text]
+            problems = read_affected(folder, cited, runner.playground(record.project_ids))
+        if file_name == "result.xlsx":
+            out = Path(tempfile.mkdtemp(prefix="cp-card-"))
+            book = card_workbook(raw_text, ledger, problems, out / f"{stem}.xlsx")
+            return FileResponse(
+                book,
+                filename=book.name,
+                media_type=_EXCEL_MEDIA,
+                content_disposition_type="attachment",
+                background=BackgroundTask(shutil.rmtree, out, ignore_errors=True),
+            )
         clean_text = (
             _humanize_deliverable(raw_text) if record.files.get("deliverable") == name else raw_text
         )
+        clean_text += url_appendix(raw_text, problems)
         if file_name == "result.md":
             out = Path(tempfile.mkdtemp(prefix="cp-card-"))
             md_path = out / f"{stem}.md"

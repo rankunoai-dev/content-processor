@@ -13,7 +13,7 @@ import threading
 from datetime import UTC, datetime
 from pathlib import Path
 
-from src.modules.content_processor.export.tabular import Cell, Table
+from src.modules.content_processor.export.tabular import Cell, Table, url_list
 from src.modules.gaps.models import FindingStatus, GapReport, GapSettings, StatusEntry
 from src.modules.report_core import write_workbook
 
@@ -156,6 +156,7 @@ def gap_tables(report: GapReport) -> list[Table]:
             "Competitors": ", ".join(f.competitors),
             "Searches/month": f.demand or None,
             "Detail": f.detail,
+            "Page URLs": url_list((e.url or "" for e in f.evidence), "Evidence"),
             "Recommended action": f.action,
             "Based on": f.basis,
             "Status": f.status,
@@ -168,14 +169,14 @@ def gap_tables(report: GapReport) -> list[Table]:
         for f in report.findings
         for e in f.evidence
     ]
-    wrap = frozenset({"Detail", "Recommended action", "Based on"})
+    wrap = frozenset({"Detail", "Page URLs", "Recommended action", "Based on"})
     return [
         Table(
             "Findings",
             list(findings[0]) if findings else ["Finding"],
             findings,
             wrap,
-            {"Finding": 50, "Detail": 60, "Recommended action": 60},
+            {"Finding": 50, "Detail": 60, "Page URLs": 70, "Recommended action": 60},
         ),
         Table(
             "Evidence",

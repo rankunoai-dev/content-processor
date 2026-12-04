@@ -183,6 +183,7 @@ class TemplateChange(StrictModel):
     line: str
     added_on: int = Field(default=0, ge=0, description="Pages it appeared on")
     removed_on: int = Field(default=0, ge=0, description="Pages it disappeared from")
+    urls: list[str] = Field(default_factory=list, description="Those pages")
 
 
 class SiteDiff(StrictModel):

@@ -98,6 +98,7 @@ class GroupRollup(StrictModel):
     key_events: float = 0.0
     revenue: float = 0.0
     search_volume: int | None = Field(default=None, description="Searches a month (research)")
+    urls: list[str] = Field(default_factory=list, description="The pages summed")
 
     @property
     def conversion_rate(self) -> float:
