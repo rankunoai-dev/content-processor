@@ -148,3 +148,23 @@ def test_stamp_keeps_values_already_set():
     block = _block("html_source", ui_region=UiRegion.SNIPPET, extracted_at=earlier)
     (stamped,) = stamp_blocks([block], res)
     assert stamped.ui_region is UiRegion.SNIPPET and stamped.extracted_at == earlier
+
+
+def test_a_wrapper_named_after_a_menu_does_not_hide_the_page() -> None:
+    """Drupal puts the whole page in `dialog-off-canvas-main-canvas` (gep.com: 92% lost)."""
+    page = (
+        b'<html><body><div class="dialog-off-canvas-main-canvas d-flex">'
+        b'<header><div class="mobile-menu"><a href="/a">Menu link</a></div></header>'
+        b'<main role="main"><p>The article text.</p></main><footer><p>Small print</p></footer>'
+        b'</div><div class="offcanvas"><main><p>Page in another wrapper.</p></main>'
+        b"<p>Drawer text</p></div></body></html>"
+    )
+    found = extract_html_source(
+        page, base_url="https://x.example/", evidence_id="e", resource_id="r"
+    )
+    regions = {b.normalized_text: b.ui_region for b in found.blocks}
+    assert regions["The article text."] is UiRegion.MAIN_CONTENT
+    assert regions["Page in another wrapper."] is UiRegion.MAIN_CONTENT
+    assert regions["Menu link"] is UiRegion.HAMBURGER_MENU
+    assert regions["Small print"] is UiRegion.FOOTER
+    assert regions["Drawer text"] is UiRegion.HAMBURGER_MENU

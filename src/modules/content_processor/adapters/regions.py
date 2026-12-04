@@ -76,6 +76,9 @@ _TOKEN_RULES: tuple[tuple[UiRegion, re.Pattern[str]], ...] = (
     (UiRegion.FOOTER, re.compile(r"\bfooter\b|site-?footer|footer-", re.I)),
     (UiRegion.HEADER, re.compile(r"\bheader\b|site-?header|top-?bar|navbar\b", re.I)),
 )
+# Drupal wraps the whole page in this container, to push it aside when a menu opens.
+_PAGE_WRAPPER = re.compile(r"(dialog-)?off-?canvas-main-canvas", re.I)
+_MENUS = frozenset({UiRegion.HAMBURGER_MENU, UiRegion.MEGA_MENU, UiRegion.NAV_MENU})
 _ROLE_RULES: dict[str, UiRegion] = {
     "dialog": UiRegion.MODAL,
     "alertdialog": UiRegion.MODAL,
@@ -143,6 +146,7 @@ def _own_region(tag: str, attrs: dict[str, str | None]) -> UiRegion | None:
     tokens = " ".join(
         str(attrs.get(k) or "") for k in ("id", "class", "data-component", "data-testid")
     )
+    tokens = _PAGE_WRAPPER.sub(" ", tokens)
     if tokens.strip():
         for region, pattern in _TOKEN_RULES:
             if pattern.search(tokens):
@@ -159,6 +163,8 @@ def classify_region(tag: str, attrs: dict[str, str | None], parent: UiRegion) ->
     own = _own_region(tag, attrs)
     if own is None:
         return parent
+    if own is UiRegion.MAIN_CONTENT and parent in _MENUS and tag != "article":
+        return own  # no menu holds the page's <main>: the "menu" is a wrapper of the page
     if parent in _SPECIFIC and own in _GENERIC:
         return parent
     if (
