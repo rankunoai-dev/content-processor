@@ -38,3 +38,13 @@ Thumbs.db
 
 # Paid-tier spend and approval logs (governor/spend.py)
 spend/
+
+# Scraped evidence written by test runs, agent worktrees, parallel coverage, Office lock files
+/evidence_store/
+.claude/worktrees/
+.coverage.*
+~$*
+
+# A separate git repository kept inside this folder (its engine is vendored in
+# src/modules/content_auditor/coie)
+/content-auditor/
