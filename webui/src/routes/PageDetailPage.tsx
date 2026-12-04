@@ -1,5 +1,6 @@
 import { ArrowLeftOutlined } from '@ant-design/icons';
 import { Alert, Badge, Card, Space, Statistic, Tabs, Typography } from 'antd';
+import { DownloadBar } from '../components/DataDownload';
 import { Link, useParams } from 'react-router-dom';
 import type { PageDetail } from '../api/types';
 import { usePage } from '../api/queries';
@@ -7,7 +8,7 @@ import { QueryState } from '../components/QueryState';
 import { StatusTag, UrlLine } from '../components/bits';
 import { usePreferences } from '../state/preferences';
 import { useViewParams, type DetailTab } from '../state/viewParams';
-import { APP, DETAIL, badgeInfo, formatDate, formatLabel, outcomeSentence } from '../vocabulary';
+import { humanize, DATA_COLUMNS, APP, DETAIL, badgeInfo, formatDate, formatLabel, outcomeSentence } from '../vocabulary';
 import { ContentTab } from './detail/ContentTab';
 import { FactsTab } from './detail/FactsTab';
 import { IssuesTab } from './detail/IssuesTab';
@@ -73,6 +74,17 @@ export default function PageDetailPage() {
           return (
             <>
               <Header detail={detail} />
+              {tab === 'content' ? (
+                <DownloadBar
+                  name={DETAIL.tabs.content}
+                  rows={detail.blocks}
+                  columns={[
+                    { title: DATA_COLUMNS.heading, download: (b) => b.heading_path.join(' › ') },
+                    { title: DATA_COLUMNS.text, dataIndex: 'text' },
+                    { title: DATA_COLUMNS.part, download: (b) => (b.region ? humanize(b.region) : null) },
+                  ]}
+                />
+              ) : null}
               <Card className="detail-tabs-card">
                 <Tabs
                   activeKey={tab}

@@ -3,10 +3,11 @@
  * website, and show what the latest lite scan covered.
  */
 import { AimOutlined, ThunderboltOutlined } from '@ant-design/icons';
-import { App as AntApp, Button, Card, Space, Table, Tag, Typography } from 'antd';
+import { App as AntApp, Button, Card, Space, Tag, Typography } from 'antd';
+import { DataTable } from '../components/DataTable';
 import { useLiteScan, useStartLiteScan, type LiteSection } from '../api/lite';
 import type { Project, Site } from '../api/projects';
-import { LITE } from '../vocabulary';
+import { DATA_NAMES, LITE } from '../vocabulary';
 import { ActionEta } from '../components/Eta';
 
 export function LiteScanCard({
@@ -66,7 +67,8 @@ export function LiteScanCard({
               {LITE.latest(new Date(found.created_at).toLocaleString(), found.basis)}
             </Typography.Text>
             {found.sitemap_note ? <Typography.Text type="secondary">{LITE.sitemapNote(found.sitemap_note)}</Typography.Text> : null}
-            <Table<LiteSection>
+            <DataTable<LiteSection>
+              name={DATA_NAMES.sections}
               rowKey="section"
               size="small"
               pagination={{ pageSize: 8, hideOnSinglePage: true }}

@@ -4,7 +4,8 @@
  * with compliance flags, technical warnings, the media-mention upload and the capture.
  */
 import { CloudSyncOutlined, EditOutlined, FileTextOutlined, ThunderboltOutlined, UploadOutlined } from '@ant-design/icons';
-import { Alert, App as AntApp, Button, Card, Drawer, Space, Table, Tag, Typography, Upload } from 'antd';
+import { Alert, App as AntApp, Button, Card, Drawer, Space, Tag, Typography, Upload } from 'antd';
+import { DataTable } from '../components/DataTable';
 import { useState } from 'react';
 import {
   geoPlanApi,
@@ -22,7 +23,7 @@ import {
 import type { Project } from '../api/projects';
 import { Countdown } from '../components/Eta';
 import { QueryState } from '../components/QueryState';
-import { GEO } from '../vocabulary';
+import { DATA_NAMES, GEO } from '../vocabulary';
 
 const TYPE_COLOR: Record<string, string> = {
   fix: 'red',
@@ -55,7 +56,8 @@ function Drafts({ projectId }: { projectId: string }) {
   if (rows.length === 0) return null;
   return (
     <Card size="small" title={GEO.plan.drafts}>
-      <Table<GeoDraft>
+      <DataTable<GeoDraft>
+        name={GEO.plan.drafts}
         rowKey="action"
         size="small"
         pagination={false}
@@ -65,6 +67,7 @@ function Drafts({ projectId }: { projectId: string }) {
           { title: GEO.plan.status, dataIndex: 'status', render: (s: string, d) => `${s}${d.backend ? ` (${d.backend})` : ''}` },
           {
             title: GEO.plan.compliance,
+            download: (d) => d.flags.map((f) => `${f.severity}: ${f.rule}`).join('; ') || null,
             render: (_, d) =>
               d.flags.length === 0 ? (
                 <Typography.Text type="secondary">{d.status === 'finished' ? GEO.plan.noFlags : ''}</Typography.Text>
@@ -209,7 +212,8 @@ export function GeoPlan({ project, token }: { project: Project; token: string | 
                   {GEO.plan.draftClaude(selected.length)}
                 </Button>
               </Space>
-              <Table<GeoAction>
+              <DataTable<GeoAction>
+                name={DATA_NAMES.actions}
                 rowKey="action_id"
                 size="small"
                 dataSource={a.actions}

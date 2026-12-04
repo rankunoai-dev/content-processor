@@ -958,3 +958,10 @@ mark {
   color: var(--brand);
   white-space: nowrap;
 }
+
+/* The "Download" button of a table or list: above it, on the right. */
+.data-download {
+  display: flex;
+  justify-content: flex-end;
+  margin-bottom: 4px;
+}

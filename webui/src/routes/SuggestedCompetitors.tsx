@@ -3,7 +3,8 @@
  * competing with the client, with what shows it; add one to the project or dismiss it.
  */
 import { PlusOutlined, UploadOutlined } from '@ant-design/icons';
-import { App as AntApp, Button, Card, Space, Switch, Table, Tag, Typography, Upload } from 'antd';
+import { App as AntApp, Button, Card, Space, Switch, Tag, Typography, Upload } from 'antd';
+import { DataTable } from '../components/DataTable';
 import { useState } from 'react';
 import {
   useCompetitorBook,
@@ -13,7 +14,7 @@ import {
 } from '../api/research';
 import { DownloadMenu } from '../components/DownloadMenu';
 import { QueryState } from '../components/QueryState';
-import { COMPETITORS } from '../vocabulary';
+import { DATA_NAMES, COMPETITORS } from '../vocabulary';
 import { ActionEta } from '../components/Eta';
 
 type Action = 'add' | 'dismiss' | 'restore';
@@ -121,7 +122,8 @@ export function SuggestedCompetitors({ projectId, token }: { projectId: string; 
                     </Space>
                   ) : null}
                 </Space>
-                <Table<CompetitorSuggestion>
+                <DataTable<CompetitorSuggestion>
+                  name={COMPETITORS.title}
                   rowKey="domain"
                   size="small"
                   scroll={{ x: true }}
@@ -167,6 +169,7 @@ export function SuggestedCompetitors({ projectId, token }: { projectId: string; 
                     },
                     {
                       title: COMPETITORS.columns.action,
+                      download: (s) => DATA_NAMES.competitorStatus[s.status],
                       render: (_v, s) => <Actions s={s} projectId={projectId} token={token} />,
                     },
                   ]}

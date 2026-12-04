@@ -3,51 +3,56 @@
  * carries forward, and why; preview it or recrawl now.
  */
 import { CloudSyncOutlined, EyeOutlined } from '@ant-design/icons';
-import { App as AntApp, Button, Card, Space, Table, Tag, Tooltip, Typography } from 'antd';
+import { App as AntApp, Button, Card, Space, Tag, Tooltip, Typography } from 'antd';
+import { DataTable, type DataColumn } from '../components/DataTable';
+import { nestedSheet } from '../components/sheets';
 import { useMakePlan, useRecrawlPlan, type PageDecision, type SitePlan } from '../api/monitoring';
 import type { Project } from '../api/projects';
 import { DownloadMenu } from '../components/DownloadMenu';
 import { QueryState } from '../components/QueryState';
-import { RECRAWL } from '../vocabulary';
+import { DATA_COLUMNS, DATA_NAMES, RECRAWL } from '../vocabulary';
 import { ActionEta } from '../components/Eta';
+
+const PAGE_COLUMNS: DataColumn<PageDecision>[] = [
+    {
+      title: RECRAWL.columns.page,
+      render: (_v, p) => (
+        <a href={p.url} target="_blank" rel="noreferrer noopener" style={{ overflowWrap: 'anywhere' }}>
+          {p.url}
+        </a>
+      ),
+    },
+    {
+      title: RECRAWL.columns.tier,
+      filters: [
+        { text: RECRAWL.tier.core, value: 'core' },
+        { text: RECRAWL.tier.other, value: 'other' },
+      ],
+      onFilter: (v, p) => p.tier === v,
+      render: (_v, p) => (p.tier === 'core' ? <Tag color="purple">{RECRAWL.tier.core}</Tag> : RECRAWL.tier.other),
+    },
+    {
+      title: RECRAWL.columns.action,
+      filters: [
+        { text: RECRAWL.action.check, value: 'check' },
+        { text: RECRAWL.action.skip, value: 'skip' },
+      ],
+      onFilter: (v, p) => p.action === v,
+      render: (_v, p) => <Tag color={p.action === 'check' ? 'blue' : undefined}>{RECRAWL.action[p.action]}</Tag>,
+    },
+    { title: RECRAWL.columns.why, dataIndex: 'reason' },
+  ];
 
 function Pages({ site }: { site: SitePlan }) {
   return (
-    <Table<PageDecision>
+    <DataTable<PageDecision>
+      name={DATA_NAMES.recrawlPages(site.name)}
       rowKey="url"
       size="small"
       scroll={{ x: true }}
       pagination={{ pageSize: 20, hideOnSinglePage: true }}
       dataSource={site.pages}
-      columns={[
-        {
-          title: RECRAWL.columns.page,
-          render: (_v, p) => (
-            <a href={p.url} target="_blank" rel="noreferrer noopener" style={{ overflowWrap: 'anywhere' }}>
-              {p.url}
-            </a>
-          ),
-        },
-        {
-          title: RECRAWL.columns.tier,
-          filters: [
-            { text: RECRAWL.tier.core, value: 'core' },
-            { text: RECRAWL.tier.other, value: 'other' },
-          ],
-          onFilter: (v, p) => p.tier === v,
-          render: (_v, p) => (p.tier === 'core' ? <Tag color="purple">{RECRAWL.tier.core}</Tag> : RECRAWL.tier.other),
-        },
-        {
-          title: RECRAWL.columns.action,
-          filters: [
-            { text: RECRAWL.action.check, value: 'check' },
-            { text: RECRAWL.action.skip, value: 'skip' },
-          ],
-          onFilter: (v, p) => p.action === v,
-          render: (_v, p) => <Tag color={p.action === 'check' ? 'blue' : undefined}>{RECRAWL.action[p.action]}</Tag>,
-        },
-        { title: RECRAWL.columns.why, dataIndex: 'reason' },
-      ]}
+      columns={PAGE_COLUMNS}
     />
   );
 }
@@ -102,7 +107,17 @@ export function RecrawlCard({ project, token }: { project: Project; token: strin
                 <Typography.Text type="secondary">
                   {RECRAWL.made(new Date(p.created_at).toLocaleString(), p.trigger)}
                 </Typography.Text>
-                <Table<SitePlan>
+                <DataTable<SitePlan>
+                  name={DATA_NAMES.recrawl}
+                  nested={(sites) =>
+                    nestedSheet(
+                      DATA_NAMES.recrawlAll,
+                      sites,
+                      { title: DATA_COLUMNS.website, of: (p) => p.name },
+                      PAGE_COLUMNS,
+                      (p) => p.pages,
+                    )
+                  }
                   rowKey="site_id"
                   size="small"
                   scroll={{ x: true }}

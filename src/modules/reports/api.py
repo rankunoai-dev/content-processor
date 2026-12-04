@@ -3,6 +3,7 @@
 GET /api/projects/{project}/exports                  every report: available or what to do first
 GET /api/projects/{project}/exports/{key}.{format}   one report as xlsx, csv, docx, pdf or json
 GET /api/projects/{project}/exports/all.zip          every available report in every format
+POST /api/exports/view.{format}                      the tables a screen shows (see `view`)
 
 Reports are built on request from the modules' latest saved data, into a temporary
 folder removed once the file is sent. Reading needs no unlock, like the tabs.
@@ -24,6 +25,7 @@ from starlette.background import BackgroundTask
 
 from src.modules.content_processor.projects.store import ProjectNotFoundError, ProjectStore
 from src.modules.reports.catalog import REPORTS, build_report
+from src.modules.reports.view import register_view_route
 from src.modules.reports.writers import (
     FORMATS,
     Format,
@@ -82,6 +84,7 @@ def register_report_routes(
     analyst_text: Callable[[object], str | None] | None = None,
 ) -> None:
     """Add the download routes (before the app's catch-all routes)."""
+    register_view_route(app, offered=formats(), media=_MEDIA)
 
     def project_name(project_id: str) -> str:
         try:
