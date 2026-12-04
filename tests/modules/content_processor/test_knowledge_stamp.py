@@ -603,6 +603,35 @@ def test_cli_stamp_writes_three_files(tmp_path: Path, capsys: pytest.CaptureFixt
     assert site["site_name"] == "Example Life"
 
 
+def test_relabel_corrects_saved_pages_without_touching_the_originals(tmp_path: Path) -> None:
+    """Pages saved while a wrapper was read as a menu get their text back (gep.com)."""
+    html = (
+        b'<html><body><div class="dialog-off-canvas-main-canvas"><nav><a href="/x">Buy</a></nav>'
+        b"<main><p>Buy</p><p>The article.</p></main></div></body></html>"
+    )
+    LocalEvidenceStore(tmp_path / "evidence", "t1").put(html, "text/html")
+    blocks = [
+        blk("res-a", i, t, evidence=sha(html)).model_copy(
+            update={"ui_region": UiRegion.HAMBURGER_MENU, "method": "html_source"}
+        )
+        for i, t in enumerate(["Buy", "Buy", "The article."])
+    ]
+    source, out = tmp_path / "a.records.jsonl", tmp_path / "new" / "a.records.jsonl"
+    line = record("https://example.com/a", blocks=blocks).model_dump_json() + "\n"
+    source.write_text(line, encoding="utf-8")
+    args = ["relabel", "--records", str(source), "--tenant", "t1", "--workers", "1"]
+    args += ["--evidence-root", str(tmp_path / "evidence"), "--out"]
+    assert cli.main([*args, str(source)]) == 2  # never over the saved records
+    assert cli.main([*args, str(out)]) == 0
+    fixed = UrlRecord.model_validate_json(out.read_text(encoding="utf-8"))
+    assert [b.ui_region for b in fixed.blocks] == [
+        UiRegion.NAV_MENU,
+        UiRegion.MAIN_CONTENT,
+        UiRegion.MAIN_CONTENT,
+    ]
+    assert source.read_text(encoding="utf-8") == line
+
+
 def test_cli_stamp_rejects_empty_records(tmp_path: Path) -> None:
     empty = tmp_path / "x.records.jsonl"
     empty.write_text("\n", encoding="utf-8")

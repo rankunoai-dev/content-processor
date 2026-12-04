@@ -281,7 +281,11 @@ class Playground:
                     for line in handle:
                         if line.strip():
                             stamp = PageStamp.model_validate_json(line)
-                            stamps[stamp.url] = stamp
+                            # an address that redirects here is a copy of the page: the
+                            # searchable record speaks for the page
+                            known = stamps.get(stamp.url)
+                            if known is None or stamp.knowledge_eligible:
+                                stamps[stamp.url] = stamp
                             if stamp.final_url:
                                 stamps.setdefault(stamp.final_url, stamp)
             self._stamps[data.website.key] = stamps

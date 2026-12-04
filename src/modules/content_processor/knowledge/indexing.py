@@ -116,7 +116,12 @@ def load_run(folder: Path, run_name: str) -> RunInputs:
             msg = f"{needed}: not found (run `stamp` first)"
             raise FileNotFoundError(msg)
     chunks = [Chunk.model_validate(d) for d in _jsonl(chunks_path)]
-    stamps = {s.page_key: s for s in (PageStamp.model_validate(d) for d in _jsonl(stamps_path))}
+    stamps: dict[str, PageStamp] = {}
+    for stamp in (PageStamp.model_validate(d) for d in _jsonl(stamps_path)):
+        # an address that redirects to a page shares its key and is marked as its copy: it
+        # must not take the page itself out of the search
+        if stamp.page_key not in stamps or stamp.knowledge_eligible:
+            stamps[stamp.page_key] = stamp
     catalog_path = folder / f"{run_name}.catalog.json"
     catalog = (
         Catalog.model_validate_json(catalog_path.read_text(encoding="utf-8"))

@@ -1528,3 +1528,10 @@ git worktree add ../content-processor-lane4 -b lane/L4-verify
 - **Left as plain tables:** accounts, connections, lists of report files.
 - **Checked:** GEP's project tabs in a real browser against the running app's data (7,273 addresses, 665 keywords, Excel / CSV / PDF).
 - **Open contract requests:** none.
+
+## 2026-12-04 fix/page-wrappers (pages whose text was filed as a menu)
+
+- **Branch / worktree:** `fix/page-wrappers` at `../content-processor-wrappers`.
+- **Why:** Drupal wraps every page in `dialog-off-canvas-main-canvas`; `adapters/regions.py` read it as a hamburger menu, so 92% of gep.com's pages kept no main text and 1,557 looked like copies of each other.
+- **What landed:** the wrapper is ignored and a `<main>` is never part of a menu; CLI `relabel` corrects saved records from their saved HTML into a new file; a redirect to a page no longer takes the page out of the search (`indexing.load_run`, `playground.stamps`).
+- **After it:** run `relabel`, then `stamp`, `catalog`, `index`, `inventory` for each affected website. Sampled: gep.com all pages, John Hancock none.
