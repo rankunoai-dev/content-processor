@@ -63,6 +63,7 @@ from src.modules.content_processor.analysis.overlap import (
     r2a_table,
     r2b_table,
 )
+from src.modules.content_processor.analysis.passage_topics import TopicCache, label_passages
 from src.modules.content_processor.analysis.review import (
     FALSE,
     LOW,
@@ -88,6 +89,7 @@ from src.modules.content_processor.analysis.semantic_report import (
     PageSeo,
     SeoContext,
     join_key,
+    listed_pairs,
     semantic_guide,
     semantic_tables,
     wording_duplicates,
@@ -119,6 +121,7 @@ from src.modules.content_processor.export.tabular import (
     write_jsonl,
     write_xlsx,
 )
+from src.modules.content_processor.knowledge.assist import LocalChat, LocalOnlyError
 from src.modules.content_processor.knowledge.embedders import (
     Embedder,
     model_kind,
@@ -426,6 +429,30 @@ def _finished_label(clients: Sequence[ReportSource]) -> str:
     return f"{', '.join(s.site_name for s in clients)}, {when}"
 
 
+def _label_topics(
+    result: SemanticResult, listed: frozenset[frozenset[str]], cache_path: Path
+) -> dict[str, Any]:
+    """Name what the listed passages are about; without a model, from the pages' own words."""
+    settings = get_settings()
+    chat: LocalChat | None = None
+    note = ""
+    if settings.cp_topic_max_calls > 0:
+        try:
+            chat = LocalChat(settings.cp_model_endpoint, settings.cp_topic_model, timeout_s=60.0)
+        except LocalOnlyError as exc:
+            note = str(exc)[:200]
+    cache = TopicCache(cache_path)
+    try:
+        report = label_passages(
+            listed_pairs(result, listed)[0], result.pages, chat, cache, settings.cp_topic_max_calls
+        )
+    finally:
+        cache.close()
+        if chat is not None:
+            chat.close()
+    return {**report.summary(), **({"note": note} if note else {})}
+
+
 def _build_semantic(
     folder: Path,
     prefix: str,
@@ -469,6 +496,7 @@ def _build_semantic(
             )
         finally:
             cache.close()
+        topics = _label_topics(result, listed, cache_path)
         tables = semantic_tables(result, seo, listed)
         xlsx_path = folder / f"{prefix}_semantic_similarity.xlsx"
         write_xlsx(xlsx_path, [t for t in tables if t.name not in ("Summary", "Method")])
@@ -480,6 +508,7 @@ def _build_semantic(
         }, []
     wording = wording_duplicates(result)
     summary = result.summary()
+    summary["topics"] = topics
     summary["first_review"] = _verdict_counts(tables)
     summary["wording_pairs_to_duplication"] = len(wording)
     if finished:

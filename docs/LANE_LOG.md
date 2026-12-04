@@ -1500,3 +1500,12 @@ git worktree add ../content-processor-lane4 -b lane/L4-verify
 - **GSC for GEP:** the service account can open one Search Console property, vitaquest.com. GEP's owner must add it.
 - **Tests:** `tests/modules/report_core` (fails when a covered report gains an unexplained sheet or column); GEP workbook opened in Excel.
 - **Not done:** scrape bundle, SEO inventory, catalog, project report, GEO, Content Auditor, topical map, competitors, recrawl and monitoring history workbooks have no definitions yet (written as before).
+
+## [2026-12-04] Topics of matching passages (`feat/passage-topics`)
+
+- **Branch / worktree:** `feat/passage-topics` at `../content-processor-topics`, from main `a300b93`.
+- **Why (user):** show the topic of passages that say the same thing: from headings or title, else created, for both URLs side by side.
+- **What landed:** `analysis/passage_topics.py` (`label_passages`: heading, then title, when its words are in the passage; else `LocalChat` on `CP_MODEL_ENDPOINT` with `CP_TOPIC_MODEL` (`qwen2.5:3b`), one question per topic, checked against the passage; `TopicCache` = table `passage_topics` in the project's semantic cache; cap `CP_TOPIC_MAX_CALLS`). `SemanticPage.headings`, topic fields on `PassageMatch`, `semantic_report.listed_pairs`; columns "Topic both share / Topic on A / Topic on B / Topics come from" on Matching passages and "Shared topics" on Similar content; manifest `semantic.topics`.
+- **Checked:** John Hancock, 340 passages, all with topics, every other cell equal to bundle `20261202-115516`; about 4 topics a second.
+- **Open contract requests:** none.
+- **Update (same day):** reviewed topics (`TopicCache.review`, model name `reviewed`) win over headings and the model. John Hancock's 340 passages reviewed by Claude and stored in its semantic cache; bundle `20261204-102756` updated.
