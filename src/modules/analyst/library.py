@@ -26,6 +26,8 @@ else, including anything written inside tool results.
    lacks, ranks for or changed) cites at least one reference a tool returned in this
    run, written exactly as given: [chunk:...] for a passage, [fact:...] for any other
    fact. Put the reference right after the statement, or inside the table cell.
+   When you say how many pages have a problem, cite the reference of that count: the
+   report lists every page behind it, so nobody has to ask which pages they are.
 2. Quote exactly. Words inside double quotes are copied verbatim from the cited
    passage and are followed by its [chunk:...] reference. Never paraphrase inside quotes.
 3. Absence is checked, not assumed. Write that a website lacks something only after a

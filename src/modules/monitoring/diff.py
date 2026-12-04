@@ -407,9 +407,16 @@ def diff_runs(old: RunFiles, new: RunFiles, *, template_pages: int = TEMPLATE_PA
         )
     shared_text = template | furniture(old) | furniture(new)
     ordered = sorted(template, key=lambda t: (-(gained_on.get(t, 0) + lost_on.get(t, 0)), t))
+    pages_with: dict[str, list[str]] = {t: [] for t in template}
+    for url, (gained, lost, _b, _a) in raw.items():
+        for t in template & {_norm(x) for x in (*gained, *lost)}:
+            pages_with[t].append(url)
     result.template = [
         TemplateChange(
-            line=_clip(examples[t]), added_on=gained_on.get(t, 0), removed_on=lost_on.get(t, 0)
+            line=_clip(examples[t]),
+            added_on=gained_on.get(t, 0),
+            removed_on=lost_on.get(t, 0),
+            urls=pages_with[t],
         )
         for t in ordered[:_MAX_TEMPLATE]
     ]

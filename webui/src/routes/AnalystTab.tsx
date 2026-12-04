@@ -11,6 +11,7 @@ import {
   ExportOutlined,
   FileSearchOutlined,
   FilePdfOutlined,
+  FileExcelOutlined,
   FileWordOutlined,
   PlayCircleOutlined,
   AimOutlined,
@@ -539,6 +540,13 @@ function RunDrawer({
                         onClick={() => download(`${fileStem(record)}.md`, text)}
                       >
                         {ANALYST.viewer.download}
+                      </Button>
+                      <Button
+                        size="small"
+                        icon={<FileExcelOutlined />}
+                        href={exportsApi.cardResultUrl(project.project_id, record.run_id, 'xlsx')}
+                      >
+                        {EXPORTS.excel}
                       </Button>
                       <Button
                         size="small"

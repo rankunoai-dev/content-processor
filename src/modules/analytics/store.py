@@ -11,7 +11,7 @@ import threading
 from pathlib import Path
 
 from src.modules.analytics.models import AnalyticsReport, AnalyticsSettings, Ga4Snapshot
-from src.modules.content_processor.export.tabular import Cell, Table
+from src.modules.content_processor.export.tabular import Cell, Table, url_list
 from src.modules.report_core import write_workbook
 
 __all__ = ["AnalyticsStore", "analytics_tables", "write_analytics_workbook"]
@@ -165,6 +165,7 @@ def analytics_tables(snapshot: Ga4Snapshot, report: AnalyticsReport | None) -> l
                 {
                     name: getattr(g, "label", ""),
                     "Pages": getattr(g, "pages", 0),
+                    "Page URLs": url_list(getattr(g, "urls", [])),
                     "Sessions": getattr(g, "sessions", 0),
                     "Organic sessions": getattr(g, "organic_sessions", 0),
                     "Key events": getattr(g, "key_events", 0.0),
@@ -177,6 +178,7 @@ def analytics_tables(snapshot: Ga4Snapshot, report: AnalyticsReport | None) -> l
             cols = [
                 name,
                 "Pages",
+                "Page URLs",
                 "Sessions",
                 "Organic sessions",
                 "Key events",
@@ -184,7 +186,13 @@ def analytics_tables(snapshot: Ga4Snapshot, report: AnalyticsReport | None) -> l
                 "Revenue",
                 "Searches a month",
             ]
-            return Table(f"By {name.lower()}", cols, data, widths={name: 50})
+            return Table(
+                f"By {name.lower()}",
+                cols,
+                data,
+                frozenset({"Page URLs"}),
+                {name: 50, "Page URLs": 70},
+            )
 
         tables += [
             rollup(list(report.themes), "Theme"),

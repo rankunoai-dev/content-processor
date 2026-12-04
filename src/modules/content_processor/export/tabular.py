@@ -44,6 +44,7 @@ __all__ = [
     "split_cell",
     "split_columns",
     "split_row",
+    "url_list",
     "utf16_len",
     "write_csv",
     "write_jsonl",
@@ -51,6 +52,8 @@ __all__ = [
     "xml_safe",
 ]
 
+URLS_IN_CELL = 25
+"""Addresses shown in one cell when another sheet lists them all."""
 XLSX_CELL_LIMIT = 32_767
 XLSX_MAX_ROWS = 1_048_576
 """Rows in one Excel sheet, header included; longer tables continue on "Name (2)"."""
@@ -96,6 +99,26 @@ class StreamTable:
     count: int
     wrap_columns: frozenset[str] = frozenset()
     widths: Mapping[str, float] = field(default_factory=dict)
+
+
+def url_list(urls: Iterable[str], sheet: str = "") -> str:
+    """The addresses behind a count, one per line, each once.
+
+    With `sheet` (where every address has its own row) a long list shows its first
+    `URLS_IN_CELL` and says where the rest are; without it, as many as a cell holds.
+    """
+    every = [u for u in dict.fromkeys(urls) if u]
+    shown: list[str] = []
+    size = 0
+    for url in every:
+        size += utf16_len(url) + 1
+        if size > XLSX_CELL_LIMIT - 200 or (sheet and len(shown) == URLS_IN_CELL):
+            break
+        shown.append(url)
+    if len(shown) < len(every):
+        where = f": see the {sheet} sheet" if sheet else ""
+        shown.append(f"... and {len(every) - len(shown):,} more{where}")
+    return "\n".join(shown)
 
 
 def utf16_len(text: str) -> int:

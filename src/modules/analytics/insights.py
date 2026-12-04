@@ -87,6 +87,7 @@ def _rollup(
                 key_events=round(sum(r.key_events for r in rows), 2),
                 revenue=round(sum(r.revenue for r in rows), 2),
                 search_volume=volume.get(key),
+                urls=[r.url for r in rows],
             )
         )
     return sorted(out, key=lambda g: (-g.key_events, -g.sessions))

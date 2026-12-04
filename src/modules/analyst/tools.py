@@ -25,6 +25,7 @@ from src.core.schemas import StrictModel
 from src.modules.analyst.playground import Playground, ScopeError, SiteData
 from src.modules.content_processor.export.commands import load_records
 from src.modules.content_processor.knowledge.catalog_models import Catalog
+from src.modules.content_processor.knowledge.inventory import one_per_page
 from src.modules.content_processor.knowledge.inventory_models import PageInventory
 from src.modules.content_processor.knowledge.models import PageStamp
 from src.modules.content_processor.knowledge.numeric import np
@@ -1011,7 +1012,8 @@ def _inventory(play: Playground, data: SiteData) -> list[PageInventory]:
         if path is None:  # pragma: no cover - write_inventory always writes it
             raise ToolError("the inventory could not be written")
     with path.open(encoding="utf-8") as handle:
-        return [PageInventory.model_validate_json(line) for line in handle if line.strip()]
+        pages = (PageInventory.model_validate_json(line) for line in handle if line.strip())
+        return one_per_page(pages)  # inventories made before the writer did this
 
 
 def _seo_issues(play: Playground, args: IssuesInput) -> dict[str, Any]:

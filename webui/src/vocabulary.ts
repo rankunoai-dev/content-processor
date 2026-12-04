@@ -2173,6 +2173,7 @@ export const EXPORTS = {
   } as Record<string, string>,
   scrapeFiles:
     "Each scrape's own files (page-by-page reports, matching content) download from the Reports tab, and the cross-website reports from Project reports.",
+  excel: 'Excel with every URL',
   word: 'Word',
   pdf: 'PDF',
 };

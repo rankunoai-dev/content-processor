@@ -32,7 +32,7 @@ export const exportsApi = {
   url: (projectId: string, key: string, format: ExportFormat) =>
     `/api/projects/${enc(projectId)}/exports/${enc(key)}.${format}`,
   allUrl: (projectId: string) => `/api/projects/${enc(projectId)}/exports/all.zip`,
-  cardResultUrl: (projectId: string, runId: string, format: 'md' | 'docx' | 'pdf') =>
+  cardResultUrl: (projectId: string, runId: string, format: 'md' | 'xlsx' | 'docx' | 'pdf') =>
     `/api/projects/${enc(projectId)}/analyst/runs/${enc(runId)}/result/result.${format}`,
 };
 

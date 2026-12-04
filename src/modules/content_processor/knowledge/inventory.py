@@ -12,7 +12,7 @@ from __future__ import annotations
 import json
 import re
 from collections import Counter
-from collections.abc import Iterable, Iterator, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
@@ -811,7 +811,64 @@ _ISSUES: dict[str, tuple[Severity, str]] = {
         "Structured data missing recommended fields.",
     ),
     "structured_data_missing": ("notice", "No structured data (schema.org) on the page."),
+    "structured_data_dates": (
+        "error",
+        "Structured data dates not in ISO 8601 format; search engines cannot read them.",
+    ),
+    "description_other_language": (
+        "warning",
+        "The page is in another language but its meta description is in English.",
+    ),
 }
+_ISO_DATE = re.compile(r"^\d{4}(-\d{2}(-\d{2})?)?([T ]\d{2}:\d{2}.*)?$")
+_DATE_FIELDS = ("datePublished", "dateModified", "dateCreated", "uploadDate")
+# common English words that the website's other languages do not share
+_ENGLISH = frozenset({"the", "and", "with", "your", "how", "from", "that", "of", "for", "to"})
+
+
+def _bad_dates(node: object) -> list[str]:
+    """Structured data dates a search engine cannot read, as `field: value`."""
+    if isinstance(node, Mapping):
+        own = [
+            f"{key}: {value}"
+            for key in _DATE_FIELDS
+            if isinstance(value := node.get(key), str)
+            and value.strip()
+            and not _ISO_DATE.match(value.strip())
+        ]
+        return own + [x for v in node.values() for x in _bad_dates(v)]
+    if isinstance(node, list):
+        return [x for v in node for x in _bad_dates(v)]
+    return []
+
+
+def _english_description(lang: object, description: object) -> bool:
+    if not isinstance(lang, str) or not lang or lang.casefold().startswith("en"):
+        return False
+    words = re.findall(r"[a-z]+", str(description or "").casefold())
+    return len(_ENGLISH & set(words)) >= 2
+
+
+def one_per_page(pages: Iterable[PageInventory]) -> list[PageInventory]:
+    """Each page once: addresses that redirect to one page were each inventoried as that page."""
+    out: dict[str, PageInventory] = {}
+    for page in pages:
+        kept = out.get(page.url)
+        if kept is None or (kept.status != "inventoried" and page.status == "inventoried"):
+            out[page.url] = page
+    return list(out.values())
+
+
+def late_issues(page: Mapping[str, Any]) -> list[dict[str, Any]]:
+    """Issues whose checks are newer than a stored inventory, from one of its lines."""
+    head = page.get("head") or {}
+    out: list[Issue] = []
+    dates = [x for s in page.get("structured_data") or [] for x in _bad_dates(s.get("data"))]
+    if dates:
+        _issue(out, "structured_data_dates", dates)
+    if _english_description(head.get("lang"), head.get("description")):
+        _issue(out, "description_other_language", [str(head.get("description"))])
+    return [i.model_dump() for i in out]
 
 
 def _issue(out: list[Issue], code: str, examples: Sequence[str] = ()) -> None:
@@ -842,6 +899,8 @@ def _head_issues(out: list[Issue], head: HeadFacts, url: str) -> None:
         _issue(out, "description_too_long")
     elif head.description_length < DESCRIPTION_MIN:
         _issue(out, "description_too_short")
+    if _english_description(head.lang, head.description):
+        _issue(out, "description_other_language", [head.description or ""])
     if not head.h1:
         _issue(out, "h1_missing")
     elif len(head.h1) > 1:
@@ -965,6 +1024,9 @@ def _schema_issues(out: list[Issue], inv: PageInventory) -> None:
         _issue(out, "structured_data_recommended_missing", recommended)
     if not items and not inv.structured_data_errors:
         _issue(out, "structured_data_missing")
+    dates = [x for s in items for x in _bad_dates(s.data)]
+    if dates:
+        _issue(out, "structured_data_dates", dates)
 
 
 def _issues(inv: PageInventory, has_source: bool, has_rendered: bool) -> list[Issue]:
