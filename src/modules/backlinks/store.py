@@ -12,7 +12,8 @@ import threading
 from pathlib import Path
 
 from src.modules.backlinks.models import BacklinkSnapshot
-from src.modules.content_processor.export.tabular import Cell, Table, write_xlsx
+from src.modules.content_processor.export.tabular import Cell, Table
+from src.modules.report_core import write_workbook
 
 __all__ = ["BacklinksStore", "backlink_tables", "write_backlinks_workbook"]
 
@@ -230,5 +231,5 @@ def backlink_tables(snapshot: BacklinkSnapshot) -> list[Table]:
 def write_backlinks_workbook(snapshot: BacklinkSnapshot, path: Path) -> Path:
     """The snapshot's workbook."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    write_xlsx(path, backlink_tables(snapshot))
+    write_workbook(path, "backlinks", backlink_tables(snapshot))
     return path

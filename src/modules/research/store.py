@@ -10,10 +10,9 @@ from __future__ import annotations
 import re
 import threading
 from pathlib import Path
-from typing import Final
 
-from src.modules.content_processor.export.start_here import SheetNote, start_here
-from src.modules.content_processor.export.tabular import Cell, Table, write_xlsx
+from src.modules.content_processor.export.tabular import Cell, Table
+from src.modules.report_core import write_workbook
 from src.modules.research.build import estimated_visits
 from src.modules.research.gsc import GscSnapshot
 from src.modules.research.intent import INTENTS
@@ -154,35 +153,6 @@ _HOW_TO_READ: list[tuple[str, str]] = [
 ]
 
 
-_SHEETS: Final[dict[str, SheetNote]] = {
-    "Websites": (
-        "Search traffic of the client and each competitor",
-        "The gap in keywords and visits",
-        "It sets how big the opportunity is",
-    ),
-    "Keywords": (
-        "Every search each website ranks for",
-        "Client positions 4 to 20 with high volume",
-        "They need the least work to bring visits",
-    ),
-    "Theme demand": (
-        "Monthly searches per subject and who ranks",
-        "Subjects with high demand where the client has few top 10 places",
-        "They decide which subject to work on first",
-    ),
-    "Movers": (
-        "Positions won or lost since the last report",
-        "Losses on searches with high volume",
-        "An early fix is cheaper than winning a place back",
-    ),
-    "Search results": (
-        "The pages Google shows for chosen searches",
-        "The kind of page that ranks",
-        "A page of another kind rarely ranks there",
-    ),
-}
-
-
 def research_tables(snapshot: ResearchSnapshot, moves: list[Mover] | None = None) -> list[Table]:
     """The workbook's sheets."""
     sites: list[dict[str, Cell]] = [
@@ -281,7 +251,7 @@ def write_research_workbook(
 ) -> Path:
     """The snapshot's workbook."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    write_xlsx(path, start_here("Search research", research_tables(snapshot, moves), _SHEETS))
+    write_workbook(path, "research", research_tables(snapshot, moves))
     return path
 
 
@@ -611,5 +581,15 @@ def plan_tables(report: PageReport) -> list[Table]:
 def write_page_workbook(report: PageReport, path: Path) -> Path:
     """The page report's workbook."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    write_xlsx(path, [*plan_tables(report), *page_tables(report)])
+    missing: dict[str, str] = {}
+    if report.gsc_imported_at is None:
+        missing["gsc"] = (
+            f"there is no Google Search Console data for {report.website}; pull it or import an "
+            "export in the Research tab"
+        )
+    if report.research_snapshot_id is None:
+        missing["semrush"] = (
+            "there is no Semrush data; pull it or import an export in the Research tab"
+        )
+    write_workbook(path, "pages", [*plan_tables(report), *page_tables(report)], missing)
     return path

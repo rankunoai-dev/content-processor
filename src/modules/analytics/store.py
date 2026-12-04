@@ -11,7 +11,8 @@ import threading
 from pathlib import Path
 
 from src.modules.analytics.models import AnalyticsReport, AnalyticsSettings, Ga4Snapshot
-from src.modules.content_processor.export.tabular import Cell, Table, write_xlsx
+from src.modules.content_processor.export.tabular import Cell, Table
+from src.modules.report_core import write_workbook
 
 __all__ = ["AnalyticsStore", "analytics_tables", "write_analytics_workbook"]
 
@@ -258,5 +259,5 @@ def write_analytics_workbook(
 ) -> Path:
     """The analytics workbook."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    write_xlsx(path, analytics_tables(snapshot, report))
+    write_workbook(path, "analytics", analytics_tables(snapshot, report))
     return path

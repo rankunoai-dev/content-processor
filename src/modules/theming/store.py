@@ -12,10 +12,10 @@ from __future__ import annotations
 import re
 import threading
 from pathlib import Path
-from typing import Any, Final
+from typing import Any
 
-from src.modules.content_processor.export.start_here import SheetNote, start_here
-from src.modules.content_processor.export.tabular import Cell, Table, write_xlsx
+from src.modules.content_processor.export.tabular import Cell, Table
+from src.modules.report_core import write_workbook
 from src.modules.theming.models import ThemeMap
 
 __all__ = [
@@ -211,30 +211,6 @@ _HOW_TO_READ: list[tuple[str, str]] = [
 ]
 
 
-_SHEETS: Final[dict[str, SheetNote]] = {
-    "Themes": (
-        "Every subject the websites write about, and who leads it",
-        "Subjects led by a competitor",
-        "They show where a competitor is seen as the expert",
-    ),
-    "Ownership matrix": (
-        "Pages per website on each subject",
-        "Subjects where the client has 0 or few pages",
-        "It is the quickest view of what is missing",
-    ),
-    "Topics": (
-        "Smaller topics inside each subject",
-        "Topics that only competitors cover",
-        "Each can become a new page or section",
-    ),
-    "Pages": (
-        "Every page with its subject and role",
-        "Pages without a subject, and several main pages on one subject",
-        "They compete with each other or serve nobody",
-    ),
-}
-
-
 def theme_tables(theme_map: ThemeMap) -> list[Table]:
     """The workbook's sheets."""
     sites = [w.website for w in theme_map.websites]
@@ -351,5 +327,5 @@ def theme_tables(theme_map: ThemeMap) -> list[Table]:
 def write_theme_workbook(theme_map: ThemeMap, path: Path) -> Path:
     """`<project>_themes.xlsx` with themes, ownership, topics, pages and how to read."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    write_xlsx(path, start_here("Themes of the scraped websites", theme_tables(theme_map), _SHEETS))
+    write_workbook(path, "themes", theme_tables(theme_map))
     return path

@@ -12,11 +12,12 @@ import re
 import threading
 from pathlib import Path
 
-from src.modules.content_processor.export.tabular import Cell, Table, write_xlsx
+from src.modules.content_processor.export.tabular import Cell, Table
 from src.modules.content_processor.projects.notify import hide_email
 from src.modules.monitoring.check import GROWTH_WORDS
 from src.modules.monitoring.digest import DigestBook
 from src.modules.monitoring.models import MonitorCheck, PageChange, RecrawlPlan, WatchSettings
+from src.modules.report_core import write_workbook
 
 __all__ = ["MonitorStore", "check_tables", "plan_tables", "write_check_workbook"]
 
@@ -568,5 +569,5 @@ def plan_tables(plan: RecrawlPlan) -> list[Table]:
 def write_check_workbook(check: MonitorCheck, path: Path) -> Path:
     """The check's workbook."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    write_xlsx(path, check_tables(check))
+    write_workbook(path, "monitoring", check_tables(check))
     return path

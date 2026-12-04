@@ -8,7 +8,6 @@ from pathlib import Path
 
 import openpyxl  # type: ignore[import-untyped]
 
-from src.modules.content_processor.export.start_here import start_here
 from src.modules.content_processor.export.tabular import Table, write_xlsx
 from src.modules.topical_map.collect import Collected
 from src.modules.topical_map.confidence import matched
@@ -114,12 +113,9 @@ def test_sheets_explain_themselves(tmp_path: Path) -> None:
         guide=("What to review: x.", "Why: y."),
         marks={"Status": {"Missing": "bad"}},
     )
-    notes = {"Data": ("shows", "review", "why")}
-    write_xlsx(tmp_path / "b.xlsx", start_here("Title", [table], notes))
+    write_xlsx(tmp_path / "b.xlsx", [table])
     book = openpyxl.load_workbook(io.BytesIO((tmp_path / "b.xlsx").read_bytes()))
-    assert book.sheetnames == ["Start here", "Data"]
     data = book["Data"]
     assert data["A1"].value == "What to review: x." and data["A3"].value == "Name"
     assert data.auto_filter.ref == "A3:B4" and data.freeze_panes == "A4"
     assert data["B4"].fill.fgColor.rgb == "FFFFC7CE"
-    assert [c.value for c in book["Start here"][3]] == ["Data", 1, "shows", "review", "why"]

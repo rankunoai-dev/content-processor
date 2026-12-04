@@ -191,6 +191,11 @@ class Settings(BaseSettings):
     cp_semantic_max_paragraphs: int = Field(default=200, ge=10, le=2000)
     cp_semantic_embed_batch: int = Field(default=64, ge=1, le=1024)
     cp_semantic_max_pairs: int = Field(default=50_000, ge=100, le=2_000_000)
+    # Topics of matching passages (analysis/passage_topics.py), written by the in-house model
+    # on CP_MODEL_ENDPOINT when no heading fits. The cap is new topics per build (about 4 a
+    # second); written topics are kept, so the next build continues. 0 = never ask the model.
+    cp_topic_model: str = "qwen2.5:3b"
+    cp_topic_max_calls: int = Field(default=3_000, ge=0, le=200_000)
     # Statement contradiction audit in the project report (analysis/statements.py):
     # sentences on two or more pages that say different things about the same subject.
     # Pairs come from the embedding model above `min_similarity`; at most `max_pairs`

@@ -1490,7 +1490,6 @@ git worktree add ../content-processor-lane4 -b lane/L4-verify
 - Added src/modules/content_processor/projects/enrich.py (uto_enrich_project), CP_AUTO_ENRICH_ENABLED in src/core/config.py, POST /api/projects/{project_id}/enrich in projects_api.py, and post-scrape background enrichment in webapi/__main__.py.
 - Added tests in 	ests/modules/capture_cache/test_capture_cache.py, updated docs/guide/GUIDE.md, and rebuilt Content_Processor_Guide.docx.
 
-
 ## 2026-12-03 feat/topical-map (RFC 0010: topical map, tested on GEP)
 
 - **Branch / worktree:** `feat/topical-map` at `../content-processor-rfc10` (from main `a300b93`).
@@ -1505,7 +1504,27 @@ git worktree add ../content-processor-lane4 -b lane/L4-verify
 
 - **Branch / worktree:** `feat/topical-map` at `../content-processor-rfc10`.
 - **What landed:** `topical_map/coverage.py` (client and competitor pages per sub-theme, missing pages), `confidence.py`, `rationale.py`; levels L0-L3; new workbook (13 sheets, each with what to review and why); page-list exports; coverage table on the Themes tab; `get_topical_map` returns sub-themes.
-- **Shared code:** `export/tabular.py` `Table.guide` (lines above coloured, filterable headers) and `Table.marks` (cell colours); `export/start_here.py`, used by the theming, research, gaps and GEO workbooks; cards `topic-cluster-map` v3, `keyword-value-matrix` v3, `keyword-page-map` v4, `content-brief` v3.
+- **Shared code:** `export/tabular.py` `Table.guide` (lines above coloured, filterable headers) and `Table.marks` (cell colours); the GEO workbook now uses `report_core` (its own sheet helper was dropped at the merge); cards `topic-cluster-map` v3, `keyword-value-matrix` v3, `keyword-page-map` v4, `content-brief` v3.
 - **Checked:** GEP on real data (RFC 0010 section 14); `tests/modules/topical_map/` 14, `topical.test.tsx` 1.
 - **Not done:** RFC 0010 section 14, last paragraph.
 - **Open contract requests:** none.
+
+## [2026-12-04] Report core: every sheet and column explained (`feat/report-guide`)
+
+- **Branch / worktree:** `feat/report-guide` at `../content-processor-guide`, from main `a300b93`. Not merged.
+- **Why (user):** GEP's page workbook had empty columns and sheets with no reason given, and nothing said how a column is worked out or which platform it comes from; wanted one utility for every report.
+- **What landed:** `src/modules/report_core/` (`rules.py` vocabulary, `sections/*.py` definitions per report, `core.write_workbook` adds a Start here sheet, lines above the headers, header comments and the reason a sheet or column is empty). Used by the page report, research, themes, gaps, backlinks, analytics and monitoring workbooks and by the Reports tab's Excel downloads of the same reports. `tabular.py`: `Table.notes` writes native header comments (no openpyxl, streams).
+- **Shared with `content-processor-rfc10`:** its uncommitted `tabular.py` change (`Table.guide`, `marks`) was applied here unchanged so the two merge cleanly. Its `start_here.py` does part of the same job: use `report_core` for both when that branch lands.
+- **Fixed:** `research/cannibal.py` took a theme's main page as the owner of a search even when it was a tag page, a blog category or a PDF (GEP: 39 pairs, now 18). Those searches are now "no page" with the reason. Owners are still only as good as the theme map: case studies, podcasts and news pages still win themes on GEP.
+- **GSC for GEP:** the service account can open one Search Console property, vitaquest.com. GEP's owner must add it.
+- **Tests:** `tests/modules/report_core` (fails when a covered report gains an unexplained sheet or column); GEP workbook opened in Excel.
+- **Not done:** scrape bundle, SEO inventory, catalog, project report, GEO, Content Auditor, topical map, competitors, recrawl and monitoring history workbooks have no definitions yet (written as before).
+
+## [2026-12-04] Topics of matching passages (`feat/passage-topics`)
+
+- **Branch / worktree:** `feat/passage-topics` at `../content-processor-topics`, from main `a300b93`.
+- **Why (user):** show the topic of passages that say the same thing: from headings or title, else created, for both URLs side by side.
+- **What landed:** `analysis/passage_topics.py` (`label_passages`: heading, then title, when its words are in the passage; else `LocalChat` on `CP_MODEL_ENDPOINT` with `CP_TOPIC_MODEL` (`qwen2.5:3b`), one question per topic, checked against the passage; `TopicCache` = table `passage_topics` in the project's semantic cache; cap `CP_TOPIC_MAX_CALLS`). `SemanticPage.headings`, topic fields on `PassageMatch`, `semantic_report.listed_pairs`; columns "Topic both share / Topic on A / Topic on B / Topics come from" on Matching passages and "Shared topics" on Similar content; manifest `semantic.topics`.
+- **Checked:** John Hancock, 340 passages, all with topics, every other cell equal to bundle `20261202-115516`; about 4 topics a second.
+- **Open contract requests:** none.
+- **Update (same day):** reviewed topics (`TopicCache.review`, model name `reviewed`) win over headings and the model. John Hancock's 340 passages reviewed by Claude and stored in its semantic cache; bundle `20261204-102756` updated.

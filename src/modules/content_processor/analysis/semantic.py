@@ -337,6 +337,8 @@ class SemanticPage:
     """Row in the page matrix; -1 for thin pages (no vector)."""
     canonical: str = ""
     """The page's canonical address as declared ('' when it declares none)."""
+    headings: dict[str, tuple[str, ...]] = field(default_factory=dict)
+    """Paragraph -> the headings above it on the page, outermost first."""
 
     @property
     def full_text(self) -> str:
@@ -354,6 +356,13 @@ class PassageMatch:
     """Cosine of the two paragraph vectors (0 to 1)."""
     wording: str
     """'same wording', 'partly reworded' or 'reworded (same meaning)'."""
+    topic: str = ""
+    """What both paragraphs are about (`passage_topics.label_passages` fills the topics)."""
+    topic_a: str = ""
+    topic_b: str = ""
+    topic_a_from: str = ""
+    """Where the topic came from: a heading, the page title, written, or shared words."""
+    topic_b_from: str = ""
 
 
 PASSAGES_PER_PAIR = 12
@@ -545,6 +554,7 @@ def _pages_from(
 ) -> list[SemanticPage]:
     pages: list[SemanticPage] = []
     seen: set[str] = set()
+    seen_paths: dict[tuple[str, ...], tuple[str, ...]] = {}  # one copy of each heading path
     for record in records:
         mime = (record.sniffed_mime or "").lower()
         if (mime and "html" not in mime) or record.badge in _SKIP_BADGES:
@@ -554,12 +564,15 @@ def _pages_from(
             continue
         seen.add(url)
         paragraphs: list[str] = []
+        headings: dict[str, tuple[str, ...]] = {}
         for block in record.blocks:
             if block.role != "main" or block.layer != ContentLayer.RENDERED_VISIBLE:
                 continue
             text = " ".join(block.normalized_text.split())
             if len(text.split()) >= config.paragraph_min_words and text not in paragraphs:
                 paragraphs.append(text)
+                above = tuple(h for h in block.heading_path if h.strip())
+                headings[text] = seen_paths.setdefault(above, above)
                 if len(paragraphs) >= config.max_paragraphs:
                     break
         stamp = stamps.get(url) or (stamps.get(record.final_url) if record.final_url else None)
@@ -583,6 +596,7 @@ def _pages_from(
                 captured_words=captured,
                 placeholder=_is_placeholder(record, " ".join(paragraphs)),
                 canonical=canonical or "",
+                headings=headings,
             )
         )
     return pages

@@ -77,6 +77,8 @@ class Table:
     colour and filter arrows."""
     marks: Mapping[str, Mapping[str, str]] = field(default_factory=dict)
     """XLSX only: column -> {cell text: "good" / "check" / "bad"}, shown as a cell colour."""
+    notes: Mapping[str, str] = field(default_factory=dict)
+    """XLSX only: column -> comment on its header cell (what it means, where it comes from)."""
 
 
 @dataclass
@@ -297,7 +299,8 @@ class _Sheet:
         )
         yield (
             '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
-            '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+            '<worksheet xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" '
+            'xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">'
             '<sheetViews><sheetView workbookViewId="0">'
             f'<pane ySplit="{top}" topLeftCell="A{top + 1}" '
             'activePane="bottomLeft" state="frozen"/></sheetView></sheetViews>'
@@ -321,7 +324,61 @@ class _Sheet:
             yield f'<row r="{r}">{cells}</row>'
         last = _column_letter(max(0, len(table.columns) - 1))
         filters = f'<autoFilter ref="A{top}:{last}{r}"/>' if guide and r > top else ""
-        yield f"</sheetData>{filters}</worksheet>"
+        drawing = '<legacyDrawing r:id="rId1"/>' if _header_notes(table) else ""
+        yield f"</sheetData>{filters}{drawing}</worksheet>"
+
+
+def _header_notes(table: Table | StreamTable) -> list[tuple[int, str]]:
+    """(column index, comment) for the headers that have one."""
+    if not isinstance(table, Table):
+        return []
+    return [(i, table.notes[c]) for i, c in enumerate(table.columns) if table.notes.get(c)]
+
+
+def _comments_xml(notes: Sequence[tuple[int, str]], row: int) -> str:
+    items = "".join(
+        f'<comment ref="{_column_letter(i)}{row}" authorId="0"><text><r><rPr><sz val="9"/>'
+        f'</rPr><t xml:space="preserve">{escape(xml_safe(text)[0])}</t></r></text></comment>'
+        for i, text in notes
+    )
+    return (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<comments xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main">'
+        f"<authors><author>RankUno</author></authors><commentList>{items}</commentList></comments>"
+    )
+
+
+def _comments_vml(notes: Sequence[tuple[int, str]], row: int) -> str:
+    """The boxes Excel draws the comments in, tall enough for their text."""
+    shapes = "".join(
+        f'<v:shape id="_x0000_s{1025 + n}" type="#_x0000_t202" style="position:absolute;'
+        f"width:300pt;height:{30 + 13 * sum(len(x) // 58 + 1 for x in text.splitlines())}pt;"
+        'visibility:hidden" fillcolor="#ffffe1" o:insetmode="auto"><v:fill color2="#ffffe1"/>'
+        '<v:textbox style="mso-direction-alt:auto"/><x:ClientData ObjectType="Note">'
+        f"<x:MoveWithCells/><x:AutoFill>False</x:AutoFill><x:Row>{row - 1}</x:Row>"
+        f"<x:Column>{i}</x:Column></x:ClientData></v:shape>"
+        for n, (i, text) in enumerate(notes)
+    )
+    return (
+        '<xml xmlns:v="urn:schemas-microsoft-com:vml" '
+        'xmlns:o="urn:schemas-microsoft-com:office:office" '
+        'xmlns:x="urn:schemas-microsoft-com:office:excel">'
+        '<v:shapetype id="_x0000_t202" coordsize="21600,21600" o:spt="202" '
+        'path="m,l,21600r21600,l21600,xe"><v:stroke joinstyle="miter"/>'
+        f'<v:path gradientshapeok="t" o:connecttype="rect"/></v:shapetype>{shapes}</xml>'
+    )
+
+
+def _comments_rels(sheet: int) -> str:
+    base = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
+    return (
+        '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>'
+        '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">'
+        f'<Relationship Id="rId1" Type="{base}/vmlDrawing" '
+        f'Target="../drawings/vmlDrawing{sheet}.vml"/>'
+        f'<Relationship Id="rId2" Type="{base}/comments" Target="../comments{sheet}.xml"/>'
+        "</Relationships>"
+    )
 
 
 _CONTENT_TYPES_HEAD = (
@@ -330,6 +387,8 @@ _CONTENT_TYPES_HEAD = (
     '<Default Extension="rels" '
     'ContentType="application/vnd.openxmlformats-package.relationships+xml"/>'
     '<Default Extension="xml" ContentType="application/xml"/>'
+    '<Default Extension="vml" '
+    'ContentType="application/vnd.openxmlformats-officedocument.vmlDrawing"/>'
     '<Override PartName="/xl/workbook.xml" '
     'ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>'
     '<Override PartName="/xl/styles.xml" '
@@ -422,6 +481,11 @@ def write_xlsx(
         f'<Override PartName="/xl/worksheets/sheet{i}.xml" '
         'ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>'
         for i in range(1, len(sheets) + 1)
+    ) + "".join(
+        f'<Override PartName="/xl/comments{i}.xml" '
+        'ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.comments+xml"/>'
+        for i, (_name, table, _count) in enumerate(sheets, start=1)
+        if _header_notes(table)
     )
     workbook_sheets = "".join(
         f'<sheet name="{escape(name, {chr(34): "&quot;"})}" sheetId="{i}" r:id="rId{i}"/>'
@@ -465,6 +529,11 @@ def write_xlsx(
                 for piece in sheet.pieces(table, islice(sources[id(table)], count)):
                     out.write(piece.encode("utf-8"))
             replaced += sheet.replaced
+            if notes := _header_notes(table):
+                top = len(table.guide) + 1 if isinstance(table, Table) else 1
+                archive.writestr(f"xl/worksheets/_rels/sheet{i}.xml.rels", _comments_rels(i))
+                archive.writestr(f"xl/comments{i}.xml", _comments_xml(notes, top))
+                archive.writestr(f"xl/drawings/vmlDrawing{i}.vml", _comments_vml(notes, top))
     for table in tables:  # a stream must give exactly the rows it promised
         if isinstance(table, StreamTable) and next(sources[id(table)], None) is not None:
             msg = f"sheet {table.name!r} gave more rows than its count {table.count}"
