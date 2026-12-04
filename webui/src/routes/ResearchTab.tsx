@@ -13,11 +13,13 @@ import {
   Input,
   Select,
   Space,
-  Table,
-  Tag,
+    Tag,
   Typography,
   Upload,
 } from 'antd';
+import { DataTable, type DataColumn } from '../components/DataTable';
+import { nestedSheet } from '../components/sheets';
+import { DownloadBar } from '../components/DataDownload';
 import { useMemo, useState } from 'react';
 import type { Project } from '../api/projects';
 import {
@@ -35,7 +37,7 @@ import {
 } from '../api/research';
 import { DownloadMenu } from '../components/DownloadMenu';
 import { QueryState } from '../components/QueryState';
-import { RESEARCH } from '../vocabulary';
+import { DATA_NAMES, RESEARCH } from '../vocabulary';
 import { AnalyticsCard } from './AnalyticsCard';
 import { BacklinksCard } from './BacklinksCard';
 import { GscCard, PageReportCard } from './PageReport';
@@ -169,40 +171,43 @@ function PullCard({ project, token }: { project: Project; token: string | null }
   );
 }
 
+const KEYWORD_COLUMNS: DataColumn<KeywordRow>[] = [
+    { title: RESEARCH.columns.keyword, dataIndex: 'keyword' },
+    {
+      title: RESEARCH.intentColumn,
+      render: (_v, k) =>
+        k.intent ? <Tag color={RESEARCH.intentColor[k.intent]}>{RESEARCH.intent[k.intent] ?? k.intent}</Tag> : '-',
+    },
+    { title: RESEARCH.columns.position, dataIndex: 'position', sorter: (a, b) => a.position - b.position },
+    { title: RESEARCH.columns.previous, render: (_v, k) => k.previous_position ?? '-' },
+    {
+      title: RESEARCH.columns.volume,
+      dataIndex: 'volume',
+      sorter: (a, b) => a.volume - b.volume,
+      render: (v: number) => v.toLocaleString(),
+    },
+    {
+      title: RESEARCH.columns.url,
+      render: (_v, k) =>
+        k.url ? (
+          <a href={k.url} target="_blank" rel="noreferrer noopener" style={{ overflowWrap: 'anywhere' }}>
+            {k.url}
+          </a>
+        ) : (
+          '-'
+        ),
+    },
+  ];
+
 function KeywordTable({ site }: { site: WebsiteResearch }) {
   return (
-    <Table<KeywordRow>
+    <DataTable<KeywordRow>
+      name={DATA_NAMES.keywords(site.name)}
       rowKey="keyword"
       size="small"
       pagination={{ pageSize: 20, hideOnSinglePage: true }}
       dataSource={site.keywords}
-      columns={[
-        { title: RESEARCH.columns.keyword, dataIndex: 'keyword' },
-        {
-          title: RESEARCH.intentColumn,
-          render: (_v, k) =>
-            k.intent ? <Tag color={RESEARCH.intentColor[k.intent]}>{RESEARCH.intent[k.intent] ?? k.intent}</Tag> : '-',
-        },
-        { title: RESEARCH.columns.position, dataIndex: 'position', sorter: (a, b) => a.position - b.position },
-        { title: RESEARCH.columns.previous, render: (_v, k) => k.previous_position ?? '-' },
-        {
-          title: RESEARCH.columns.volume,
-          dataIndex: 'volume',
-          sorter: (a, b) => a.volume - b.volume,
-          render: (v: number) => v.toLocaleString(),
-        },
-        {
-          title: RESEARCH.columns.url,
-          render: (_v, k) =>
-            k.url ? (
-              <a href={k.url} target="_blank" rel="noreferrer noopener" style={{ overflowWrap: 'anywhere' }}>
-                {k.url}
-              </a>
-            ) : (
-              '-'
-            ),
-        },
-      ]}
+      columns={KEYWORD_COLUMNS}
     />
   );
 }
@@ -220,7 +225,17 @@ function SnapshotView({ snapshot, project }: { snapshot: ResearchSnapshot; proje
       {snapshot.notes.length > 0 ? (
         <AntAlert type="warning" showIcon message={snapshot.notes.join(' ')} />
       ) : null}
-      <Table<WebsiteResearch>
+      <DataTable<WebsiteResearch>
+        name={DATA_NAMES.websites}
+        nested={(sites) =>
+          nestedSheet(
+            DATA_NAMES.allKeywords,
+            sites,
+            { title: RESEARCH.columns.website, of: (w) => w.name },
+            KEYWORD_COLUMNS,
+            (w) => w.keywords,
+          )
+        }
         rowKey="website"
         size="small"
         pagination={false}
@@ -246,7 +261,8 @@ function SnapshotView({ snapshot, project }: { snapshot: ResearchSnapshot; proje
         {snapshot.demand.length === 0 ? (
           <Typography.Text type="secondary">{RESEARCH.noDemand}</Typography.Text>
         ) : (
-          <Table<ThemeDemand>
+          <DataTable<ThemeDemand>
+            name={RESEARCH.demandTitle}
             rowKey={(d) => d.theme_id ?? d.label}
             size="small"
             pagination={{ pageSize: 15, hideOnSinglePage: true }}
@@ -278,7 +294,8 @@ function SnapshotView({ snapshot, project }: { snapshot: ResearchSnapshot; proje
             ) : m.length === 0 ? (
               <Typography.Text type="secondary">{RESEARCH.noMovers}</Typography.Text>
             ) : (
-              <Table<Mover>
+              <DataTable<Mover>
+                name={RESEARCH.moversTitle}
                 rowKey={(r) => `${r.website}\u0000${r.keyword}`}
                 size="small"
                 pagination={{ pageSize: 15, hideOnSinglePage: true }}
@@ -301,6 +318,17 @@ function SnapshotView({ snapshot, project }: { snapshot: ResearchSnapshot; proje
       {snapshot.keywords.length > 0 ? (
         <Card size="small" title={RESEARCH.serpTitle}>
           <Space direction="vertical" style={{ width: '100%' }}>
+            <DownloadBar
+              name={RESEARCH.serpTitle}
+              rows={snapshot.keywords.flatMap((k) => k.serp.map((r) => ({ ...r, keyword: k.keyword, volume: k.volume })))}
+              columns={[
+                { title: RESEARCH.columns.keyword, dataIndex: 'keyword' },
+                { title: RESEARCH.columns.volume, dataIndex: 'volume' },
+                { title: RESEARCH.columns.position, dataIndex: 'rank' },
+                { title: RESEARCH.columns.website, dataIndex: 'domain' },
+                { title: RESEARCH.columns.url, dataIndex: 'url' },
+              ]}
+            />
             {snapshot.keywords.map((k) => (
               <Typography.Paragraph key={k.keyword} style={{ marginBottom: 0 }}>
                 <Typography.Text strong>{k.keyword}</Typography.Text>{' '}

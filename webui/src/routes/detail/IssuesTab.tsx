@@ -5,10 +5,12 @@ import {
   InfoCircleOutlined,
 } from '@ant-design/icons';
 import { Button, Collapse, Result, Space, Tag, Tooltip, Typography } from 'antd';
+import { DownloadBar } from '../../components/DataDownload';
 import { useState } from 'react';
 import type { PageDetail } from '../../api/types';
 import { TechName } from '../../components/bits';
 import {
+  DATA_COLUMNS,
   DETAIL,
   ISSUE_ORDER,
   describeFinding,
@@ -98,6 +100,15 @@ export function IssuesTab({ detail }: { detail: PageDetail }) {
   }
   return (
     <Space direction="vertical" size={12} style={{ width: '100%' }} className="issues-tab">
+      <DownloadBar
+        name={DETAIL.tabs.issues}
+        rows={list.flatMap((card) => card.causes.map((cause) => ({ card, cause })))}
+        columns={[
+          { title: DATA_COLUMNS.reason, download: ({ card }) => issueInfo(card.issue).title },
+          { title: DATA_COLUMNS.detail, download: ({ cause }) => [cause.sentence, ...cause.labels].join('; ') },
+          { title: DATA_COLUMNS.todo, download: ({ card }) => issueInfo(card.issue).todo },
+        ]}
+      />
       {list.map((card) => {
         const info = issueInfo(card.issue);
         return (

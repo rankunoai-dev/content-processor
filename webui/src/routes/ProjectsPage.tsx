@@ -25,6 +25,7 @@ import {
   Tag,
   Typography,
 } from 'antd';
+import { DownloadBar } from '../components/DataDownload';
 import { useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router-dom';
 import { useQueryClient } from '@tanstack/react-query';
@@ -35,7 +36,7 @@ import { StatusBar } from '../components/StatusBar';
 import { PageHeading } from '../components/bits';
 import { useModuleStatus, type ProjectStatus } from '../api/workspace';
 import { moduleByKey, type ModuleDef } from '../modules';
-import { MODULES_TEXT, PROJECTS, formatDate } from '../vocabulary';
+import { DATA_COLUMNS, MODULES_TEXT, PROJECTS, formatDate } from '../vocabulary';
 
 /** A project's address, opened on a module's tab when given. */
 function projectHref(projectId: string, module?: ModuleDef): string {
@@ -421,6 +422,35 @@ export default function ProjectsPage() {
               {newButton}
             </Empty>
           ) : (
+            <>
+            <DownloadBar
+              quiet
+              name={module?.title ?? PROJECTS.title}
+              rows={data}
+              columns={[
+                { title: DATA_COLUMNS.project, dataIndex: 'name' },
+                { title: PROJECTS.client, dataIndex: 'client_name' },
+                { title: PROJECTS.owner, dataIndex: 'owner_name' },
+                { title: DATA_COLUMNS.websites, download: (p) => p.sites.map((s) => s.name).join(', ') },
+                { title: DATA_COLUMNS.addresses, dataIndex: 'url_count' },
+                { title: PROJECTS.created, download: (p) => formatDate(p.created_at) },
+                {
+                  title: DATA_COLUMNS.lastScrape,
+                  download: (p) => (p.last_run ? `${PROJECTS.status[p.last_run.status]}, ${formatDate(p.last_run.created_at)}` : null),
+                },
+                ...(module
+                  ? [
+                      {
+                        title: module.title,
+                        download: (p: Project) => {
+                          const s = statusOf.get(p.project_id);
+                          return s ? module.status(s) : null;
+                        },
+                      },
+                    ]
+                  : []),
+              ]}
+            />
             <Row gutter={[16, 16]}>
               {data.map((p) => (
                 <Col key={p.project_id} xs={24} lg={12} xxl={8}>
@@ -428,6 +458,7 @@ export default function ProjectsPage() {
                 </Col>
               ))}
             </Row>
+            </>
           )
         }
       </QueryState>

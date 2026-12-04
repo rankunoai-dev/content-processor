@@ -19,11 +19,11 @@ import {
   Space,
   Statistic,
   Switch,
-  Table,
-  Tag,
+    Tag,
   Typography,
   Upload,
 } from 'antd';
+import { DataTable } from '../components/DataTable';
 import { useEffect } from 'react';
 import {
   GEO_PLATFORMS,
@@ -40,7 +40,7 @@ import {
 } from '../api/geo';
 import type { Project } from '../api/projects';
 import { QueryState } from '../components/QueryState';
-import { GEO } from '../vocabulary';
+import { DATA_NAMES, GEO } from '../vocabulary';
 import { GeoPlan } from './GeoPlan';
 
 const tags = { mode: 'tags' as const, tokenSeparators: [','], open: false, allowClear: true };
@@ -318,7 +318,8 @@ function Results({ project, token, setup }: { project: Project; token: string | 
                   <Statistic key={k} title={k} value={v} />
                 ))}
               </Space>
-              <Table<GeoPlatformRow>
+              <DataTable<GeoPlatformRow>
+                name={DATA_NAMES.platforms}
                 rowKey="platform"
                 size="small"
                 pagination={false}
@@ -334,7 +335,8 @@ function Results({ project, token, setup }: { project: Project; token: string | 
               />
               <Card size="small" title={GEO.suggestions}>
                 <Typography.Paragraph type="secondary">{GEO.suggestionsHelp}</Typography.Paragraph>
-                <Table<GeoSuggestion>
+                <DataTable<GeoSuggestion>
+                  name={GEO.suggestions}
                   rowKey="domain"
                   size="small"
                   pagination={{ pageSize: 10, hideOnSinglePage: true }}

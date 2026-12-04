@@ -1,5 +1,6 @@
 import { CrownOutlined } from '@ant-design/icons';
-import { Button, Card, Col, Drawer, Progress, Row, Segmented, Space, Table, Tag, Tooltip, Typography } from 'antd';
+import { Button, Card, Col, Drawer, Progress, Row, Segmented, Space, Tag, Tooltip, Typography } from 'antd';
+import { DataTable } from '../components/DataTable';
 import { useState } from 'react';
 import { useParams } from 'react-router-dom';
 import type { DuplicateGroup, DuplicatePair, DuplicatesResponse } from '../api/types';
@@ -7,7 +8,7 @@ import { useDuplicates } from '../api/queries';
 import { QueryState } from '../components/QueryState';
 import { HelpTip, PageHeading, PageLink, ReportSourceNote, StatusTag } from '../components/bits';
 import { usePreferences } from '../state/preferences';
-import { DUPLICATES, PAGES } from '../vocabulary';
+import { DATA_NAMES, DUPLICATES, PAGES } from '../vocabulary';
 
 function GroupCard({ run, group }: { run: string; group: DuplicateGroup }) {
   const density = usePreferences((s) => s.density);
@@ -28,7 +29,8 @@ function GroupCard({ run, group }: { run: string; group: DuplicateGroup }) {
           <PageLink run={run} pageKey={rep.page_key} title={rep.title} url={rep.url} />
         </div>
       ) : null}
-      <Table
+      <DataTable
+        name={`${DUPLICATES.groupTitle(group.size)} ${group.group_id}`}
         size={density}
         rowKey="url"
         dataSource={group.members}
@@ -104,7 +106,8 @@ function PairsTable({ run, pairs }: { run: string; pairs: DuplicatePair[] }) {
   const density = usePreferences((s) => s.density);
   return (
     <Card size="small" className="table-card">
-      <Table<DuplicatePair>
+      <DataTable<DuplicatePair>
+        name={DATA_NAMES.pairs}
         size={density}
         rowKey={(p) => `${p.url_a}|${p.url_b}`}
         dataSource={pairs}

@@ -8,6 +8,7 @@ import { App, Button, Space, Tag, Tooltip, Typography } from 'antd';
 import type { ReactNode } from 'react';
 import { Link } from 'react-router-dom';
 import { usePrefetchPage } from '../api/queries';
+import { readAs } from './sheets';
 import { usePreferences } from '../state/preferences';
 import { pageHref } from '../state/viewParams';
 import { APP, badgeInfo, issueInfo } from '../vocabulary';
@@ -22,6 +23,8 @@ export function TechName({ name }: { name: string | null | undefined }) {
     </Typography.Text>
   );
 }
+
+readAs(TechName, () => '');
 
 export function StatusTag({ badge, withHelp = true }: { badge: string; withHelp?: boolean }) {
   const info = badgeInfo(badge);
@@ -56,6 +59,8 @@ export function HelpTip({ text }: { text: ReactNode }) {
     </Tooltip>
   );
 }
+
+readAs(HelpTip, () => '');
 
 export function PageHeading({
   title,
@@ -113,6 +118,8 @@ export function PageLink({
   );
 }
 
+readAs(PageLink, ({ title, url }) => ({ text: title, link: url }));
+
 export function CopyButton({ text, label = APP.copyUrl }: { text: string; label?: string }) {
   const { message } = App.useApp();
   return (
@@ -132,6 +139,8 @@ export function CopyButton({ text, label = APP.copyUrl }: { text: string; label?
     </Tooltip>
   );
 }
+
+readAs(CopyButton, () => '');
 
 export function OpenButton({ url }: { url: string }) {
   return (

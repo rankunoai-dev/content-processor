@@ -19,17 +19,17 @@ import {
   Select,
   Space,
   Switch,
-  Table,
-  Tag,
+    Tag,
   Typography,
 } from 'antd';
+import { DataTable } from '../components/DataTable';
 import { useMemo, useState } from 'react';
 import { useCan, useMe } from '../api/auth';
 import { useProjectRuns, useProjectToken, type Project } from '../api/projects';
 import { useSaveVerdict, useVerdicts, type NextStep, type PageVerdict } from '../api/verdicts';
 import { QueryState } from '../components/QueryState';
 import { StatusTag } from '../components/bits';
-import { REVIEW_TAB, formatDate } from '../vocabulary';
+import { DATA_NAMES, REVIEW_TAB, formatDate } from '../vocabulary';
 
 type Show = 'attention' | 'undecided' | 'decided' | 'all';
 const NAME_KEY = 'capture-results-reviewer';
@@ -252,7 +252,8 @@ export function ReviewTab({ project }: { project: Project }) {
                     {REVIEW_TAB.summary(list.counts.undecided ?? 0, list.counts['decision:approved'] ?? 0)}
                   </Typography.Text>
                 </Space>
-                <Table<PageVerdict>
+                <DataTable<PageVerdict>
+                  name={DATA_NAMES.reviewPages}
                   rowKey="url"
                   size="small"
                   scroll={{ x: true }}

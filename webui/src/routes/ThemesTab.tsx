@@ -12,17 +12,17 @@ import {
   Empty,
   Segmented,
   Space,
-  Table,
-  Tag,
+    Tag,
   Tooltip,
   Typography,
 } from 'antd';
+import { DataTable } from '../components/DataTable';
 import { useMemo, useState } from 'react';
 import type { Project } from '../api/projects';
 import { useBuildThemes, useThemeMap, type Theme, type ThemeMap } from '../api/themes';
 import { DownloadMenu } from '../components/DownloadMenu';
 import { QueryState } from '../components/QueryState';
-import { THEMES } from '../vocabulary';
+import { DATA_NAMES, THEMES } from '../vocabulary';
 import { ActionEta } from '../components/Eta';
 
 const STAGES = ['learn', 'compare', 'decide', 'onboard', 'support', 'unknown'];
@@ -93,7 +93,8 @@ function FunnelTable({ map }: { map: ThemeMap }) {
     return { key: w.website, name: `${w.name} (${w.role})`, ...counts };
   });
   return (
-    <Table
+    <DataTable
+      name={DATA_NAMES.funnel}
       size="small"
       pagination={false}
       dataSource={rows}
@@ -133,7 +134,8 @@ function MapView({ map }: { map: ThemeMap }) {
           })),
         ]}
       />
-      <Table<Theme>
+      <DataTable<Theme>
+        name={DATA_NAMES.themes}
         rowKey="theme_id"
         size="small"
         dataSource={shown}

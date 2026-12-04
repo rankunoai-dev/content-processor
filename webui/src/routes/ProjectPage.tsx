@@ -40,6 +40,9 @@ import {
   Typography,
   Upload,
 } from 'antd';
+import { DownloadBar } from '../components/DataDownload';
+import { everyPage } from '../components/sheets';
+import { DataTable } from '../components/DataTable';
 import { useMemo, useState, type ReactNode } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { ApiError } from '../api/client';
@@ -83,7 +86,7 @@ import { RunProgressPanel } from './project/RunProgressPanel';
 import { StatusBar, StatusLegend } from '../components/StatusBar';
 import { PageHeading } from '../components/bits';
 import { moduleByTab } from '../modules';
-import { LITE, MODULES_TEXT, PROJECTS, PROJECT_REPORTS, QUEUE, formatDate, reportKind, roughDuration, ANALYST, EXPORTS, GAPS, MONITORING, RESEARCH, THEMES, AUTH, REVIEW_TAB, GEO } from '../vocabulary';
+import { DATA_COLUMNS, DATA_NAMES, LITE, MODULES_TEXT, PROJECTS, PROJECT_REPORTS, QUEUE, formatDate, reportKind, roughDuration, ANALYST, EXPORTS, GAPS, MONITORING, RESEARCH, THEMES, AUTH, REVIEW_TAB, GEO } from '../vocabulary';
 import { ActionEta } from '../components/Eta';
 
 const STATUS_COLOR: Record<string, string> = {
@@ -616,7 +619,9 @@ function UrlsPanel({ project, site, token }: { project: Project; site: Site; tok
           </Space>
         }
       >
-        <Table
+        <DataTable
+          name={DATA_NAMES.addresses}
+          allRows={() => everyPage((done) => projectsApi.urls(id, site.site_id, q, done, 1000))}
           rowKey="url"
           size="small"
           loading={urls.isFetching}
@@ -822,7 +827,8 @@ function ScrapePanel({
       ) : null}
       <RunProgressPanel project={project} site={site} runs={runs} />
       <Card title={PROJECTS.history}>
-        <Table
+        <DataTable
+          name={DATA_NAMES.scrapes}
           rowKey="run_id"
           size="small"
           dataSource={runs}
@@ -1107,6 +1113,18 @@ function SearchTab({ project }: { project: Project }) {
                   description={data.searched.length === 0 ? PROJECTS.ask.notReady : PROJECTS.ask.empty}
                 />
               ) : (
+                <>
+                <DownloadBar
+                  name={DATA_NAMES.search}
+                  rows={data.hits}
+                  columns={[
+                    { title: DATA_COLUMNS.website, dataIndex: 'site_name' },
+                    { title: DATA_COLUMNS.project, dataIndex: 'project_name' },
+                    { title: DATA_COLUMNS.heading, download: (h) => h.headings.join(' › ') },
+                    { title: DATA_COLUMNS.text, dataIndex: 'text' },
+                    { title: DATA_COLUMNS.address, dataIndex: 'url' },
+                  ]}
+                />
                 <List
                   dataSource={data.hits}
                   renderItem={(h) => (
@@ -1133,6 +1151,7 @@ function SearchTab({ project }: { project: Project }) {
                     </List.Item>
                   )}
                 />
+                </>
               )}
             </Space>
           )}

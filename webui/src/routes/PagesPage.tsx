@@ -9,12 +9,14 @@ import {
   Select,
   Space,
   Switch,
-  Table,
-  Tag,
+    Tag,
   Tooltip,
   Typography,
 } from 'antd';
-import type { ColumnsType, SorterResult } from 'antd/es/table/interface';
+import { api } from '../api/client';
+import { DataTable, type DataColumn } from '../components/DataTable';
+import { everyPage } from '../components/sheets';
+import type { SorterResult } from 'antd/es/table/interface';
 import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import type { PageRow, PagesResponse } from '../api/types';
@@ -31,6 +33,7 @@ import {
   type SortKey,
 } from '../state/viewParams';
 import {
+  DATA_NAMES,
   BADGE_ORDER,
   CHANGES,
   PAGES,
@@ -130,13 +133,15 @@ export default function PagesPage() {
   const sortOrderFor = (key: SortKey) =>
     view.sort === key ? (view.order === 'asc' ? ('ascend' as const) : ('descend' as const)) : null;
 
-  const columns: ColumnsType<PageRow> = [
+  const columns: DataColumn<PageRow>[] = [
     {
       key: 'title',
       title: PAGES.col.page,
       width: 380,
       sorter: true,
       sortOrder: sortOrderFor('title'),
+      download: (row) => row.title,
+      address: (row) => row.url,
       render: (_, row) => (
         <div className="page-cell">
           <a href={pageHref(runId, row.page_key)} onClick={(e) => e.preventDefault()} className="page-cell-title">
@@ -186,6 +191,7 @@ export default function PagesPage() {
       width: 250,
       sorter: true,
       sortOrder: sortOrderFor('issues'),
+      download: (row) => row.issue_keys.map((k) => issueInfo(k).title).join('; '),
       render: (_, row) => {
         if (row.issues === 0) return <Typography.Text type="secondary">{PAGES.noIssues}</Typography.Text>;
         const top = headlineIssue(row.issue_keys);
@@ -338,7 +344,9 @@ export default function PagesPage() {
           rows={10}
         >
           {(data) => (
-            <Table<PageRow>
+            <DataTable<PageRow>
+              name={DATA_NAMES.runPages}
+              allRows={() => everyPage((done) => api.pages(runId, { ...filters, page: done / 200 + 1, size: 200 }))}
               rowKey="page_key"
               size={density}
               columns={visibleColumns}
