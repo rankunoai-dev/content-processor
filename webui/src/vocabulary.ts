@@ -2929,6 +2929,7 @@ export const GEO = {
     'Upload a prompt-tracker report (the prompts, which AI platforms answered, what they cited and whether the client was named). The module reads every prompt on every platform with the setup below: is the client cited, is it mentioned, in how many runs, which competitors are, and which sources win the answer. The next steps match each prompt to the client\'s own pages and write the actions.',
   trackerTitle: 'Prompt-tracker report',
   setupTitle: 'Setup',
+  planTitle: 'Full report and plan',
   uploadHelp:
     'Excel or CSV. The team\'s tracker layout is recognised by its headers. Nothing is sent to any AI platform: the module reads the report you upload.',
   upload: 'Upload a tracker report',

@@ -23,7 +23,7 @@ import { ANALYTICS } from '../vocabulary';
 import { ActionEta } from '../components/Eta';
 
 const pct = (v: number) => `${(v * 100).toFixed(1)}%`;
-const num = (v: number) => Math.round(v).toLocaleString();
+const num = (v: number | null) => (v === null ? '–' : Math.round(v).toLocaleString());
 
 function Url({ url }: { url: string }) {
   return (
