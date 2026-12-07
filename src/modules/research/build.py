@@ -26,6 +26,7 @@ import re
 from collections.abc import Iterable, Mapping, Sequence
 from datetime import UTC, datetime
 from typing import Final, Literal
+from urllib.parse import urlsplit
 
 from src.modules.analyst.playground import Playground
 from src.modules.research.importer import keyword_rows
@@ -206,6 +207,7 @@ def pull_snapshot(
                 ],
             )
         )
+    websites = [_own_pages(w, [x.key for x in order]) for w in websites]
     return ResearchSnapshot(
         snapshot_id=snapshot_id,
         project_id=play.project_ids[0],
@@ -215,6 +217,26 @@ def pull_snapshot(
         keywords=keywords,
         units_spent=client.budget.spent,
         notes=notes,
+    )
+
+
+def _own_pages(site: WebsiteResearch, every: Sequence[str]) -> WebsiteResearch:
+    """Semrush answers for the whole domain: a subdomain keeps the searches of its own pages."""
+    if not any(site.website != k and site.website.endswith("." + k) for k in every):
+        return site
+    own = [
+        r
+        for r in site.keywords
+        if (urlsplit(r.url or "").hostname or "").removeprefix("www.") == site.website
+    ]
+    if len(own) == len(site.keywords):
+        return site
+    return site.model_copy(
+        update={
+            "keywords": own,
+            "overview": None,  # the figures are the whole domain's
+            "note": "only searches of this subdomain's own pages; its totals are unknown",
+        }
     )
 
 

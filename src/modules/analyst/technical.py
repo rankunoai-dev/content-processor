@@ -36,7 +36,7 @@ CHECKS: Final[dict[str, str]] = {
     "robots_meta": "Pages with noindex or nofollow in a robots meta tag",
     "hreflang": "Pages with hreflang alternates, and alternates without a return link",
 }
-_SUFFIX: Final = re.compile(r"\s*[|–—-]\s*[^|–—-]{2,60}$")
+_SUFFIX: Final = re.compile(r"(\s*\|\s*|\s+[–—-]\s+)[^|–—]{2,60}$")
 _BAD_REASONS: Final = {"error_page", "soft_404", "blocked"}
 
 
@@ -76,6 +76,9 @@ def _bad(record: UrlRecord, stamp: PageStamp | None) -> str | None:
     status = _http(record).get("status")
     if isinstance(status, int) and status >= 400:
         return f"HTTP {status}"
+    answered = isinstance(status, int)  # below 400: the page is there, perhaps behind a login
+    if answered and (stamp is None or stamp.exclusion_reason in (None, "blocked")):
+        return None
     if stamp is not None and stamp.exclusion_reason in _BAD_REASONS:
         return stamp.exclusion_reason
     badge = str(record.badge)

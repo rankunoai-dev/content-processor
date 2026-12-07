@@ -319,7 +319,8 @@ def build_page_report(
     report.pages = sorted(rows.values(), key=lambda r: (-r.visits, -r.volume, r.url))
     previous_site = _client(previous, website) if previous else None
     report.cannibalisation = _cannibals(keywords, previous_site, gsc)
-    if keywords:
+    # from a list that was cut short nothing can be said about the pages missing from it
+    if keywords and (gsc is not None or (site is not None and site.complete)):
         unranked = [
             r
             for k, r in rows.items()

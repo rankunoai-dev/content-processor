@@ -54,9 +54,20 @@ _CURRENCY_SYMBOL = {"$": "USD", "£": "GBP", "€": "EUR", "₹": "INR"}
 _CURRENCY_CODE = {"usd": "USD", "gbp": "GBP", "eur": "EUR", "inr": "INR", "rs": "INR"}
 _NUMBER = r"\d{1,3}(?:,\d{3})+(?:\.\d+)?|\d+(?:\.\d+)?"
 _MONEY = re.compile(
-    rf"(?P<sym>[$£€₹])\s?(?P<a>{_NUMBER})|(?P<code>USD|GBP|EUR|INR|Rs\.?)\s?(?P<b>{_NUMBER})",
+    rf"(?:(?P<sym>[$£€₹])\s?(?P<a>{_NUMBER})|\b(?P<code>USD|GBP|EUR|INR|Rs\.?)\s?(?P<b>{_NUMBER}))"
+    r"(?:\s?(?P<times>thousand|million|billion|trillion|bn|[kmb])\b)?",
     re.IGNORECASE,
 )
+_TIMES: dict[str, int] = {
+    "k": 10**3,
+    "thousand": 10**3,
+    "m": 10**6,
+    "million": 10**6,
+    "b": 10**9,
+    "bn": 10**9,
+    "billion": 10**9,
+    "trillion": 10**12,
+}
 _UNITS: dict[str, str] = {
     "%": "percent",
     "percent": "percent",
@@ -333,7 +344,8 @@ def _quantities(text: str) -> tuple[Quantity, ...]:
         else:
             unit = _CURRENCY_CODE[m.group("code").lower().rstrip(".")]
             raw = m.group("b")
-        found.append(Quantity(value=_number(raw), unit=unit, text=m.group(0)))
+        value = _number(raw) * _TIMES.get((m.group("times") or "").lower(), 1)
+        found.append(Quantity(value=value, unit=unit, text=m.group(0)))
         taken.append(m.span())
     for m in _UNIT_RE.finditer(text):
         if any(s <= m.start() < e for s, e in taken):

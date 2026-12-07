@@ -41,6 +41,7 @@ import re
 from collections import Counter, defaultdict
 from collections.abc import Iterable, Mapping, Sequence
 from typing import Final, Literal
+from urllib.parse import urlsplit
 
 from src.modules.content_processor.knowledge.inventory_models import PageInventory
 from src.modules.research.build import estimated_visits
@@ -73,6 +74,10 @@ TEMPLATE_PAGES: Final = 5
 MERGE_SHARE: Final = 0.5
 MERGE_MIN: Final = 4
 MAX_NEW_LINKS: Final = 3
+_SETTLED: Final = 3
+"""A page this high for a search is never asked to give it up."""
+_ABOUT: Final = 0.33
+"""Share of a search's words its rightful page must name (or rank for the search)."""
 _MATCH_SHARE: Final = 0.5
 _MIN_PARAGRAPH_WORDS: Final = 8
 
@@ -321,6 +326,15 @@ def build_plan(
     def cls(url: str) -> Literal["business", "article", "utility"]:
         return page_class(url, topics.page_types.get(page_key(url)))
 
+    titles = {page_key(p.url): p.head.title or "" for p in inventory}
+    ranks = {(query, page_key(page)) for query, page, *_ in raw}
+
+    def about(query: str, url: str) -> bool:
+        """Whether a page ranks for the search, or names most of its words."""
+        key, words = page_key(url), _words(query)
+        named = _words(f"{titles.get(key, '')} {re.sub(r'[-_/]+', ' ', urlsplit(url).path)}")
+        return (query, key) in ranks or len(words & named) >= _ABOUT * len(words)
+
     lines: list[SearchLine] = []
     for query, page, weight, clicks, position in raw:
         funnel = funnel_of(query, brands)
@@ -357,6 +371,10 @@ def build_plan(
             and _is_child(page, owner)
         ):
             status, why = "also_aligned", "the page is more specific than the theme's page"
+        elif model_page is None and position is not None and position <= _SETTLED:
+            status, why = "also_aligned", f"the page is at position {position:.0f}: leave it there"
+        elif model_page is None and not about(query, owner):
+            status, why = "also_aligned", "no other page of the client is about this search"
         else:
             status = "misaligned"
             why = (

@@ -532,6 +532,9 @@ def topical_tables(
     excluded = sorted((k for k in keywords if k.excluded), key=lambda k: -(k.volume or 0))
     places = {k.keyword: client_position(k, found.client_domains) for k in kept}
     floor = found.stats.get("client_floor") or 0
+    same: dict[str, str] = {}  # the biggest way of typing each search
+    for k in kept:
+        same.setdefault(k.group, k.keyword)
     suites = {t.theme_id: t.suite for t in found.themes.themes}
     names = {t.theme_id: t.name for t in found.themes.themes}
 
@@ -651,7 +654,7 @@ def topical_tables(
                         f"{name} position": _blank(k.positions[d][0] if d in k.positions else None)
                         for d, name in found.competitor_domains.items()
                     },
-                    "Same search as": k.group,
+                    "Same search as": same[k.group] if same[k.group] != k.keyword else "",
                     "Found in": ", ".join(k.sources),
                     "Check": k.review,
                 }

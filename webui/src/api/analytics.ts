@@ -33,7 +33,7 @@ export interface AnalyticsReport {
   decays: { url: string; metric: string; before: number; after: number; change: number }[];
   cta_gaps: { url: string; sessions: number; ctas: string[]; forms: number }[];
   ai_referrals: { url: string; sessions: number; sources: Record<string, number> }[];
-  post_edit: { url: string; change: string; sessions_before: number; sessions_after: number; key_events_before: number; key_events_after: number }[];
+  post_edit: { url: string; change: string; sessions_before: number | null; sessions_after: number; key_events_before: number | null; key_events_after: number }[];
   notes: string[];
 }
 

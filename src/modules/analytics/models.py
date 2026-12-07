@@ -149,9 +149,9 @@ class PostEdit(StrictModel):
 
     url: str
     change: str
-    sessions_before: int
+    sessions_before: int | None
     sessions_after: int
-    key_events_before: float
+    key_events_before: float | None
     key_events_after: float
 
 

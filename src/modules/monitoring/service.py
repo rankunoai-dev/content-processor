@@ -39,7 +39,7 @@ from src.modules.content_processor.projects.notify import Notifier, notifier_fro
 from src.modules.content_processor.projects.runner import ScrapeRunner
 from src.modules.content_processor.projects.store import ProjectStore
 from src.modules.content_processor.webapi.projects_api import KnowledgeAccess
-from src.modules.monitoring.check import _alert, run_check
+from src.modules.monitoring.check import SEVERITY_ORDER, _alert, run_check
 from src.modules.monitoring.digest import send_digest
 from src.modules.monitoring.models import Alert, MonitorCheck, RecrawlPlan, SiteDiff
 from src.modules.monitoring.store import MonitorStore, write_check_workbook
@@ -234,7 +234,10 @@ def run_project_check(
             cache.close()
     extra = analytics_alerts(projects, project_id)
     if extra:
-        check = check.model_copy(update={"alerts": [*check.alerts, *extra]})
+        alerts = sorted([*check.alerts, *extra], key=lambda a: SEVERITY_ORDER[a.severity])
+        high = sum(1 for a in alerts if a.severity == "high")
+        stats = {**check.stats, "alerts": len(alerts), "alerts_high": high}
+        check = check.model_copy(update={"alerts": alerts, "stats": stats})
     path = store.save(check)
     workbook = write_check_workbook(check, store.workbook(check))
     eta_book(projects.root).record(

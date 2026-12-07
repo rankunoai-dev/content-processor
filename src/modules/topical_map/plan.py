@@ -273,6 +273,38 @@ def _rival(
     )
 
 
+def _one_page(
+    pages: Sequence[PageGroup],
+    matched: Mapping[int, tuple[ClientPage, str]],
+    known: Mapping[str, ClientPage],
+    domains: Sequence[str],
+) -> tuple[list[PageGroup], int]:
+    """Join a page to build with the page whose address already ranks for it.
+
+    When Google shows one address on page one for both, it is one page. Two pages of one
+    name in a theme are one page as well.
+    """
+    owner = {a.key: n for n, (a, _) in matched.items()}
+    into: dict[int, int] = {}
+    named: dict[tuple[str, str], int] = {}
+    for n, page in enumerate(pages):
+        first = named.setdefault((page.theme_id, group_key(page.name)), n)
+        place = _place(page.groups[0], domains)
+        if first != n:
+            into[n] = first
+        elif n not in matched and place is not None and place[0] <= 10 and place[1]:
+            other = owner.get(_resolve(join_key(place[1]), known))
+            if other is not None and other != n:
+                into[n] = other
+    for n, other in into.items():
+        while other in into and into[other] != n:
+            other = into[other]
+        if other != n and other not in into:
+            pages[other].groups.extend(pages[n].groups)
+    kept = [p for n, p in enumerate(pages) if n not in into]
+    return kept, len(into)
+
+
 def plan_pages(
     pages: Sequence[PageGroup],
     themes: ThemeList,
@@ -290,6 +322,9 @@ def plan_pages(
         own = group_key(page.name)  # the search the page is named after leads, then the biggest
         page.groups.sort(key=lambda g: (g.key != own, -g.weight, g.key))
     matched = _matches(pages, known, domains, embed, topics or {})
+    pages, merged = _one_page(pages, matched, known, domains)
+    if merged:
+        matched = _matches(pages, known, domains, embed, topics or {})
     owner = {a.key: n for n, (a, _) in matched.items()}
     out: list[PlannedPage] = []
     for n, page in enumerate(pages):

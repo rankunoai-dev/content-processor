@@ -1554,3 +1554,12 @@ git worktree add ../content-processor-lane4 -b lane/L4-verify
 - **Why:** Drupal wraps every page in `dialog-off-canvas-main-canvas`; `adapters/regions.py` read it as a hamburger menu, so 92% of gep.com's pages kept no main text and 1,557 looked like copies of each other.
 - **What landed:** the wrapper is ignored and a `<main>` is never part of a menu; CLI `relabel` corrects saved records from their saved HTML into a new file; a redirect to a page no longer takes the page out of the search (`indexing.load_run`, `playground.stamps`).
 - **After it:** run `relabel`, then `stamp`, `catalog`, `index`, `inventory` for each affected website. Sampled: gep.com all pages, John Hancock none.
+
+## [2026-12-07] AI answer readiness by code, and the audit of 4 December (`feat/page-readiness`)
+
+- **Branch / worktree:** `feat/page-readiness` at `../content-processor-wrappers`, from main `6edfe32`.
+- **Why (user):** limits of the cannibalisation, AI answer readiness and technical hygiene cards; then "audit all the functionality" for false alarms.
+- **What landed:** `geo/readiness.py` (8 checks per page, tool `get_answer_readiness`, MCP counts now 27 / 35); `find_similar_pages` pages with `offset`, skips noindex and cross-language pairs; `_cause` in `get_seo_issues`; cards cannibalization / ai-answer-readiness / technical-hygiene v2. Audit fixes across inventory (third-party regions, scripts-only links by address), research (intent, `names_brand`, subdomain rows, settled owners), monitoring (template schema changes, new-page evidence, recounted alerts), analytics (missing period = decay, `*_before` None), technical (`_bad`), semantic/review/statements/topics/claims, theming, content auditor, topical map plan. Tests: `tests/modules/test_audit_dec4.py`.
+- **Data:** GEP relabelled (6,967 of 21,267 records) and re-stamped, catalogued, indexed and inventoried; live files backed up to `app_data/_backup/` before the swap.
+- **Still open from the audit:** FAQ accordions in the Content Auditor, two conflicting description-length rules, slow GEP `/links`, offering-catalog noise, all-pair exact duplicates, news flag in the semantic verdict.
+- **Open contract requests:** none.
