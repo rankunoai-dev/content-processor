@@ -120,3 +120,10 @@ Only Lane L0 edits `contracts.py`, `enums.py`, `workers/ports.py`, `ledger/schem
   3. `ControlKind` gains `"variant"` and `"facet"`; `ExplorationResult` gains `variant_dimensions` and `facets` (lists of dicts, default empty). The render worker adds them to the page facts only when non-empty.
 - **Why:** B-14 (case 43): price, stock and SKU text behind option pickers, and listing content behind filters, were never captured.
 - **Status:** LANDED with `feat/variant-facet-actions` (2026-10-28). One dimension at a time (no cross-product); filter links are follow-ups like `paginate_get` next-page links, never opened; cart/buy/wishlist/sign-in and form apply/clear buttons are never clicked; all under the GET-only, no-navigation guard.
+
+### CR-013: Package limits and lint exceptions for the push guard
+- **Lane:** owner (team guardrails)
+- **File(s):** pyproject.toml
+- **Change:** `selectolax` capped below 1 (1.0 changed its types and broke the check on GitHub); ruff lets `scripts/guard/` print and start programs. Versions are now locked in `constraints.txt`.
+- **Why:** every computer and GitHub must judge a change the same way.
+- **Status:** LANDED with `chore/team-guardrails` (2026-12-14).

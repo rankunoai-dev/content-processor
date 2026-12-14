@@ -84,7 +84,7 @@ describe('analytics card', () => {
     fireEvent.click(screen.getByText('Save property'));
     await waitFor(() => expect(sent).toHaveLength(1));
     expect(sent[0]).toEqual({ path: '/api/projects/p1/analytics/settings', method: 'POST', body: { property_id: '123456789', website: null } });
-  }, 60_000);
+  });
 
   it('asks for the unlock and shows the empty state without data', async () => {
     serve({
@@ -95,5 +95,5 @@ describe('analytics card', () => {
     show(null);
     expect(await screen.findByText('No GA4 data has been added to this project yet.', {}, { timeout: 15_000 })).toBeInTheDocument();
     expect(screen.getByText('Choose the GA4 CSV').closest('button')).toBeDisabled();
-  }, 60_000);
+  });
 });

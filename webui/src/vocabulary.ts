@@ -1263,7 +1263,8 @@ export function formatDate(iso: string | null | undefined, withTime = false): st
   if (!iso) return '';
   const d = new Date(iso);
   if (Number.isNaN(d.getTime())) return iso;
-  return d.toLocaleString(undefined, withTime
+  // one spelling everywhere ("2 Nov 2026"), whatever language the browser is set to
+  return d.toLocaleString('en-GB', withTime
     ? { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' }
     : { year: 'numeric', month: 'short', day: 'numeric' });
 }

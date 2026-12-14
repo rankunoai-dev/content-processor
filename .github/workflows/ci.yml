@@ -1,5 +1,8 @@
 # Quality gate for every push and pull request (WORK_BREAKDOWN §4.3, release gate V-7).
 #
+# Pull requests into main also pass guard.yml (rules, reviewer agents). The same checks run on
+# each developer's computer before a push: scripts/guard/gate.py. Keep the two in step.
+#
 # gate               required: ruff, mypy --strict, pytest with the 85% coverage floor,
 #                    and the V-7 release gate (zero false VERIFIED_WITHIN_SCOPE) as its
 #                    own step. Same checks as scripts/verify.ps1.
@@ -40,7 +43,7 @@ jobs:
       - name: Python packages
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -e ".[dev,browser,docs,unblock,office,pdf]"
+          python -m pip install -c constraints.txt -e ".[dev,browser,docs,auditor,unblock,office,pdf,fallback,claude,mcp]"
 
       - name: Chromium for the browser tests
         run: python -m playwright install --with-deps chromium
@@ -52,7 +55,7 @@ jobs:
         run: ruff check .
 
       - name: Types
-        run: mypy --strict src fixtures
+        run: mypy --strict --explicit-package-bases src fixtures scripts/guard
 
       - name: Release gate V-7 (zero false VERIFIED_WITHIN_SCOPE)
         run: pytest tests/modules/content_processor/test_verify_release_gate.py tests/modules/content_processor/test_fixture_manifest.py
@@ -118,7 +121,7 @@ jobs:
       - name: Python packages
         run: |
           python -m pip install --upgrade pip
-          python -m pip install -e ".[dev]"
+          python -m pip install -c constraints.txt -e ".[dev,browser,docs,auditor,unblock,office,pdf,fallback,claude,mcp]"
 
       - name: Ledger integration and chaos tests
         run: pytest -m "integration or chaos" tests/modules/content_processor/test_ledger_integration.py -v

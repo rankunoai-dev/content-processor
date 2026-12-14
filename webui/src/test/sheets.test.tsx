@@ -65,4 +65,4 @@ it('downloads every page of the table, not only the visible one', async () => {
   await userEvent.click(screen.getByRole('button', { name: 'Download everything on this screen' }));
   await userEvent.click((await screen.findAllByText('PDF (.pdf)')).at(-1) as HTMLElement);
   await waitFor(() => expect(vi.mocked(fetch).mock.calls.some(([u]) => String(u) === '/api/exports/view.pdf')).toBe(true));
-}, 30_000);
+});

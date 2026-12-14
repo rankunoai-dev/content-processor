@@ -1563,3 +1563,13 @@ git worktree add ../content-processor-lane4 -b lane/L4-verify
 - **Data:** GEP relabelled (6,967 of 21,267 records) and re-stamped, catalogued, indexed and inventoried; live files backed up to `app_data/_backup/` before the swap.
 - **Still open from the audit:** FAQ accordions in the Content Auditor, two conflicting description-length rules, slow GEP `/links`, offering-catalog noise, all-pair exact duplicates, news flag in the semantic verdict.
 - **Open contract requests:** none.
+
+## [2026-12-14] Team guardrails: rules, build and reviewer agents before every push (`chore/team-guardrails`)
+
+- **Branch / worktree:** `chore/team-guardrails` at `../content-processor-guard`, from main `9762270`.
+- **Why (user):** four interns join; nobody but the owner may push to `main`, and every push to any branch must pass the reviewer agents and the build.
+- **What landed:** `scripts/guard/` (`policy.py` rules, `reviewers.py` four read-only Claude reviewers and a verifier, `gate.py`), `.githooks/pre-push` and `pre-commit`, `.claude/agents/guard-*.md`, `.claude/settings.json`, `.github/workflows/guard.yml`, `CODEOWNERS`, two rulesets to import, `constraints.txt` (locked versions, used by CI and `bootstrap.ps1`), `docs/TEAM_WORKFLOW.md`, `tests/guard/`.
+- **Fixed on the way:** CI on GitHub (unlocked packages broke the type check; `formatDate` followed the computer's language); a batch kept running after the app stopped when the app ran in a virtual environment on Windows (`cli._app_process`).
+- **For every lane:** run `git config core.hooksPath .githooks` once per clone (worktrees share it), and merge `origin/main` into every branch made before this change: without `.githooks/` in the folder git checks nothing and says nothing. New data files are refused outside `fixtures/` and `tests/`. `python -m scripts.guard.gate check` runs everything without pushing.
+- **Owner still has to:** merge, import the two rulesets, set `guard.owner`, and choose whether the reviewers also run on GitHub (`docs/TEAM_WORKFLOW.md`, "For the owner").
+- **Open contract requests:** none.

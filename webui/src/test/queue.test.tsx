@@ -135,7 +135,7 @@ describe('the shared scrape queue', () => {
     expect(asked).not.toContain('/api/queue');
     await user.click(startText.closest('button') as HTMLElement);
     await waitFor(() => expect(asked).toContain('/api/queue'), FIRST_PAINT);
-  }, 60_000);
+  });
 
   it('shows what runs, who waits in which order and roughly how long', async () => {
     fakeServer({ 'GET /api/queue': () => [200, queue] });
@@ -179,5 +179,5 @@ describe('the shared scrape queue', () => {
     await waitFor(() => expect(sent).toHaveLength(1));
     expect(sent[0]?.body).toEqual({ on_turn: 'notify', email: 'asha@example.com', email_when_done: true });
     expect(window.localStorage.getItem('cp.queue.email')).toBe('asha@example.com');
-  }, 120_000);
+  });
 });

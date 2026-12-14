@@ -135,7 +135,7 @@ describe('backlinks card', () => {
     expect(download.getAttribute('href')).toBe('/api/projects/p1/backlinks/workbook');
     expect(screen.getByText('https://www.example.com/tools/calculator')).toBeInTheDocument();
     expect(screen.getByText('Pull from Ahrefs').closest('button')).not.toBeDisabled();
-  }, 60_000);
+  });
 
   it('says pulls are off and asks for the unlock before importing', async () => {
     serve({
@@ -146,5 +146,5 @@ describe('backlinks card', () => {
     expect(await screen.findByText(/Ahrefs pulls are switched off: no API key is set/, {}, { timeout: 15_000 })).toBeInTheDocument();
     await waitFor(() => expect(screen.getByText('No backlink data has been added to this project yet.')).toBeInTheDocument());
     expect(screen.getByText('Choose the export').closest('button')).toBeDisabled();
-  }, 60_000);
+  });
 });

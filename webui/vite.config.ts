@@ -29,6 +29,9 @@ export default defineConfig({
     globals: true,
     setupFiles: ['./src/test/setup.ts'],
     css: false,
-    testTimeout: 20000,
+    // A busy computer must not fail a good test: few workers, long limits.
+    testTimeout: 120000,
+    minWorkers: 1,
+    maxWorkers: 4,
   },
 });

@@ -1,0 +1,39 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "permissions": {
+    "deny": [
+      "Read(./.env)",
+      "Read(./.env.local)",
+      "Bash(git push *--no-verify*)",
+      "Bash(git push *--force*)",
+      "Bash(git push -f *)",
+      "Bash(git commit *--no-verify*)",
+      "Bash(git commit -n *)",
+      "Bash(git config *hooksPath*)",
+      "Bash(git config *guard.owner*)",
+      "Bash(git -c *hooksPath*)",
+      "PowerShell(git push *--no-verify*)",
+      "PowerShell(git push *--force*)",
+      "PowerShell(git push -f *)",
+      "PowerShell(git commit *--no-verify*)",
+      "PowerShell(git commit -n *)",
+      "PowerShell(git config *hooksPath*)",
+      "PowerShell(git config *guard.owner*)",
+      "PowerShell(git -c *hooksPath*)"
+    ],
+    "ask": [
+      "Bash(git push *)",
+      "Bash(git reset --hard*)",
+      "Bash(git clean *)",
+      "Bash(git branch -D *)",
+      "PowerShell(git push *)",
+      "PowerShell(git reset --hard*)",
+      "PowerShell(git clean *)",
+      "PowerShell(git branch -D *)",
+      "Edit(./scripts/guard/**)",
+      "Edit(./.githooks/**)",
+      "Edit(./.github/**)",
+      "Edit(./.claude/**)"
+    ]
+  }
+}

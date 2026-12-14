@@ -12,6 +12,15 @@ Whenever a session lands a significant feature (a new capability, check, report 
 
 Bug fixes and refactors that change nothing a reader would notice do not need an entry.
 
+## The guard
+
+Several people work in this repository. Every push runs `.githooks/pre-push`: rules, build pipeline and reviewer agents (`docs/TEAM_WORKFLOW.md`). For every session:
+
+- Work on a branch, never on `main`. Never push to `main`.
+- Never go around the guard: no `--no-verify`, no force push, no change to `core.hooksPath` or `guard.owner`. When it says FAIL, fix the cause; do not weaken a test, a rule or a reviewer.
+- Do not change `scripts/guard/`, `.githooks/`, `.github/`, `.claude/`, `constraints.txt` or `pyproject.toml` unless the owner asked for it.
+- Never commit client data, scraped data or keys.
+
 ## Coordination
 
 Read `docs/LANE_LOG.md`, `docs/WORK_BREAKDOWN.md` and `docs/CONTRACT_REQUESTS.md` before starting, and append a lane-log entry when done.

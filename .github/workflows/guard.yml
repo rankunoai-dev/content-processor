@@ -1,0 +1,79 @@
+# The rules and the reviewer agents, run by GitHub on every pull request into main.
+#
+# pull_request_target takes this file and scripts/guard from main, so a pull request cannot
+# change its own judge. The pull request's code is only read here, never run: keep it that way
+# (no pip install, npm, pytest or script from the pull request in this file).
+#
+# policy     always on.
+# ai-review  on when the repository variable AI_REVIEW is "on" (docs/TEAM_WORKFLOW.md). Only for
+#            branches of this repository: a stranger's fork must not spend our budget.
+
+name: guard
+
+on:
+  pull_request_target:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: guard-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  policy:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Fetch the pull request to read it
+        env:
+          NUMBER: ${{ github.event.pull_request.number }}
+        run: git fetch --no-tags origin "refs/pull/${NUMBER}/head:refs/guard/pull"
+
+      - name: Rules
+        run: python -m scripts.guard.gate policy --base origin/main --head refs/guard/pull
+
+  ai-review:
+    needs: policy
+    # also after a failed policy check, so the author sees everything at once
+    if: "!cancelled() && vars.AI_REVIEW == 'on'"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    environment: ai-review
+    steps:
+      # a skipped job counts as passed, so this has to fail
+      - name: Refuse a fork
+        if: github.event.pull_request.head.repo.full_name != github.repository
+        run: |
+          echo "The reviewers only read branches of this repository. Push your branch here."
+          exit 1
+
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+
+      - name: Fetch the pull request to read it
+        env:
+          NUMBER: ${{ github.event.pull_request.number }}
+        run: git fetch --no-tags origin "refs/pull/${NUMBER}/head:refs/guard/pull"
+
+      - name: Claude Code
+        run: npm install -g @anthropic-ai/claude-code@2.1.346
+
+      - name: Reviewer agents
+        env:
+          ANTHROPIC_API_KEY: ${{ secrets.ANTHROPIC_API_KEY }}
+        run: python -m scripts.guard.gate review --base origin/main --head refs/guard/pull

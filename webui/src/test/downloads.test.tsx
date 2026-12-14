@@ -98,5 +98,5 @@ describe('downloads tab', () => {
       'href',
       '/api/projects/p1/exports/all.zip',
     );
-  }, 60_000);
+  });
 });
