@@ -4,6 +4,8 @@ An evidence-backed web and document content extraction system engineered to **ex
 
 This repository hosts the foundational research, architecture designs, test inventories, and technical audits for building a trustworthy content extraction platform. The system pairs multi-channel capture (raw HTTP, rendered browser states, accessibility trees, and visual OCR) with an immutable ledger of resources, states, and regions to make omissions explicit.
 
+**Working on this repository?** Start with [docs/TEAM_WORKFLOW.md](docs/TEAM_WORKFLOW.md): set-up, the daily steps and the checks every push must pass.
+
 ---
 
 ## Table of Contents

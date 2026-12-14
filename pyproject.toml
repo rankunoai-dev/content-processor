@@ -17,7 +17,7 @@ dependencies = [
     "tenacity>=8.3",
     "psycopg[binary]>=3.1",
     "httpx>=0.27",
-    "selectolax>=0.3.21",
+    "selectolax>=0.3.21,<1",
     "fastapi>=0.110",
     "uvicorn>=0.29",
     "numpy>=1.26",
@@ -54,6 +54,8 @@ ignore = ["D203", "D213", "ANN401"]
 [tool.ruff.lint.per-file-ignores]
 "tests/**" = ["S101", "S104", "S105", "S106", "D100", "D101", "D102", "D103", "D107", "ANN001", "ANN003", "ANN201", "ANN202"]
 "fixtures/**" = ["S104", "D103"]
+# The guard prints its findings and starts git, the build tools and Claude Code.
+"scripts/guard/**" = ["T201", "S603", "S607"]
 # Benchmark scripts (docs/eval): they print their results and write wide report tables.
 "docs/eval/**" = ["E501", "C408", "D103", "T201", "S101", "SIM115"]
 

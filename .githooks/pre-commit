@@ -1,0 +1,4 @@
+#!/bin/sh
+# Stops a commit on main, a password, a data file or a merge conflict. See docs/TEAM_WORKFLOW.md.
+. "$(dirname "$0")/_python"
+exec "$PY" -m scripts.guard.gate commit

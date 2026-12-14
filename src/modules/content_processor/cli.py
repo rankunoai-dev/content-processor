@@ -715,6 +715,34 @@ def _wait_for_process_end(pid: int) -> None:
         time.sleep(2.0)
 
 
+def _app_process() -> int:
+    """The id of the process that started this one.
+
+    In a virtual environment on Windows, python.exe is a small launcher that starts the real
+    Python and waits for it: the parent is then our own launcher, and the app is its parent.
+    """
+    parent = os.getppid()
+    if os.name != "nt" or sys.prefix == sys.base_prefix:
+        return parent
+    import ctypes  # noqa: PLC0415 - Windows only
+
+    windll = getattr(ctypes, "windll")  # noqa: B009 - absent elsewhere
+    kernel32 = windll.kernel32
+    kernel32.OpenProcess.restype = ctypes.c_void_p
+    handle = kernel32.OpenProcess(0x1000, False, parent)  # PROCESS_QUERY_LIMITED_INFORMATION
+    if not handle:
+        return parent
+    try:
+        # PROCESS_BASIC_INFORMATION: the last of its six fields is the parent's id
+        facts = (ctypes.c_void_p * 6)()
+        failed = windll.ntdll.NtQueryInformationProcess(
+            ctypes.c_void_p(handle), 0, facts, ctypes.sizeof(facts), None
+        )
+        return parent if failed or not facts[5] else int(facts[5])
+    finally:
+        kernel32.CloseHandle(ctypes.c_void_p(handle))
+
+
 def _exit_when_parent_stops() -> None:
     """Stop this process when the app that started it is gone.
 
@@ -724,7 +752,7 @@ def _exit_when_parent_stops() -> None:
     The parent's process is watched, not a pipe on stdin: on Windows a pending read of
     stdin makes starting any further program from this process hang.
     """
-    parent = os.getppid()
+    parent = _app_process()
 
     def watch() -> None:
         try:

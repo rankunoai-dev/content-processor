@@ -61,12 +61,12 @@ if ($Fast) {
         Invoke-Gate 'Format (changed)' (@('-m', 'ruff', 'format', '--check') + $changed)
         Invoke-Gate 'Lint (changed)'   (@('-m', 'ruff', 'check') + $changed)
     }
-    Invoke-Gate 'Type check'  @('-m', 'mypy', 'src')
+    Invoke-Gate 'Type check'  @('-m', 'mypy', '--strict', '--explicit-package-bases', 'src', 'fixtures', 'scripts/guard')
     Invoke-Gate 'Tests (affected only)' @('-m', 'pytest', '--testmon', '-n', 'auto', '--no-cov')
 } else {
     Invoke-Gate 'Format'      @('-m', 'ruff', 'format', '--check', '.')
     Invoke-Gate 'Lint'        @('-m', 'ruff', 'check', '.')
-    Invoke-Gate 'Type check'  @('-m', 'mypy', 'src')
+    Invoke-Gate 'Type check'  @('-m', 'mypy', '--strict', '--explicit-package-bases', 'src', 'fixtures', 'scripts/guard')
     Invoke-Gate 'Tests'       @('-m', 'pytest', '--cov=src', '--cov-report=term-missing', '-n', 'auto')
 }
 

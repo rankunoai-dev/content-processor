@@ -1,0 +1,10 @@
+# Finds the project's Python: this folder's .venv, the main checkout's .venv, then the PATH.
+top=$(git rev-parse --show-toplevel)
+main=$(dirname "$(git rev-parse --path-format=absolute --git-common-dir)")
+PY=python
+for dir in "$main" "$top"; do
+  for exe in "$dir/.venv/Scripts/python.exe" "$dir/.venv/bin/python"; do
+    [ -x "$exe" ] && PY="$exe"
+  done
+done
+cd "$top" || exit 1

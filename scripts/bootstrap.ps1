@@ -8,12 +8,9 @@
 
 .EXAMPLE
     .\scripts\bootstrap.ps1
-    .\scripts\bootstrap.ps1 -WithSeo    # also install the SEO domain libraries
 #>
 [CmdletBinding()]
-param(
-    [switch]$WithSeo
-)
+param()
 
 $ErrorActionPreference = 'Stop'
 $RepoRoot = Split-Path -Parent $PSScriptRoot
@@ -21,10 +18,13 @@ Set-Location $RepoRoot
 
 # --- 1. Locate a Python 3.11+ interpreter --------------------------------
 $python = $null
-foreach ($candidate in @('py -3.12', 'py -3.11', 'python')) {
+# 3.11 first: it is the version GitHub checks with and constraints.txt was made on
+foreach ($candidate in @('py -3.11', 'py -3.12', 'python')) {
     $parts = $candidate.Split(' ')
-    $exe = Get-Command $parts[0] -ErrorAction SilentlyContinue
-    if ($exe) { $python = $candidate; break }
+    if (-not (Get-Command $parts[0] -ErrorAction SilentlyContinue)) { continue }
+    $options = @($parts | Select-Object -Skip 1) + @('-c', 'import sys; sys.exit(sys.version_info < (3, 11))')
+    try { & $parts[0] @options 2>$null | Out-Null } catch { continue }
+    if ($LASTEXITCODE -eq 0) { $python = $candidate; break }
 }
 
 if (-not $python) {
@@ -32,7 +32,7 @@ if (-not $python) {
 No Python interpreter found.
 
 Install Python 3.11 or newer, then re-run this script:
-  winget install Python.Python.3.12
+  winget install Python.Python.3.11
 
 Note: the "python3" stub under WindowsApps is a Microsoft Store placeholder,
 not a real interpreter.
@@ -55,9 +55,11 @@ if (-not (Test-Path $venvPython)) { Write-Error "venv creation failed: $venvPyth
 # --- 3. Install dependencies ----------------------------------------------
 Write-Host 'Installing dependencies...' -ForegroundColor Cyan
 & $venvPython -m pip install --upgrade pip
-$extras = if ($WithSeo) { '.[dev,seo]' } else { '.[dev]' }
-& $venvPython -m pip install -e $extras
+# the locked versions, and every extra the checks need: the same set GitHub installs
+& $venvPython -m pip install -c constraints.txt -e '.[dev,browser,docs,auditor,unblock,office,pdf,fallback,claude,mcp]'
 if ($LASTEXITCODE -ne 0) { Write-Error 'Dependency installation failed.' }
+& $venvPython -m playwright install chromium
+if ($LASTEXITCODE -ne 0) { Write-Error 'Browser installation failed.' }
 
 # --- 4. Seed the local environment file -----------------------------------
 if (-not (Test-Path '.env')) {
@@ -67,13 +69,11 @@ if (-not (Test-Path '.env')) {
     Write-Host '.env already exists; leaving it untouched.' -ForegroundColor DarkGray
 }
 
-# --- 5. Install git hooks (only if this is a git repo) --------------------
-if ((Test-Path '.git') -and (Get-Command git -ErrorAction SilentlyContinue)) {
-    & $venvPython -m pre_commit install
-    Write-Host 'Installed pre-commit hooks.' -ForegroundColor Green
-} else {
-    Write-Host 'Not a git repository - skipping pre-commit hook install.' -ForegroundColor DarkGray
-}
+# --- 5. Switch on the guard ------------------------------------------------
+# .githooks checks every commit and every push (docs/TEAM_WORKFLOW.md).
+git config core.hooksPath .githooks
+if ($LASTEXITCODE -ne 0) { Write-Error 'The guard could not be switched on.' }
+Write-Host 'Guard switched on: every push is checked first.' -ForegroundColor Green
 
 Write-Host ''
 Write-Host 'Bootstrap complete.' -ForegroundColor Green

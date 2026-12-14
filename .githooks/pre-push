@@ -1,0 +1,5 @@
+#!/bin/sh
+# Runs the rules, the build pipeline and the reviewer agents before anything leaves this
+# computer. See docs/TEAM_WORKFLOW.md. GitHub repeats the checks before main.
+. "$(dirname "$0")/_python"
+exec "$PY" -m scripts.guard.gate push "$@"

@@ -2,3 +2,7 @@
 deploy/start.sh text eol=lf
 Dockerfile text eol=lf
 .dockerignore text eol=lf
+# Git for Windows runs the hooks in a Unix shell.
+.githooks/* text eol=lf
+# everybody appends to the lane log: keep both sides instead of a conflict
+docs/LANE_LOG.md merge=union
