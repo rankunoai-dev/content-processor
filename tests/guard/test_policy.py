@@ -136,6 +136,26 @@ def test_merging_main_into_a_branch_does_not_blame_the_branch(repo: Repo) -> Non
     assert check_history(repo.path, "main", "HEAD") == []
 
 
+def test_a_pull_after_somebody_else_pushed_does_not_blame_the_branch(repo: Repo) -> None:
+    repo.git("branch", "colleague")
+    repo.git("switch", "-q", "main")
+    repo.commit({"docs/owners_own.xlsx": "x"})
+    repo.git("switch", "-q", "work")
+    repo.git("merge", "-q", "--no-ff", "--no-edit", "main")
+    repo.git("switch", "-q", "colleague")
+    repo.commit({"src/theirs.py": "x = 1\n"})
+    repo.git("switch", "-q", "work")
+    repo.git("merge", "-q", "--no-edit", "colleague")  # the last parent is not main
+    assert check_history(repo.path, "main", "HEAD") == []
+
+
+def test_a_key_after_an_old_mac_line_ending(repo: Repo) -> None:
+    (repo.path / "src").mkdir()
+    (repo.path / "src/new.py").write_bytes(b"a = 1\rkey = 'sk-ant-" + b"a1B2c3D4" * 4 + b"'\n")
+    repo.commit({})
+    assert len(problems(repo, BLOCK)) == 1
+
+
 def test_a_merge_conflict_left_in_a_file(repo: Repo) -> None:
     repo.commit({"src/new.py": "<<<<<<< HEAD\na\n=======\nb\n>>>>>>> other\n"})
     assert len(problems(repo, BLOCK)) == 2

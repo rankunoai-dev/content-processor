@@ -319,6 +319,8 @@ def main(argv: list[str] | None = None) -> int:
         base = git(repo, "merge-base", args.base, args.head).strip()
         if args.part == "policy":
             good = rules(repo, base, args.head, strict=True)
+        elif not rules(repo, base, args.head):
+            good = False  # a key or client data is not sent to the reviewers
         else:
             with checkout(repo, args.head) as desk:
                 good = _review(repo, base, args.head, args.base, desk)

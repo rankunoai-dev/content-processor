@@ -338,3 +338,15 @@ def test_commit_all_is_checked_by_the_real_hook(repo: Repo) -> None:
     assert "looks like a real AWS key" in stopped.value.stdout + stopped.value.stderr
     (repo.path / "README.md").write_text("fine", encoding="utf-8")
     repo.git("commit", "-am", "change")
+
+
+def test_what_github_runs(repo: Repo, agents: Agents, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.chdir(repo.path)
+    where = ["--base", "origin/main", "--head", "HEAD"]
+    repo.commit({"CLAUDE.md": "changed\n"})
+    assert gate.main(["policy", *where]) == 1  # only the owner lets this in
+    assert gate.main(["review", *where]) == 0
+    assert len(agents.calls) == 4
+    repo.commit({".env": "A=1\n"})
+    assert gate.main(["review", *where]) == 1
+    assert len(agents.calls) == 4  # nothing private is sent to the reviewers

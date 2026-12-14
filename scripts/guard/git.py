@@ -32,15 +32,19 @@ def _staged_env() -> dict[str, str]:
 
 
 def _run(repo: Path, args: tuple[str, ...]) -> subprocess.CompletedProcess[str]:
-    return subprocess.run(
+    done = subprocess.run(
         ["git", "-c", "core.quotepath=off", *args],
         cwd=repo,
         env=_staged_env() if "--cached" in args else clean_env(),
         capture_output=True,
-        encoding="utf-8",
-        errors="replace",
         check=False,
     )
+    # decoded here: text mode also turns a lone carriage return into a new line, which would hide
+    # what follows it from the secret check
+    out, err = (
+        raw.decode("utf-8", "replace").replace("\r\n", "\n") for raw in (done.stdout, done.stderr)
+    )
+    return subprocess.CompletedProcess(done.args, done.returncode, out, err)
 
 
 def git(repo: Path, *args: str) -> str:

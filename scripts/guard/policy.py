@@ -224,6 +224,18 @@ def _secret(path: str, number: int, line: str) -> list[Problem]:
     return []
 
 
+def _sent(repo: Path, before: str, commit: str) -> list[Problem]:
+    found = [
+        p
+        for c in read_changes(repo, before, commit)
+        for p in _file_problems(repo, before, c)
+        if p.level == BLOCK
+    ]
+    for path, number, line in _added_lines(repo, before, commit):
+        found += _secret(path, number, line)
+    return found
+
+
 def check_history(repo: Path, base: str, head: str) -> list[Problem]:
     """What a single commit added and a later one removed: a push still sends it."""
     problems: list[Problem] = []
@@ -232,16 +244,9 @@ def check_history(repo: Path, base: str, head: str) -> list[Problem]:
         if not parents:
             problems.append(Problem(BLOCK, commit[:9], "does not start from main"))
             continue
-        # a merge commit is compared with what was merged in, so main's own files do not count
-        before = parents[-1]
-        found = [
-            p
-            for c in read_changes(repo, before, commit)
-            for p in _file_problems(repo, before, c)
-            if p.level == BLOCK
-        ]
-        for path, number, line in _added_lines(repo, before, commit):
-            found += _secret(path, number, line)
+        # a merge brings in what its other sides had; only what none of them had is its own
+        each = [_sent(repo, parent, commit) for parent in parents]
+        found = [p for p in each[0] if all(p in others for others in each[1:])]
         problems += [
             Problem(BLOCK, p.path, f"{p.message} (in commit {commit[:9]}; take it out of the "
                     "history, deleting it in a later commit is not enough)")
