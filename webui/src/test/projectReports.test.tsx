@@ -112,5 +112,5 @@ describe('project reports', () => {
     expect(rows[2]).toMatch(/^Duplication/);
     const zip = screen.getByText('Download all (zip)').closest('a');
     expect(zip?.getAttribute('href')).toBe('/api/projects/ins-1/reports/20261103-110000/downloads.zip');
-  }, 120_000);
+  });
 });

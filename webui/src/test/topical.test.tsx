@@ -80,5 +80,5 @@ describe('Topical map', () => {
     expect(screen.getByText('Ivalua 3')).toHaveAttribute('href', 'https://ivalua.com/cube');
     expect(screen.getByText('real positions')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Build the topical map/ })).toBeDisabled();
-  }, 30_000);
+  });
 });

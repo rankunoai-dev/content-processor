@@ -153,7 +153,7 @@ describe('content auditor', () => {
       site_ids: [],
       urls: ['https://www.johnhancock.com/a', 'https://www.johnhancock.com/term'],
     });
-  }, 40_000);
+  });
 
   it('opens an audit with its websites side by side, failing rules and pages', async () => {
     serve();
@@ -168,7 +168,7 @@ describe('content auditor', () => {
     expect(screen.getByText('Page A')).toBeInTheDocument();
     expect(screen.getByText('https://www.johnhancock.com/term')).toBeInTheDocument();
     await waitFor(() => expect(screen.getByRole('button', { name: /scrape them/ })).toBeInTheDocument());
-  }, 40_000);
+  });
 
   it('shows the default guideline for all projects and resets it to the rulebook', async () => {
     const posts: string[] = [];
@@ -210,5 +210,5 @@ describe('content auditor', () => {
     expect(screen.getByText(/Project guidelines \(applied by themselves\): JH own \(John Hancock\)/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: 'Reset the default to the RankUno rulebook' }));
     await waitFor(() => expect(posts).toContain('/api/content-audit/profiles/default/house'));
-  }, 40_000);
+  });
 });

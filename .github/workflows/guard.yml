@@ -45,13 +45,18 @@ jobs:
   ai-review:
     needs: policy
     # also after a failed policy check, so the author sees everything at once
-    if: >-
-      !cancelled() && vars.AI_REVIEW == 'on' &&
-      github.event.pull_request.head.repo.full_name == github.repository
+    if: "!cancelled() && vars.AI_REVIEW == 'on'"
     runs-on: ubuntu-24.04
     timeout-minutes: 45
     environment: ai-review
     steps:
+      # a skipped job counts as passed, so this has to fail
+      - name: Refuse a fork
+        if: github.event.pull_request.head.repo.full_name != github.repository
+        run: |
+          echo "The reviewers only read branches of this repository. Push your branch here."
+          exit 1
+
       - uses: actions/checkout@v4
         with:
           fetch-depth: 0

@@ -10,8 +10,8 @@ your branch -> checks on your computer -> push -> pull request -> checks on GitH
 ## Set up once (about 15 minutes)
 
 1. Install Git, Python 3.11 and Node 22.
-2. Install Claude Code and sign in with your own account: run `claude` once. The editor extension
-   is enough if you already use it.
+2. Install Claude Code from https://claude.com/claude-code (the Windows installer, or the editor
+   extension) and sign in with your own account: run `claude` once.
 3. Accept the GitHub invitation with **your own** GitHub account.
 4. In PowerShell:
 
@@ -22,6 +22,10 @@ your branch -> checks on your computer -> push -> pull request -> checks on GitH
    ```
 
    It must end with "Guard switched on". Run it again whenever `constraints.txt` changes.
+
+A branch made before 14 December 2026 does not contain the checks yet: run
+`git fetch origin; git merge origin/main` on it first. **A checked push always ends with
+`GUARD: passed.`** If you do not see that line, nothing was checked: run `bootstrap.ps1` again.
 
 ## Every day
 
@@ -80,6 +84,8 @@ Help:
 - **"in commit abc123":** an earlier commit of yours holds the file. Ask for help before you rewrite
   commits.
 - **A reviewer is wrong:** explain it in a comment next to the code and push again, or ask the owner.
+- **"cannot be read as text":** save the file as UTF-8 (in VS Code: the encoding in the bar at the
+  bottom). PowerShell's `>` writes another encoding.
 - **"Claude Code was not found" or a sign-in error:** install it and run `claude` once.
 - **A test fails that you did not touch:** the gate already tried it a second time. Merge the
   newest main, close heavy programs and push again.

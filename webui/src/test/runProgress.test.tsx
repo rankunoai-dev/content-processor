@@ -199,7 +199,7 @@ describe('live progress of a scrape', () => {
     expect(screen.getByText('Behind a form')).toBeInTheDocument();
     expect(screen.getByLabelText('Content captured: 75%')).toBeInTheDocument();
     expect(screen.getAllByText('—').length).toBeGreaterThan(0);
-  }, 60_000);
+  });
 
   it('tails the live log in the drawer, in plain words, and keeps appending', async () => {
     mockApi({
@@ -226,7 +226,7 @@ describe('live progress of a scrape', () => {
 
     await user.click(screen.getByText('Pause').closest('button') as HTMLElement);
     expect(screen.getByText('Follow')).toBeInTheDocument();
-  }, 60_000);
+  });
 
   it('folds earlier scrapes and shows nothing without any scrape', () => {
     mockApi({ [`${base}/batches`]: () => batches });

@@ -221,20 +221,30 @@ def test_commits_on_main_are_stopped(repo: Repo) -> None:
 
 
 @pytest.mark.parametrize(
-    ("failing", "expected"),
+    ("codes", "expected"),
     [
-        (set(), True),
-        ({"Tests"}, True),
-        ({"Tests", "Failed tests again, alone"}, False),
-        ({"Test coverage"}, False),
-        ({"Tests", "Test coverage"}, False),
+        ({}, True),
+        ({"Tests": 1}, True),
+        ({"Tests": 1, "Failed tests again, alone": 1}, False),
+        ({"Tests": 3}, False),  # the run broke off: some tests never ran
+        ({"Test coverage": 2}, False),
+        ({"Tests": 1, "Test coverage": 2}, False),
     ],
 )
 def test_a_test_that_fails_twice_or_low_coverage_fails_the_build(
-    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failing: set[str], expected: bool
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, codes: dict[str, int], expected: bool
 ) -> None:
-    monkeypatch.setattr(gate, "_run", lambda name, _command, _cwd: name not in failing)
+    monkeypatch.setattr(gate, "_exit_code", lambda name, _command, _cwd: codes.get(name, 0))
     assert gate._tests(tmp_path) is expected
+
+
+def test_a_failing_program_is_a_failure(tmp_path: Path, capsys: pytest.CaptureFixture[str]) -> None:
+    assert gate._run("Good", [sys.executable, "-c", "pass"], tmp_path)
+    assert not gate._run("Bad", [sys.executable, "-c", "print('why'); exit(3)"], tmp_path)
+    shown = capsys.readouterr().out
+    assert "PASS  Good" in shown
+    assert "FAIL  Bad" in shown
+    assert "why" in shown
 
 
 def test_every_step_runs_and_any_failed_step_fails_the_build(
@@ -243,11 +253,11 @@ def test_every_step_runs_and_any_failed_step_fails_the_build(
     ran: list[str] = []
     failing = ""
 
-    def run(name: str, _command: list[str], _cwd: Path) -> bool:
+    def run(name: str, _command: list[str], _cwd: Path) -> int:
         ran.append(name)
-        return not name.startswith(failing or "nothing")
+        return 2 if failing and name.startswith(failing) else 0
 
-    monkeypatch.setattr(gate, "_run", run)
+    monkeypatch.setattr(gate, "_exit_code", run)
     assert gate.build(tmp_path, webui=False)
     python = {"Format", "Lint", "Types", "Tests", "Test coverage"}
     assert set(ran) == python
@@ -271,8 +281,32 @@ def test_the_reviewers_can_only_read(repo: Repo, agents: Agents, builds: dict[st
 def test_the_checks_never_see_the_settings_of_the_real_app(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    monkeypatch.setenv("CP_DATABASE_URL", "postgresql://cp:cp@localhost/real")
-    assert "CP_DATABASE_URL" not in clean_env()
+    for name in ("CP_DATABASE_URL", "SEMRUSH_API_KEY", "BRIGHTDATA_API_TOKEN", "ANTHROPIC_API_KEY"):
+        monkeypatch.setenv(name, "real")
+        assert name not in clean_env()
+
+
+def test_the_paid_key_is_used_on_github_only(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("ANTHROPIC_API_KEY", "real")
+    monkeypatch.delenv("GITHUB_ACTIONS", raising=False)
+    assert reviewers._paid_key() == {}
+    monkeypatch.setenv("GITHUB_ACTIONS", "true")
+    assert reviewers._paid_key() == {"ANTHROPIC_API_KEY": "real"}
+
+
+def test_a_merge_from_main_can_be_finished(repo: Repo) -> None:
+    repo.commit({"README.md": "mine\n"})
+    repo.git("switch", "-q", "main")
+    repo.commit({"README.md": "theirs\n", "docs/owners_own.xlsx": "x"})
+    repo.git("switch", "-q", "work")
+    with pytest.raises(subprocess.CalledProcessError):
+        repo.git("merge", "main")
+    (repo.path / "README.md").write_text("both\n", encoding="utf-8")
+    repo.git("add", "README.md")
+    assert gate.on_commit(repo.path)
+    (repo.path / "mine.xlsx").write_text("x", encoding="utf-8")
+    repo.git("add", "mine.xlsx")
+    assert not gate.on_commit(repo.path)
 
 
 def test_another_worktree_on_a_missing_disk_is_not_forgotten(

@@ -132,5 +132,5 @@ describe('review tab', () => {
     const term = (await screen.findByText('Term life')).closest('tr') as HTMLElement;
     expect(await within(term).findByText('Scrape again')).toBeInTheDocument();
     expect(within(term).getByText('the rate table is missing')).toBeInTheDocument();
-  }, 60_000);
+  });
 });

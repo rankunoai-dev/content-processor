@@ -12,12 +12,16 @@ __all__ = ["clean_env", "git", "git_ok"]
 def clean_env() -> dict[str, str]:
     """The environment without what would point git, or a test, at something real.
 
-    GIT_* names another checkout; CP_* are this app's settings, such as a live database that the
-    database tests would empty. The checks on GitHub run without them too.
+    GIT_* names another checkout. CP_* and the keys are this app's settings: a live database that
+    the database tests would empty, or an account that would be billed. The checks on GitHub run
+    without them too.
     """
-    drop = {"CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT"}
     return {
-        k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "CP_")) and k not in drop
+        k: v
+        for k, v in os.environ.items()
+        if not k.startswith(("GIT_", "CP_", "BRIGHTDATA_", "ANTHROPIC_"))
+        and not k.endswith("_API_KEY")
+        and k not in {"CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT"}
     }
 
 

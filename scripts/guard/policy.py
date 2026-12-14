@@ -47,6 +47,10 @@ _DATA = {
     *(".db", ".sqlite", ".sqlite3", ".dump", ".bak"),
 }
 _DATA_OK = ("fixtures/", "tests/")
+_TEXT = {
+    *(".py", ".ts", ".tsx", ".js", ".json", ".md", ".txt", ".yml", ".yaml", ".toml", ".html"),
+    *(".css", ".sql", ".sh", ".ps1", ".ini", ".cfg", ".env", ".example", ".csv", ".xml"),
+}
 _PRIVATE = re.compile(
     r"(^|/)(\.env(\.(?!example$).+)?|id_(rsa|ed25519|ecdsa)|credentials.*\.json|.*-sa\.json|"
     r"service[-_]account.*\.json|.*\.(pem|key|p12|pfx|keystore))$",
@@ -69,10 +73,15 @@ _SECRETS = {
         r"\b[a-z][a-z0-9+]*://[^\s:/@'\"{}$<]+:[^\s@'\"{}$<]{6,}@"
     ),
     _GENERIC: re.compile(
-        r"(?i)\b\w*(?:password|passwd|secret|api_?key|access_?token|auth_?token)\w*[\"']?\s*[:=]\s*"
-        r"[\"']([^\"'\s{}$<>]{12,})[\"']"
+        r"(?i)\b\w*(?:password|passwd|secret|api_?key|vault_?key|(?:api|access|auth)_?token)\w*[\"']?"
+        r"(?:\s*:\s*[\w.\[\] |]+(?==))?\s*[:=]\s*[\"']([^\"'\s{}$<>]{12,})[\"']"
     ),
 }
+_UNQUOTED = re.compile(
+    r"^\s*(?:export\s+)?\w*(?:KEY|TOKEN|PASSWORD|SECRET)\s*=\s*([^\s\"'#{}$<>]{12,})"
+)
+"""NAME=value as settings files have it; only looked for where that is not ordinary code."""
+_SETTINGS = re.compile(r"(^|/)\.env[^/]*$|\.(md|txt|ya?ml|toml|ini|cfg|sh|ps1)$")
 _DUMMY = re.compile(
     r"(?i)example|dummy|placeholder|changeme|your[-_]|xxxx|\*\*\*|test|fake|ci_only|localhost|"
     r"127\.0\.0\.1|cp:cp@"
@@ -91,6 +100,8 @@ class Change:
     blob: str
     added: int
     removed: int
+    text: bool = True
+    """False when git sees a binary file, whose lines nobody can check."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -109,13 +120,13 @@ def read_changes(repo: Path, base: str, head: str) -> list[Change]:
     for row in git(repo, "diff", "--numstat", "--no-renames", "-z", *span).split("\0"):
         if row:
             plus, minus, path = row.split("\t", 2)
-            counts[path] = (int(plus), int(minus)) if plus != "-" else (0, 0)
+            counts[path] = (int(plus), int(minus)) if plus != "-" else (-1, 0)
     out: list[Change] = []
     raw = git(repo, "diff", "--raw", "--no-renames", "--no-abbrev", "-z", *span).split("\0")
     for head_row, path in zip(raw[::2], raw[1::2], strict=False):
         _old, mode, _blob_old, blob, status = head_row.lstrip(":").split(" ")
         plus_n, minus_n = counts.get(path, (0, 0))
-        out.append(Change(status[0], path, mode, blob, plus_n, minus_n))
+        out.append(Change(status[0], path, mode, blob, max(plus_n, 0), minus_n, plus_n >= 0))
     return out
 
 
@@ -162,6 +173,8 @@ def _file_problems(repo: Path, base: str, change: Change) -> Iterator[Problem]:
             BLOCK, path, "is a data file (client data does not go in git); a made-up test sample "
             "belongs in fixtures/ or tests/",
         )  # fmt: skip
+    if not change.text and PurePosixPath(path).suffix.lower() in _TEXT:
+        yield Problem(BLOCK, path, "cannot be read as text; save it as UTF-8")
     size = git_ok(repo, "cat-file", "-s", change.blob)
     if size and int(size) > MAX_BYTES:
         yield Problem(BLOCK, path, f"is {int(size) / 1048576:.1f} MB; the limit is 5 MB")
@@ -198,6 +211,9 @@ def check_changes(repo: Path, base: str, head: str) -> list[Problem]:
 
 
 def _secret(path: str, number: int, line: str) -> list[Problem]:
+    unquoted = _UNQUOTED.match(line) if _SETTINGS.search(path) else None
+    if unquoted and not _DUMMY.search(unquoted[1]):
+        return [Problem(BLOCK, f"{path}:{number}", f"looks like a real {_GENERIC}")]
     for name, pattern in _SECRETS.items():
         if name == _GENERIC and path.startswith(_DATA_OK):
             continue  # tests are full of made-up passwords

@@ -54,6 +54,8 @@ def test_private_and_data_files_are_blocked(repo: Repo, path: str) -> None:
         "db = 'postgresql://admin:" + "h7Gk2pQz9w@db.company.com/app'",
         'client_secret = "' + 'h7Gk2pQz9wLm4Rt"',
         "ghp_" + "a1B2" * 9,
+        'client_secret: str = "' + 'h7Gk2pQz9wLm4Rt"',
+        'bright_api_token = "' + 'h7Gk2pQz9wLm4Rt"',
         'latest_api_key = "' + 'h7Gk2pQz9wLm4Rt"',
         'password = "dummy-value-for-this"; secret = "' + 'h7Gk2pQz9wLm4Rt"',
     ],
@@ -80,6 +82,32 @@ def test_a_real_looking_secret_is_blocked_and_never_printed(repo: Repo, line: st
 def test_made_up_values_are_fine(repo: Repo, line: str) -> None:
     repo.commit({"src/new.py": f"{line}\n"})
     assert problems(repo, BLOCK) == []
+
+
+@pytest.mark.parametrize(
+    ("path", "line", "blocked"),
+    [
+        (".env.example", "SEMRUSH_API_KEY=" + "h7Gk2pQz9wLm4Rt", True),
+        ("docs/setup.md", "BRIGHTDATA_API_TOKEN=" + "h7Gk2pQz9wLm4Rt", True),
+        (".env.example", "SEMRUSH_API_KEY=", False),
+        (".env.example", "CP_VAULT_KEY=your-own-long-value", False),
+        ("deploy/start.sh", "SEMRUSH_API_KEY=$FROM_THE_SERVER", False),
+        ("src/new.py", "SORT_KEY = operator.attrgetter", False),
+    ],
+)
+def test_keys_without_quotes_in_settings_files(
+    repo: Repo, path: str, line: str, blocked: bool
+) -> None:
+    repo.commit({path: f"{line}\n"})
+    assert bool(problems(repo, BLOCK)) is blocked
+
+
+def test_a_text_file_nobody_can_read_is_refused(repo: Repo) -> None:
+    """PowerShell's `>` writes UTF-16, which git shows as a binary file."""
+    (repo.path / "notes.txt").write_text("key", encoding="utf-16")
+    (repo.path / "logo.png").write_bytes(b"\x89PNG\0\0")
+    repo.commit({})
+    assert problems(repo, BLOCK) == ["notes.txt: cannot be read as text; save it as UTF-8"]
 
 
 def test_made_up_passwords_in_tests_are_fine_but_real_key_shapes_are_not(repo: Repo) -> None:

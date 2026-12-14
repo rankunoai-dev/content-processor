@@ -71,7 +71,7 @@ describe('pages screen filters', () => {
 
     await user.click(screen.getByRole('button', { name: /Clear filters/ }));
     await waitFor(() => expect(screen.getByTestId('location').textContent).toBe('/runs/demo/pages'));
-  }, 60_000);
+  });
 
   it('explains an empty result', async () => {
     mockApi({

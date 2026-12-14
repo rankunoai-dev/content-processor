@@ -42,8 +42,10 @@ TYPES = [
     *(PY, "-m", "mypy", "--strict", "--explicit-package-bases"),
     *("src", "fixtures", "scripts/guard"),
 ]
+WORKERS = min(8, os.cpu_count() or 4)
+"""More are slower: each starts a browser, and good tests run out of time."""
 TESTS = [
-    *(PY, "-m", "pytest", "-n", "auto"),
+    *(PY, "-m", "pytest", "-n", str(WORKERS)),
     *("--cov=src", "--cov-report=", "--cov-fail-under=0"),  # COVERAGE judges it afterwards
 ]
 FAILED_TESTS = [PY, "-m", "pytest", "--last-failed", "--last-failed-no-failures=none", "--no-cov"]
@@ -129,6 +131,10 @@ def _writable(func: Callable[..., object], path: str, _exc: object) -> None:
 
 
 def _run(name: str, command: list[str], cwd: Path) -> bool:
+    return _exit_code(name, command, cwd) == 0
+
+
+def _exit_code(name: str, command: list[str], cwd: Path) -> int:
     started = time.monotonic()
     program = shutil.which(command[0]) or command[0]
     done = subprocess.run(
@@ -145,7 +151,7 @@ def _run(name: str, command: list[str], cwd: Path) -> bool:
     took = f"{time.monotonic() - started:.0f} s"
     tail = "" if passed else "\n" + "\n".join(done.stdout.strip().splitlines()[-40:])
     say(f"  {'PASS' if passed else 'FAIL'}  {name} ({took}){tail}")
-    return passed
+    return done.returncode
 
 
 def rules(repo: Path, base: str, head: str, *, strict: bool = False) -> bool:
@@ -184,7 +190,9 @@ def _tests(tree: Path) -> bool:
 
     On a busy computer a browser test can run out of time. A broken one fails twice.
     """
-    passed = _run("Tests", TESTS, tree) or _run("Failed tests again, alone", FAILED_TESTS, tree)
+    code = _exit_code("Tests", TESTS, tree)
+    # 1: all tests ran and some failed. Anything else: the run broke off, so a retry proves nothing
+    passed = code == 0 or (code == 1 and _run("Failed tests again, alone", FAILED_TESTS, tree))
     return passed and _run("Test coverage", COVERAGE, tree)
 
 
@@ -283,7 +291,10 @@ def on_commit(repo: Path) -> bool:
     if branch == "main" and not _is_owner(repo):
         say("STOPPED: do not commit on main. Start a branch: git switch -c feat/my-change")
         return False
-    blocked = [p for p in check_changes(repo, "HEAD", "") if p.level == BLOCK]
+    # finishing a merge: what the other side (main) brings in is not this person's change
+    merging = git_ok(repo, "rev-parse", "--verify", "--quiet", "MERGE_HEAD")
+    base = merging.strip() if merging else "HEAD"
+    blocked = [p for p in check_changes(repo, base, "") if p.level == BLOCK]
     for p in blocked:
         say(f"  FAIL  {p.path}: {p.message}")
     return not blocked

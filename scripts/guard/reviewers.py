@@ -112,6 +112,11 @@ def find_claude() -> str:
     named = os.environ.get("GUARD_CLAUDE") or shutil.which("claude.exe") or shutil.which("claude")
     if named and not named.lower().endswith((".cmd", ".ps1", ".bat")):
         return named
+    if named:  # npm puts a small script on the PATH, next to the folder with the real program
+        package = Path(named).parent / "node_modules" / "@anthropic-ai" / "claude-code"
+        program = next(package.glob("bin/claude.exe"), None)
+        if program:
+            return str(program)
     home = Path.home()
     found = [
         path
@@ -124,7 +129,7 @@ def find_claude() -> str:
         return str(max(found, key=lambda p: p.stat().st_mtime))
     msg = (
         "Claude Code was not found. Install it (https://claude.com/claude-code), sign in once, "
-        "then push again."
+        "then push again. If it is installed, set GUARD_CLAUDE to the full path of claude.exe."
     )
     raise ReviewError(msg)
 
@@ -141,11 +146,17 @@ def _agent(repo: Path, ref: str, name: str) -> tuple[str, str]:
     return (model[1] if model else "opus"), parts[2]
 
 
+def _paid_key() -> dict[str, str]:
+    """The API key, on GitHub only: on a person's computer their own Claude sign-in is used."""
+    key = os.environ.get("ANTHROPIC_API_KEY", "")
+    return {"ANTHROPIC_API_KEY": key} if key and os.environ.get("GITHUB_ACTIONS") else {}
+
+
 def _run_claude(command: list[str], *, desk: Path, prompt: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         command,
         cwd=desk,
-        env=clean_env(),
+        env=clean_env() | _paid_key(),
         input=prompt,
         capture_output=True,
         encoding="utf-8",
