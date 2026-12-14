@@ -54,6 +54,8 @@ def test_private_and_data_files_are_blocked(repo: Repo, path: str) -> None:
         "db = 'postgresql://admin:" + "h7Gk2pQz9w@db.company.com/app'",
         'client_secret = "' + 'h7Gk2pQz9wLm4Rt"',
         "ghp_" + "a1B2" * 9,
+        'latest_api_key = "' + 'h7Gk2pQz9wLm4Rt"',
+        'password = "dummy-value-for-this"; secret = "' + 'h7Gk2pQz9wLm4Rt"',
     ],
 )
 def test_a_real_looking_secret_is_blocked_and_never_printed(repo: Repo, line: str) -> None:

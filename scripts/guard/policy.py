@@ -201,10 +201,10 @@ def _secret(path: str, number: int, line: str) -> list[Problem]:
     for name, pattern in _SECRETS.items():
         if name == _GENERIC and path.startswith(_DATA_OK):
             continue  # tests are full of made-up passwords
-        found = pattern.search(line)
-        # the value itself is never printed
-        if found and not _DUMMY.search(found[0]):
-            return [Problem(BLOCK, f"{path}:{number}", f"looks like a real {name}")]
+        for found in pattern.finditer(line):
+            # only the value decides, not a name such as latest_api_key; it is never printed
+            if not _DUMMY.search(found[1] if name == _GENERIC else found[0]):
+                return [Problem(BLOCK, f"{path}:{number}", f"looks like a real {name}")]
     return []
 
 

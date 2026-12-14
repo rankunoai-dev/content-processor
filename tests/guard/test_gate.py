@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import json
 import subprocess
+import sys
 from pathlib import Path
 from typing import Any
 
 import pytest
 from scripts.guard import gate, reviewers
+from scripts.guard.git import clean_env
 from scripts.guard.reviewers import REVIEWERS, VERIFIER, ReviewError
 
 from tests.guard.conftest import Repo
@@ -33,10 +35,12 @@ class Agents:
         self.verdicts: list[dict[str, Any]] = []
         self.files_read = ["change.diff"]
         self.raw: str | None = None
+        self.command: list[str] = []
 
     def run(self, command: list[str], **_kwargs: Any) -> subprocess.CompletedProcess[str]:
         name = Path(command[command.index("--system-prompt-file") + 1]).stem
         self.calls.append(name)
+        self.command = command
         result: dict[str, Any] = (
             {"verdicts": self.verdicts}
             if name == VERIFIER
@@ -231,3 +235,72 @@ def test_a_test_that_fails_twice_or_low_coverage_fails_the_build(
 ) -> None:
     monkeypatch.setattr(gate, "_run", lambda name, _command, _cwd: name not in failing)
     assert gate._tests(tmp_path) is expected
+
+
+def test_every_step_runs_and_any_failed_step_fails_the_build(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    ran: list[str] = []
+    failing = ""
+
+    def run(name: str, _command: list[str], _cwd: Path) -> bool:
+        ran.append(name)
+        return not name.startswith(failing or "nothing")
+
+    monkeypatch.setattr(gate, "_run", run)
+    assert gate.build(tmp_path, webui=False)
+    python = {"Format", "Lint", "Types", "Tests", "Test coverage"}
+    assert set(ran) == python
+    ran.clear()
+    assert gate.build(tmp_path, webui=True)
+    web = {"Web app: npm ci", "Web app: npx tsc", "Web app: npx vitest", "Web app: npx vite"}
+    assert set(ran) == python | web
+    for failing in ("Format", "Lint", "Types", "Test coverage", *web):
+        assert not gate.build(tmp_path, webui=True), failing
+
+
+def test_the_reviewers_can_only_read(repo: Repo, agents: Agents, builds: dict[str, Any]) -> None:
+    repo.commit({"src/new.py": "x = 1\n"})
+    assert push(repo)
+    command = agents.command
+    assert command[command.index("--tools") + 1] == "Read,Grep,Glob"
+    assert {"--restricted", "--safe-mode", "--strict-mcp-config"} <= set(command)
+    assert float(command[command.index("--max-budget-usd") + 1]) <= 10
+
+
+def test_the_checks_never_see_the_settings_of_the_real_app(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("CP_DATABASE_URL", "postgresql://cp:cp@localhost/real")
+    assert "CP_DATABASE_URL" not in clean_env()
+
+
+def test_another_worktree_on_a_missing_disk_is_not_forgotten(
+    repo: Repo, agents: Agents, builds: dict[str, Any], tmp_path: Path
+) -> None:
+    repo.git("worktree", "add", "-q", "--detach", str(tmp_path / "other"))
+    (tmp_path / "other").rename(tmp_path / "disk-unplugged")
+    repo.commit({"src/new.py": "x = 1\n"})
+    assert push(repo)
+    assert "other" in repo.git("worktree", "list")
+    assert repo.git("worktree", "list").count("\n") == 1
+
+
+def test_commit_all_is_checked_by_the_real_hook(repo: Repo) -> None:
+    """`git commit -a` stages into a temporary index that only the hook is told about."""
+    root = Path(__file__).parents[2].as_posix()
+    hook = repo.path / ".no-hooks" / "pre-commit"
+    hook.parent.mkdir()
+    python = Path(sys.executable).as_posix()
+    hook.write_text(
+        f'#!/bin/sh\nPYTHONPATH="{root}" exec "{python}" -m scripts.guard.gate commit\n',
+        encoding="utf-8",
+        newline="\n",
+    )
+    hook.chmod(0o755)
+    (repo.path / "README.md").write_text("AKIA" + "Q3EGRIYTLK2M9PWZ", encoding="utf-8")
+    with pytest.raises(subprocess.CalledProcessError) as stopped:
+        repo.git("commit", "-am", "change")
+    assert "looks like a real AWS key" in stopped.value.stdout + stopped.value.stderr
+    (repo.path / "README.md").write_text("fine", encoding="utf-8")
+    repo.git("commit", "-am", "change")

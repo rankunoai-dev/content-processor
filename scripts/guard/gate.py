@@ -49,12 +49,12 @@ TESTS = [
 FAILED_TESTS = [PY, "-m", "pytest", "--last-failed", "--last-failed-no-failures=none", "--no-cov"]
 COVERAGE = [PY, "-m", "coverage", "report", "--format=total"]
 """Exits with an error under the floor in pyproject.toml."""
-WEBUI = (
+WEBUI_FIRST = (
     ["npm", "ci", "--prefer-offline", "--no-audit", "--no-fund"],
     ["npx", "tsc", "-b"],
-    ["npx", "vitest", "run"],
-    ["npx", "vite", "build"],
 )
+WEBUI_THEN = (["npx", "vitest", "run"], ["npx", "vite", "build"])
+"""After the Python tests: together they are so slow that good tests run out of time."""
 
 
 def say(text: str = "") -> None:
@@ -109,11 +109,14 @@ def checkout(repo: Path, commit: str) -> Iterator[Path]:
     desk = Path(tempfile.mkdtemp(prefix="guard-"))
     tree = desk / "repo"
     try:
-        git(repo, "-c", "core.longpaths=true", "worktree", "add", "--detach", str(tree), commit)
+        # links become plain text: one could lead a reviewer out of its folder
+        options = ("-c", "core.longpaths=true", "-c", "core.symlinks=false")
+        git(repo, *options, "worktree", "add", "--detach", str(tree), commit)
         yield desk
     finally:
+        # only this one: a general prune also forgets worktrees on a disk that is not connected
+        git_ok(repo, "-c", "core.longpaths=true", "worktree", "remove", "--force", str(tree))
         shutil.rmtree(desk, onerror=_writable)
-        git_ok(repo, "worktree", "prune")
 
 
 def _writable(func: Callable[..., object], path: str, _exc: object) -> None:
@@ -171,8 +174,9 @@ def build(tree: Path, *, webui: bool) -> bool:
     with ThreadPoolExecutor(3) as pool:
         jobs = [pool.submit(_run, "Types", TYPES, tree), pool.submit(_tests, tree)]
         if webui:
-            jobs.append(pool.submit(_build_webui, tree / "webui"))
-    return all(job.result() for job in jobs)
+            jobs.append(pool.submit(_webui, tree, WEBUI_FIRST))
+    passed = all(job.result() for job in jobs)
+    return passed and (not webui or _webui(tree, WEBUI_THEN))
 
 
 def _tests(tree: Path) -> bool:
@@ -184,8 +188,8 @@ def _tests(tree: Path) -> bool:
     return passed and _run("Test coverage", COVERAGE, tree)
 
 
-def _build_webui(folder: Path) -> bool:
-    return all(_run(f"Web app: {' '.join(c[:2])}", c, folder) for c in WEBUI)
+def _webui(tree: Path, commands: tuple[list[str], ...]) -> bool:
+    return all(_run(f"Web app: {' '.join(c[:2])}", c, tree / "webui") for c in commands)
 
 
 def show_review(found: Review) -> bool:
@@ -230,7 +234,7 @@ def full(repo: Path, head: str) -> bool:
         say("  PASS  Build and reviewers (this exact content already passed)")
         return True
     webui = bool(git(repo, "diff", "--name-only", base, head, "--", "webui").strip())
-    say("Build and reviewer agents (5 to 10 minutes)")
+    say("Build and reviewer agents (5 to 15 minutes)")
     # the reviewers only read; they get their own copy, away from the build's files
     with (
         checkout(repo, head) as desk,

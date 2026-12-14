@@ -25,6 +25,8 @@ __all__ = ["REVIEWERS", "Finding", "Review", "ReviewError", "find_claude", "revi
 REVIEWERS = ("guard-correctness", "guard-security", "guard-data-safety", "guard-tests-rules")
 VERIFIER = "guard-verifier"
 TIMEOUT_S = 20 * 60
+MAX_USD = 10
+"""The most one reviewer may use on one change; reaching it stops the push."""
 
 _FINDINGS = {
     "type": "object",
@@ -161,6 +163,7 @@ def _ask(
     rules.write_text(instructions, encoding="utf-8")
     command = [
         *(claude, "-p", "--restricted", "--safe-mode", "--strict-mcp-config"),
+        *("--max-budget-usd", str(MAX_USD)),
         *("--no-session-persistence", "--tools", "Read,Grep,Glob", "--model", model),
         *("--system-prompt-file", str(rules), "--output-format", "json"),
         *("--json-schema", json.dumps(schema, separators=(",", ":"))),

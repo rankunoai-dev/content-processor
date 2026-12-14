@@ -10,16 +10,28 @@ __all__ = ["clean_env", "git", "git_ok"]
 
 
 def clean_env() -> dict[str, str]:
-    """The environment without the variables that would point git at another checkout."""
+    """The environment without what would point git, or a test, at something real.
+
+    GIT_* names another checkout; CP_* are this app's settings, such as a live database that the
+    database tests would empty. The checks on GitHub run without them too.
+    """
     drop = {"CLAUDECODE", "CLAUDE_CODE_ENTRYPOINT"}
-    return {k: v for k, v in os.environ.items() if not k.startswith("GIT_") and k not in drop}
+    return {
+        k: v for k, v in os.environ.items() if not k.startswith(("GIT_", "CP_")) and k not in drop
+    }
+
+
+def _staged_env() -> dict[str, str]:
+    """`git commit -a` stages into a file of its own and names it in this variable."""
+    index = os.environ.get("GIT_INDEX_FILE")
+    return clean_env() | ({"GIT_INDEX_FILE": index} if index else {})
 
 
 def _run(repo: Path, args: tuple[str, ...]) -> subprocess.CompletedProcess[str]:
     return subprocess.run(
         ["git", "-c", "core.quotepath=off", *args],
         cwd=repo,
-        env=clean_env(),
+        env=_staged_env() if "--cached" in args else clean_env(),
         capture_output=True,
         encoding="utf-8",
         errors="replace",

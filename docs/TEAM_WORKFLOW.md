@@ -45,7 +45,7 @@ To run the checks without pushing (commit first): `python -m scripts.guard.gate 
 |---|---|---|
 | Commit | not on `main`; no keys, client data, scraped data or merge conflicts | 2 seconds |
 | Push | **Rules:** the above for every commit, plus 5 MB a file and the test coverage floor | seconds |
-| Push | **Build pipeline**, on a clean copy of what you push: format, lint, types, all tests with 85% coverage, and the web app's types, tests and build when `webui/` changed | 5 to 10 minutes |
+| Push | **Build pipeline**, on a clean copy of what you push: format, lint, types, all tests with 85% coverage, and the web app's types, tests and build when `webui/` changed | 5 to 15 minutes |
 | Push | **Reviewer agents**, at the same time as the build | 5 to 10 minutes |
 | Pull request | the rules and the build again on GitHub, and the reviewers when the owner switched them on | 10 minutes |
 
