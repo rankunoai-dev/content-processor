@@ -39,7 +39,8 @@ sign-in page can show. The server refuses to start on a public address while no 
 exists, so a fresh volume needs its first admin before the first start:
 
 - **Bootstrap variables** (the Railway way): when the volume is mounted (on Railway,
-  `RAILWAY_VOLUME_MOUNT_PATH` equals `/data`) and holds no accounts, `start.sh` runs
+  every data folder, `/data` itself included, lies under `RAILWAY_VOLUME_MOUNT_PATH`;
+  `/data` and `/data/` are both fine) and holds no accounts, `start.sh` runs
   `cli accounts bootstrap-admin`, which creates an admin from
   `CP_BOOTSTRAP_ADMIN_USERNAME` / `CP_BOOTSTRAP_ADMIN_PASSWORD` when the volume has no
   accounts, and does nothing once any account exists, so the variables can never add or

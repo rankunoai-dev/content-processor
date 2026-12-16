@@ -49,7 +49,19 @@ mkdir -p "$CP_APP_DATA_ROOT" "$CP_EVIDENCE_ROOT" "$CP_URL_HISTORY_ROOT" \
 # wiped at the next deploy, instead of failing at once as it does without accounts.
 volume_mounted() {
     if [ -n "${RAILWAY_ENVIRONMENT_NAME:-}${RAILWAY_SERVICE_ID:-}" ]; then
-        [ "${RAILWAY_VOLUME_MOUNT_PATH:-}" = "$CP_DATA_ROOT" ]
+        mount="${RAILWAY_VOLUME_MOUNT_PATH:-}"
+        mount="${mount%/}"
+        [ -n "$mount" ] || return 1
+        # Every folder that must survive a redeploy sits on the volume ("/data/" and
+        # "/data" are the same place).
+        for dir in "$CP_DATA_ROOT" "$CP_APP_DATA_ROOT" "$CP_EVIDENCE_ROOT" \
+            "$CP_URL_HISTORY_ROOT" "$CP_KNOWLEDGE_ROOT" "$CP_SPEND_DIR" "$EXPORTS" \
+            "$(dirname "$AUDIT_LOG_PATH")"; do
+            case "${dir%/}/" in
+                "$mount"/*) ;;
+                *) return 1 ;;
+            esac
+        done
     else
         grep -qs " $CP_DATA_ROOT " /proc/mounts
     fi

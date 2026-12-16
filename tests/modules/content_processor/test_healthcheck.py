@@ -192,3 +192,62 @@ def test_start_script_refuses_the_bootstrap_on_an_unmounted_folder_off_railway(
         _start_calls(tmp_path, env)  # CP_DATA_ROOT is a plain temporary folder
     assert "no volume is mounted" in stopped.value.stderr
     assert stopped.value.stdout == ""
+
+
+def test_start_script_accepts_a_mount_path_with_a_trailing_slash(tmp_path: Path) -> None:
+    env = {
+        **_railway_volume(tmp_path),
+        "RAILWAY_VOLUME_MOUNT_PATH": f"{(tmp_path / 'data').as_posix()}/",
+    }
+    calls = _start_calls(tmp_path, env)
+    assert calls[0][0] == "src.modules.content_processor.cli accounts bootstrap-admin"
+
+
+def test_start_script_refuses_when_the_app_data_is_off_the_volume(tmp_path: Path) -> None:
+    env = {**_railway_volume(tmp_path), "CP_APP_DATA_ROOT": (tmp_path / "elsewhere").as_posix()}
+    with pytest.raises(subprocess.CalledProcessError) as stopped:
+        _start_calls(tmp_path, env)
+    assert "no volume is mounted" in stopped.value.stderr
+
+
+def test_start_script_bootstraps_on_a_mounted_folder_off_railway(tmp_path: Path) -> None:
+    if not Path("/proc/mounts").exists():
+        pytest.skip("no /proc/mounts on this machine")
+    roots = {
+        name: (tmp_path / name.lower()).as_posix()
+        for name in (
+            "CP_APP_DATA_ROOT",
+            "CP_EVIDENCE_ROOT",
+            "CP_URL_HISTORY_ROOT",
+            "CP_KNOWLEDGE_ROOT",
+            "CP_MODEL_CACHE_DIR",
+            "CP_SPEND_DIR",
+            "CP_EXPORTS_DIR",
+        )
+    }
+    env = {
+        **roots,
+        "CP_DATA_ROOT": "/proc",  # always a mount point; nothing is written there
+        "AUDIT_LOG_PATH": (tmp_path / "logs" / "audit.jsonl").as_posix(),
+        "CP_BOOTSTRAP_ADMIN_USERNAME": "owner",
+        "CP_BOOTSTRAP_ADMIN_PASSWORD": "a-long-test-pass-123",
+    }
+    calls = _start_calls(tmp_path, env)
+    assert calls[0][0] == "src.modules.content_processor.cli accounts bootstrap-admin"
+
+
+def test_start_script_refuses_cleanly_when_railway_has_no_volume_at_all(tmp_path: Path) -> None:
+    env = {k: v for k, v in _railway_volume(tmp_path).items() if k != "RAILWAY_VOLUME_MOUNT_PATH"}
+    with pytest.raises(subprocess.CalledProcessError) as stopped:
+        _start_calls(tmp_path, env)
+    assert "no volume is mounted" in stopped.value.stderr
+
+
+def test_start_script_refuses_a_volume_holding_only_the_app_data(tmp_path: Path) -> None:
+    env = {
+        **_railway_volume(tmp_path),
+        "RAILWAY_VOLUME_MOUNT_PATH": (tmp_path / "data" / "app_data").as_posix(),
+    }
+    with pytest.raises(subprocess.CalledProcessError) as stopped:
+        _start_calls(tmp_path, env)
+    assert "no volume is mounted" in stopped.value.stderr
