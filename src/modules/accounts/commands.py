@@ -1,6 +1,7 @@
 """`accounts` on the command line: the first admin, accounts and personal access tokens.
 
     accounts create-admin --username gaurav --name "Gaurav Doshi"
+    accounts bootstrap-admin            (first admin from CP_BOOTSTRAP_ADMIN_* variables)
     accounts add --username anna --name "Anna" --role reviewer
     accounts list
     accounts reset-password --username anna
@@ -20,14 +21,16 @@ from __future__ import annotations
 import argparse
 import getpass
 import json
+import os
 import sys
+from collections.abc import Mapping
 from pathlib import Path
 from typing import Any, cast
 
 from src.core.config import get_settings
 from src.modules.accounts.store import ROLES, AccountError, AccountStore, Role
 
-__all__ = ["register"]
+__all__ = ["bootstrap_admin", "register"]
 
 
 def _store(args: argparse.Namespace) -> AccountStore:
@@ -50,11 +53,47 @@ def _print(data: Any) -> None:
     sys.stdout.write(json.dumps(data, indent=2, default=str) + "\n")
 
 
+# The names of the settings (never their values), built from one prefix.
+_BOOTSTRAP = "CP_BOOTSTRAP_ADMIN_"
+BOOTSTRAP_USERNAME = _BOOTSTRAP + "USERNAME"
+BOOTSTRAP_PASSWORD = _BOOTSTRAP + "PASSWORD"
+BOOTSTRAP_NAME = _BOOTSTRAP + "NAME"
+
+
+def bootstrap_admin(store: AccountStore, env: Mapping[str, str] | None = None) -> str:
+    """Create the first admin from environment variables, once; returns what happened.
+
+    For a fresh cloud deployment, where nobody can type at a prompt before the server
+    must start: `CP_BOOTSTRAP_ADMIN_USERNAME` and `CP_BOOTSTRAP_ADMIN_PASSWORD` (and,
+    optionally, `CP_BOOTSTRAP_ADMIN_NAME`). It does nothing once any account exists, so
+    the variables cannot add or reset an admin later. The password is temporary: it
+    must be changed at the first sign-in, after which the variables can be deleted.
+    """
+    values = os.environ if env is None else env
+    username = values.get(BOOTSTRAP_USERNAME, "").strip()
+    password = values.get(BOOTSTRAP_PASSWORD, "")
+    if store.active():
+        return "skipped: accounts already exist"
+    if not username or not password:
+        return f"skipped: {BOOTSTRAP_USERNAME} and {BOOTSTRAP_PASSWORD} are not both set"
+    account = store.create(
+        username,
+        values.get(BOOTSTRAP_NAME, "").strip() or username,
+        "admin",
+        password,
+        created_by="bootstrap variables",
+        must_change_password=True,
+    )
+    return f"created the first admin {account.username!r}; the password must be changed at sign-in"
+
+
 def cmd_accounts(args: argparse.Namespace) -> int:
     """Run one `accounts` action."""
     store = _store(args)
     try:
-        if args.action in ("create-admin", "add"):
+        if args.action == "bootstrap-admin":
+            sys.stdout.write(bootstrap_admin(store) + "\n")
+        elif args.action in ("create-admin", "add"):
             if not args.username:
                 raise AccountError("give --username")
             first = args.action == "create-admin" and not store.active()
@@ -123,6 +162,7 @@ def register(subparsers: Any) -> None:
     parser.add_argument(
         "action",
         choices=[
+            "bootstrap-admin",
             "create-admin",
             "add",
             "list",

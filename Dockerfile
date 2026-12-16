@@ -52,9 +52,11 @@ WORKDIR /app
 # a stub `src` satisfies the build until the real sources are copied below.
 # Extras: browser (Playwright), docs (PDF, OCR, images), unblock (curl_cffi for T2),
 # office (Word, Excel, PowerPoint readers and the .xlsx reports), pdf (reportlab for the
-# PDF downloads). Add `fallback` for the CPU embedding model (about 220 MB downloaded at
-# first use) and `claude`/`mcp` as needed.
-ARG EXTRAS="browser,docs,unblock,office,pdf"
+# PDF downloads), auditor (the Content Auditor), fallback (the CPU embedding model behind
+# search, semantic similarity and the bot when no Ollama is reachable; about 220 MB
+# downloaded into /data/model_cache at first use), claude and mcp (the analyst's Claude
+# calls, off until their caps are set, and the MCP server). Drop any to slim the image.
+ARG EXTRAS="browser,docs,unblock,office,pdf,auditor,fallback,claude,mcp"
 COPY pyproject.toml README.md ./
 RUN mkdir -p src && touch src/__init__.py \
     && pip install ".[${EXTRAS}]" \
@@ -74,8 +76,9 @@ RUN pip install --no-deps -e . \
 COPY --from=webui /build/webui/dist ./webui/dist
 
 # Chromium runs with its sandbox off (Playwright's default), so the image works as root
-# and on platforms that do not allow user namespaces. Data lives on the volume at /data.
-VOLUME ["/data"]
+# and on platforms that do not allow user namespaces. Data lives on a volume mounted at
+# /data. No VOLUME instruction: Railway refuses it (volumes are attached in its settings);
+# elsewhere mount one with `-v cp-data:/data`.
 EXPOSE 8780
 
 # Railway (and most platforms) set PORT; the start script also creates the data folders.

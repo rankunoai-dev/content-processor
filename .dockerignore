@@ -38,8 +38,11 @@ htmlcov/
 webui/node_modules/
 webui/dist/
 
-# Not needed at runtime
+# Not needed at runtime (docs/ also holds evaluation workbooks with client data)
+docs/
+/*.csv
+/*.xlsx
+/*.docx
 tests/
 reports/
 research_notes/
-Content_Processor_Guide.docx

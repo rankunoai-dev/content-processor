@@ -1564,6 +1564,22 @@ git worktree add ../content-processor-lane4 -b lane/L4-verify
 - **Still open from the audit:** FAQ accordions in the Content Auditor, two conflicting description-length rules, slow GEP `/links`, offering-catalog noise, all-pair exact duplicates, news flag in the semantic verdict.
 - **Open contract requests:** none.
 
+# [2026-12-15] Railway health check on `/` (`chore/railway-healthcheck`)
+
+- **Branch / worktree:** `chore/railway-healthcheck` at `../content-processor-healthcheck`, from main `9762270`.
+- **Why (user):** there is no `/healthz` route; point the cloud health check at `/` and make sure `CP_ALLOWED_HOSTS` holds the health check's Host.
+- **What landed:** `deploy/start.sh` adds `healthcheck.railway.app` and `RAILWAY_PUBLIC_DOMAIN` to `CP_ALLOWED_HOSTS` when it runs on Railway (no duplicates, other hosts unchanged). `deploy/README.md` gains a Health check section (Healthcheck Path `/` in the service settings; no `railway.json`, since Railway's config-as-code is deprecated) and drops the wrong note that the check uses the public host. `.env.example` explains it too. Tests: `tests/modules/content_processor/test_healthcheck.py` (`/` gives 200 to the health check's Host when it is allowed and 400 when it is not; start script with and without Railway).
+- **Open contract requests:** none.
+
+# [2026-12-16] Ready for Railway (`chore/railway-deploy`)
+
+- **Branch / worktree:** `chore/railway-deploy` at `../content-processor-deploy`, from `chore/railway-healthcheck` (`5aa81e3`, itself from main `9762270`).
+- **Why (user):** "deploy this whole app on railway, make this whole app ready for deployment".
+- **What landed:** `accounts bootstrap-admin` (`src/modules/accounts/commands.py`): the first admin from `CP_BOOTSTRAP_ADMIN_USERNAME` / `_PASSWORD` / `_NAME`, only while no account exists, password must be changed at first sign-in; `deploy/start.sh` runs it before the server (a public server refuses to start without an admin, so a fresh volume would crash-loop) and sets `CP_APP_BASE_URL` from `RAILWAY_PUBLIC_DOMAIN`. Dockerfile: extras now include `auditor`, `fallback`, `claude`, `mcp`; the `VOLUME` instruction is gone (Railway's builder refuses it). `.dockerignore` leaves out `docs/` (evaluation workbooks with client data) and root data files. `deploy/README.md`: Railway step by step, a Sign-in section replacing the stale "reads are open" note, 4 GB advice. Guide and change log updated. Tests: `tests/modules/accounts/test_bootstrap_admin.py`, start-script cases in `test_healthcheck.py`.
+- **After the guard's reviewers (16 Dec):** the bootstrap runs only on a mounted volume (on Railway `RAILWAY_VOLUME_MOUNT_PATH` = `/data`), is skipped with a reminder once accounts exist, and the `CP_BOOTSTRAP_ADMIN_*` settings are unset before the server starts; README wording on private Ollama corrected.
+- **Not verified:** the image build itself (no Docker on this workstation); the first Railway build is the check.
+- **Open contract requests:** none.
+
 ## [2026-12-14] Team guardrails: rules, build and reviewer agents before every push (`chore/team-guardrails`)
 
 - **Branch / worktree:** `chore/team-guardrails` at `../content-processor-guard`, from main `9762270`.
