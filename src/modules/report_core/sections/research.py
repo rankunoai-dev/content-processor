@@ -50,6 +50,11 @@ SECTION: Final = Section(
                     "What the searcher wants: learn, compare, buy or find a site.",
                     "Set by rules from the words of the search.",
                 ),
+                "Query traits": Column(
+                    "What a good answer must be: a quick fact, local, current or "
+                    "breaking, and YMYL (money, health or legal: trust matters most).",
+                    "Set by rules from the words of the search, the cues Google's raters use.",
+                ),
                 "Other pages ranking": Column(
                     "Other pages of the site for the same search.",
                     "More than one can mean the pages compete.",

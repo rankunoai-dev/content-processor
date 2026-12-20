@@ -324,3 +324,32 @@ def test_cli_inventory_writes_jsonl_and_workbook(
     empty = tmp_path / "e.records.jsonl"
     empty.write_text("\n", encoding="utf-8")
     assert cli.main(["inventory", "--records", str(empty), "--tenant", "t1"]) == 2
+
+
+def test_retired_rich_results_are_notices_and_new_required_fields() -> None:
+    # FAQPage, HowTo and Course earn no rich result any more: no fields are asked for them
+    assert check_structured({"@type": "FAQPage"}) == ([], [])
+    assert check_structured({"@type": "HowTo"}) == ([], [])
+    assert check_structured({"@type": "Course"}) == ([], [])
+    # Google requires a rating or review for software, and name and url for a website
+    required, recommended = check_structured(
+        {"@type": "SoftwareApplication", "name": "X", "offers": {"@type": "Offer", "price": 0}}
+    )
+    assert "aggregateRating or review" in required and "applicationCategory" in recommended
+    assert check_structured({"@type": "WebSite"})[0] == ["name", "url"]
+    assert check_structured({"@type": "QAPage"})[0] == ["mainEntity"]
+    page = inventory_page(
+        URL,
+        b'<html><head><script type="application/ld+json">[{"@type": "FAQPage", "mainEntity": []},'
+        b' {"@type": "WebSite", "name": "E", "url": "https://e.com", "potentialAction":'
+        b' {"@type": "SearchAction", "target": "https://e.com/?q={q}"}}]</script></head>'
+        b"<body><h1>x</h1></body></html>",
+        [],
+        run_id="r",
+        now=NOW,
+    )
+    retired = next(i for i in page.issues if i.code == "structured_data_retired")
+    assert retired.severity == "notice" and retired.count == 2
+    assert any(e.startswith("FAQPage: FAQ rich results") for e in retired.examples)
+    assert any(e.startswith("SearchAction") for e in retired.examples)
+    assert "structured_data_required_missing" not in {i.code for i in page.issues}

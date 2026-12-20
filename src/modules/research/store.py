@@ -15,7 +15,7 @@ from src.modules.content_processor.export.tabular import Cell, Table
 from src.modules.report_core import write_workbook
 from src.modules.research.build import estimated_visits
 from src.modules.research.gsc import GscSnapshot
-from src.modules.research.intent import INTENTS
+from src.modules.research.intent import INTENTS, traits_of
 from src.modules.research.models import Mover, ResearchSnapshot
 from src.modules.research.page_models import PageReport
 
@@ -183,6 +183,7 @@ def research_tables(snapshot: ResearchSnapshot, moves: list[Mover] | None = None
             "URL": r.url or "",
             "Theme": labels.get(r.theme_id, "") if r.theme_id else "",
             "Intent": r.intent or "",
+            "Query traits": ", ".join(traits_of(r.keyword).labels()),
             "Other pages ranking": ", ".join(r.other_urls),
         }
         for w in snapshot.websites

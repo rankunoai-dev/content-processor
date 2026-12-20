@@ -25,7 +25,7 @@ def test_a_quotable_page_passes_and_a_vague_one_fails() -> None:
         * 60,
         words=200,
         headings=["What is spend analysis?", "How it works"],
-        schema_types=["BreadcrumbList", "SoftwareApplication", "FAQPage"],
+        schema_types=["BreadcrumbList", "SoftwareApplication"],
         updated=datetime(2026, 6, 1, tzinfo=UTC),
     )
     found = check_page(good, ["GEP"], NOW)
@@ -38,6 +38,7 @@ def test_a_quotable_page_passes_and_a_vague_one_fails() -> None:
         words=200,
         headings=["Overview"],
         schema_types=["BreadcrumbList"],
+        robots_meta="index, max-snippet:0",
     )
     assert check_page(vague, ["GEP"], NOW).score == 0.0
     # a live read cannot say when the page changed: the check is left out, not failed
@@ -57,3 +58,12 @@ def test_the_tool_scores_the_whole_website(world: World) -> None:  # noqa: F811
     assert out["pages_scored"] >= out["pages_matching"] >= len(out["pages"])
     with pytest.raises(ToolError, match="no check"):
         tool.handler(play, tool.input_model(website=site, failing="Nonsense"))
+
+
+def test_snippet_allowed_follows_the_robots_meta_tag() -> None:
+    def snippet(meta: str) -> bool:
+        page = PageFacts(url="u", text="x", robots_meta=meta)
+        return check_page(page, ["GEP"], NOW).passed["Snippet allowed"]
+
+    assert snippet("") and snippet("index, follow") and snippet("max-snippet:50")
+    assert not snippet("nosnippet") and not snippet("max-snippet: 0") and not snippet("none")

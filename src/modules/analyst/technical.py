@@ -17,6 +17,12 @@ from typing import Any, Final
 from urllib.parse import parse_qsl, urlsplit
 
 from src.modules.content_processor.contracts import UrlRecord
+from src.modules.content_processor.enums import UrlBadge
+from src.modules.content_processor.knowledge.indexability import (
+    IndexVerdict,
+    RobotsFile,
+    index_verdict,
+)
 from src.modules.content_processor.knowledge.inventory_models import PageInventory
 from src.modules.content_processor.knowledge.models import PageStamp
 from src.modules.content_processor.recrawl.baseline import url_key
@@ -35,6 +41,8 @@ CHECKS: Final[dict[str, str]] = {
     "broken_internal_links": "Internal links to scraped pages that failed, errored or are gone",
     "robots_meta": "Pages with noindex or nofollow in a robots meta tag",
     "hreflang": "Pages with hreflang alternates, and alternates without a return link",
+    "not_indexable": "Pages Google cannot index, with the reason in Search Console's words "
+    "(blocked by robots.txt, 4xx/5xx, redirect, soft 404, noindex, canonical elsewhere)",
 }
 _SUFFIX: Final = re.compile(r"(\s*\|\s*|\s+[–—-]\s+)[^|–—]{2,60}$")
 _BAD_REASONS: Final = {"error_page", "soft_404", "blocked"}
@@ -91,12 +99,54 @@ def _same(a: str | None, b: str | None) -> bool:
     return url_key(a) == url_key(b)
 
 
+_NOT_FETCHED = frozenset({UrlBadge.BLOCKED, UrlBadge.FAILED, UrlBadge.EXCLUDED, UrlBadge.RUNNING})
+
+
+def _index_verdicts(
+    records: Sequence[UrlRecord],
+    stamp_of: Mapping[str, PageStamp],
+    inventory_of: Mapping[str, PageInventory],
+    robots: Mapping[str, RobotsFile],
+) -> list[IndexVerdict]:
+    """The Indexability Gate for every scraped address."""
+    out: list[IndexVerdict] = []
+    seen: set[str] = set()
+    for record in records:
+        url = record.requested_url
+        if url in seen:
+            continue
+        seen.add(url)
+        key = url_key(url) or ""
+        stamp = stamp_of.get(key)
+        page = inventory_of.get(url_key(record.final_url or url) or "") or inventory_of.get(key)
+        status = _http(record).get("status")
+        out.append(
+            index_verdict(
+                url,
+                status=status if isinstance(status, int) else None,
+                final_url=record.final_url,
+                robots=robots,
+                exclusion=stamp.exclusion_reason if stamp else None,
+                robots_meta=page.head.robots if page else None,
+                canonical_status=page.head.canonical_status if page else None,
+                canonical=page.head.canonical if page else None,
+                fetched=record.badge not in _NOT_FETCHED,
+            )
+        )
+    return out
+
+
 def technical_checks(
     records: Sequence[UrlRecord],
     stamps: Iterable[PageStamp],
     inventory: Sequence[PageInventory],
+    robots_txt: Mapping[str, RobotsFile] | None = None,
 ) -> TechnicalReport:
-    """Run every check (see CHECKS)."""
+    """Run every check (see CHECKS).
+
+    `robots_txt` holds each host's robots.txt (`indexability.robots_files`); without it the
+    indexability check leaves robots.txt out and says so.
+    """
     by_url = {s.url: s for s in stamps}
     stamp_of = {k: s for s in by_url.values() for u in (s.url, s.final_url) if (k := url_key(u))}
     findings: dict[str, list[Finding]] = {name: [] for name in CHECKS}
@@ -205,6 +255,22 @@ def technical_checks(
                     {"alternates": dict(page.head.hreflang)},
                 )
             )
+    unknown = 0
+    for verdict in _index_verdicts(records, stamp_of, inventory_of, robots_txt or {}):
+        if verdict.reason == "not_fetched":
+            unknown += 1  # the scrape could not read it: that says nothing about Google
+        elif not verdict.indexable:
+            findings["not_indexable"].append(
+                Finding(
+                    verdict.url,
+                    verdict.label,
+                    {"reason": verdict.reason, "why": verdict.detail},
+                )
+            )
+    if unknown:
+        notes.append(f"not_indexable: {unknown} pages the scrape could not read are left out")
+    if robots_txt is None:
+        notes.append("not_indexable: robots.txt was not read, so pages it blocks are not listed")
     for url, count in linked_params.most_common():
         findings["parameter_urls"].append(Finding(url, f"linked internally {count} time(s)"))
     if unchecked:

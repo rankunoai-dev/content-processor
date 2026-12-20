@@ -124,8 +124,9 @@ _PROVIDERS = (
     ("doubleclick.net", "Google Ads"),
 )
 
-# Google's rich-result fields, as of its 2026 structured-data documentation. Each entry
-# is a list of alternatives: any one of the names satisfies it.
+# Google's rich-result fields, as of its structured-data documentation in December 2026.
+# Each entry is a list of alternatives: any one of the names satisfies it. Types whose
+# rich result Google retired are in _RETIRED, not here (nothing to fix in them).
 _RULES: dict[str, tuple[list[tuple[str, ...]], list[tuple[str, ...]]]] = {
     "Product": (
         [("name",), ("offers", "review", "aggregateRating")],
@@ -156,8 +157,8 @@ _RULES: dict[str, tuple[list[tuple[str, ...]], list[tuple[str, ...]]]] = {
         [],
         [("headline",), ("image",), ("datePublished",), ("dateModified",), ("author",)],
     ),
-    "FAQPage": ([("mainEntity",)], []),
-    "Question": ([("name",), ("acceptedAnswer", "suggestedAnswer")], []),
+    "QAPage": ([("mainEntity",)], []),
+    "Question": ([("name",), ("acceptedAnswer", "suggestedAnswer")], [("answerCount",)]),
     "Answer": ([("text",)], []),
     "BreadcrumbList": ([("itemListElement",)], []),
     "Organization": ([], [("name",), ("url",), ("logo",)]),
@@ -180,14 +181,33 @@ _RULES: dict[str, tuple[list[tuple[str, ...]], list[tuple[str, ...]]]] = {
         ],
         [("validThrough",), ("employmentType",), ("baseSalary",)],
     ),
-    "HowTo": ([("name",), ("step",)], []),
     "Recipe": ([("name",), ("image",)], []),
-    "Course": ([("name",), ("description",)], [("provider",)]),
-    "SoftwareApplication": ([("name",), ("offers",)], [("aggregateRating", "review")]),
-    "WebSite": ([], [("name",), ("url",)]),
+    "SoftwareApplication": (
+        [("name",), ("offers",), ("aggregateRating", "review")],
+        [("applicationCategory",), ("operatingSystem",)],
+    ),
+    "WebSite": ([("name",), ("url",)], [("alternateName",)]),
+    "ProfilePage": ([("mainEntity",)], [("dateCreated",), ("dateModified",)]),
+    "DiscussionForumPosting": (
+        [("author",), ("datePublished",), ("text", "image", "video")],
+        [("headline",), ("url",), ("dateModified",)],
+    ),
     "Service": ([], [("name",), ("provider",), ("description",)]),
 }
 
+_RETIRED: dict[str, str] = {
+    "FAQPage": "FAQ rich results left Google Search on 7 May 2026",
+    "HowTo": "How-to rich results left Google Search on 13 September 2023",
+    "Course": "Course info rich results were retired in 2025",
+    "ClaimReview": "Fact-check (claim review) rich results were retired in 2025",
+    "SpecialAnnouncement": "Special announcement rich results were retired in 2025",
+    "Occupation": "Estimated salary rich results were retired in 2025",
+    "Vehicle": "Vehicle listing rich results were retired in 2025",
+    "Car": "Vehicle listing rich results were retired in 2025",
+    "SearchAction": "The sitelinks search box left Google Search on 29 November 2024",
+}
+"""Types whose search feature Google retired, with when: the markup does no harm and earns
+nothing, so it is reported as a notice, never as something to add."""
 
 # -- small helpers ---------------------------------------------------------------------
 
@@ -736,7 +756,8 @@ _ISSUES: dict[str, tuple[Severity, str]] = {
     ),
     "description_too_long": (
         "notice",
-        f"Meta description longer than {DESCRIPTION_MAX} characters.",
+        f"Meta description longer than {DESCRIPTION_MAX} characters: results may show only "
+        "part of it (Google sets no length limit).",
     ),
     "description_too_short": (
         "notice",
@@ -816,6 +837,10 @@ _ISSUES: dict[str, tuple[Severity, str]] = {
         "Structured data missing recommended fields.",
     ),
     "structured_data_missing": ("notice", "No structured data (schema.org) on the page."),
+    "structured_data_retired": (
+        "notice",
+        "Structured data for a search feature Google retired: it earns no rich result.",
+    ),
     "structured_data_dates": (
         "error",
         "Structured data dates not in ISO 8601 format; search engines cannot read them.",
@@ -1031,6 +1056,19 @@ def _image_issues(out: list[Issue], inv: PageInventory) -> None:
             _issue(out, code, found)
 
 
+def _all_types(node: object, depth: int = 0) -> set[str]:
+    """Every @type in a JSON-LD node and the nodes inside it (SearchAction sits in WebSite)."""
+    if isinstance(node, list):
+        return {t for child in node for t in _all_types(child, depth)}
+    if not isinstance(node, dict) or depth > 4:
+        return set()
+    found = set(_type_names(node.get("@type")))
+    for key, value in node.items():
+        if not key.startswith("@"):
+            found |= _all_types(value, depth + 1)
+    return found
+
+
 def _schema_issues(out: list[Issue], inv: PageInventory) -> None:
     if inv.structured_data_errors:
         _issue(out, "structured_data_invalid", inv.structured_data_errors)
@@ -1043,6 +1081,16 @@ def _schema_issues(out: list[Issue], inv: PageInventory) -> None:
         _issue(out, "structured_data_recommended_missing", recommended)
     if not items and not inv.structured_data_errors:
         _issue(out, "structured_data_missing")
+    retired = sorted(
+        {
+            f"{t}: {_RETIRED[t]}"
+            for s in items
+            for t in {*s.types, *_all_types(s.data)}
+            if t in _RETIRED
+        }
+    )
+    if retired:
+        _issue(out, "structured_data_retired", retired)
     dates = [x for s in items for x in _bad_dates(s.data)]
     if dates:
         _issue(out, "structured_data_dates", dates)

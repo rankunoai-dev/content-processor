@@ -23,11 +23,11 @@ from dataclasses import dataclass, field
 from datetime import timedelta
 from typing import Final
 from urllib.parse import urljoin, urlsplit
-from urllib.robotparser import RobotFileParser
 
 from pydantic import Field
 
 from src.core.schemas import StrictModel
+from src.modules.content_processor.governor.robots_rules import RobotsTxt, availability
 from src.modules.geo.analysis import Analysis
 from src.modules.geo.classify import domain_matches, kind_of
 from src.modules.geo.diagnose import in_holdout
@@ -258,20 +258,28 @@ def robots_rows(domains: Iterable[str], fetch: FetchText) -> list[RobotsRow]:
     out: list[RobotsRow] = []
     for domain in dict.fromkeys(domains):
         status, body = fetch(f"https://{domain}/robots.txt")
-        parser: RobotFileParser | None = None
+        rules: RobotsTxt | None = None
         note = ""
-        if status is None:
-            note = "robots.txt could not be read"
-        elif status >= 400:
+        state = availability(status)
+        if state == "disallow_all":
+            note = (
+                "robots.txt could not be read"
+                if status is None
+                else f"robots.txt answered HTTP {status}: crawlers stop until it answers"
+            )
+        elif state == "allow_all":
             note = f"no robots.txt (HTTP {status}): every crawler may crawl"
         else:
-            parser = RobotFileParser()
-            parser.parse(body.splitlines())
+            rules = RobotsTxt(body)
         for bot, used_by, effect in AI_BOTS:
             allowed: bool | None
-            if parser is not None:
-                allowed = parser.can_fetch(bot, f"https://{domain}/")
-            elif status is not None and status >= 400:
+            why = note
+            if rules is not None:
+                decided = rules.match(bot, f"https://{domain}/")
+                allowed = decided.allowed
+                if decided.rule and not allowed:
+                    why = f"user-agent {decided.group}: {decided.rule}"
+            elif state == "allow_all":
                 allowed = True
             else:
                 allowed = None
@@ -282,7 +290,7 @@ def robots_rows(domains: Iterable[str], fetch: FetchText) -> list[RobotsRow]:
                     used_by=used_by,
                     allowed=allowed,
                     effect=effect,
-                    note=note,
+                    note=why,
                 )
             )
     return out

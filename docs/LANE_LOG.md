@@ -1597,3 +1597,11 @@ git worktree add ../content-processor-lane4 -b lane/L4-verify
 - **What landed:** `docs/research/search-guidelines/`: six research files (helpful content and spam; SEO starter guide and crawling; appearance, structured data and AI features; rater guidelines page quality; rater guidelines Needs Met; agency SOW service map) and a README that merges them (problems found, shared rules, shared building blocks, changes per card, ranked new modules and cards, decisions).
 - **Confirmed problems (not fixed here):** `urllib.robotparser` is not Google-compatible (longest-match allow and `*`/`$` wildcards); `geo/readiness.py` and `knowledge/inventory.py` still recommend FAQ/HowTo rich results, retired by Google.
 - **Open contract requests:** none.
+
+## [2026-12-20] Google-compatible robots.txt, Indexability Gate, structured data and card advice (`feat/google-compat`)
+
+- **Branch / worktree:** `feat/google-compat` at `../content-processor-gcompat`, from `feat/research-guidelines` `51c09e2`.
+- **Why (user):** the "blocked for Googlebot" findings and the AI-bot access checks could be wrong both ways; fix the two confirmed bugs and build the Indexability Gate, plus the six advice issues from the research.
+- **What landed:** `governor/robots_rules.py` (RFC 9309 plus Google: most specific group, longest match, tie to allow, `*`/`$`, 500 KiB, 4xx allow / 5xx-429 disallow) replaces `urllib.robotparser` in `governor/robots.py` and `geo/technical.py`; `knowledge/indexability.py` (verdict per page with Search Console reasons) feeds a `not_indexable` check in `analyst/technical.py`, with robots.txt fetched once per host in `tools._technical` (SSRF-checked, skipped where live access is off); `_RULES` drops FAQPage/HowTo/Course, adds QAPage/ProfilePage/DiscussionForumPosting, makes SoftwareApplication and WebSite fields required as Google does, and a `structured_data_retired` notice; readiness "FAQ markup" -> "Snippet allowed" (`PageFacts.robots_meta`); cards technical-hygiene, backlink-outreach, content-refresh-queue, head-to-head-gap, content-brief, executive-briefing bumped one version; `research.intent.traits_of` and a "Query traits" column in the research keyword export.
+- **Not done:** "helpful content update" wording does not exist in the code (no change). The meta description length stays a notice, reworded.
+- **Open contract requests:** none.

@@ -16,6 +16,18 @@ contains (English modifiers; a keyword in another language falls to the length r
    insurance" or "procurement software") is usually a buyer narrowing a choice, so
    **commercial**; a longer one is **informational**.
 
+Each keyword also gets **query traits** (`traits_of`), the cues Google's quality raters
+use for what a good result must be:
+
+- **know simple**: a short factual question that one sentence answers (what is, how much,
+  when...): the page must answer it in its first lines;
+- **local** (Visit-in-Person): the searcher wants a place nearby (near me, nearby, open
+  now, directions...);
+- **freshness**: ``current`` when the answer changes over time (rates, prices, latest,
+  this year, a year number...), ``breaking`` for news, otherwise ``evergreen``;
+- **ymyl**: the topic touches money, health, safety or legal rights, where raters ask for
+  the most trust.
+
 Demand is also given **weighted by intent** (`WEIGHTS`), so 1,000 "what is" searches do
 not count as much as 1,000 "best provider" searches when gaps are ranked.
 """
@@ -24,9 +36,20 @@ from __future__ import annotations
 
 import re
 from collections.abc import Iterable
+from dataclasses import dataclass
 from typing import Final, Literal
 
-__all__ = ["INTENTS", "WEIGHTS", "Intent", "brand_terms", "intent_of", "names_brand", "weighted"]
+__all__ = [
+    "INTENTS",
+    "WEIGHTS",
+    "Intent",
+    "QueryTraits",
+    "brand_terms",
+    "intent_of",
+    "names_brand",
+    "traits_of",
+    "weighted",
+]
 
 Intent = Literal["informational", "navigational", "commercial", "transactional"]
 INTENTS: Final[tuple[Intent, ...]] = (
@@ -132,3 +155,64 @@ def intent_of(keyword: str, brands: Iterable[str] = ()) -> Intent:
 def weighted(volume_by_intent: dict[str, int]) -> int:
     """Demand weighted by intent (commercial searches count fully, "what is" half)."""
     return round(sum(WEIGHTS.get(k, 0.5) * v for k, v in volume_by_intent.items()))
+
+
+_SIMPLE_START = (
+    "what is", "what are", "what does", "who is", "when is", "when does", "how much",
+    "how many", "how long", "how old", "how far", "define", "meaning of",
+)  # fmt: skip
+_LOCAL = (
+    "near me", "nearby", "near by", "open now", "directions", "closest", "nearest",
+    "open today", "opening hours", "store hours", "locations",
+)  # fmt: skip
+_BREAKING = ("news", "today", "announced", "announcement", "breaking", "outage")
+_CURRENT = (
+    "rate", "rates", "price", "prices", "pricing", "cost", "costs", "latest", "current",
+    "this year", "trends", "forecast", "schedule", "deadline", "limit", "limits", "best",
+    "top", "review", "reviews",
+)  # fmt: skip
+_YMYL = (
+    "insurance", "loan", "loans", "mortgage", "credit", "debt", "tax", "taxes", "invest",
+    "investment", "investing", "retirement", "pension", "annuity", "bank", "banking", "stock",
+    "stocks", "crypto", "health", "medical", "medicine", "symptoms", "disease", "treatment",
+    "drug", "dosage", "pregnancy", "doctor", "legal", "lawyer", "attorney", "divorce", "visa",
+    "immigration", "emergency",
+)  # fmt: skip
+_YEAR = re.compile(r"^(19|20)\d\d$")
+
+
+@dataclass(frozen=True)
+class QueryTraits:
+    """What a good result for the search must do (see the module text)."""
+
+    know_simple: bool
+    local: bool
+    freshness: Literal["evergreen", "current", "breaking"]
+    ymyl: bool
+
+    def labels(self) -> list[str]:
+        """Plain labels for a table cell (an evergreen, non-YMYL search has none)."""
+        out = ["know simple"] if self.know_simple else []
+        out += ["local"] if self.local else []
+        out += [self.freshness] if self.freshness != "evergreen" else []
+        out += ["YMYL"] if self.ymyl else []
+        return out
+
+
+def traits_of(keyword: str) -> QueryTraits:
+    """The keyword's traits by the cues above."""
+    text = " ".join(_WORD.findall(keyword.casefold()))
+    words = text.split()
+    simple = any(f"{text} ".startswith(f"{p} ") for p in _SIMPLE_START) and len(words) <= 8
+    if _has(words, text, _BREAKING):
+        fresh: Literal["evergreen", "current", "breaking"] = "breaking"
+    elif _has(words, text, _CURRENT) or any(_YEAR.match(w) for w in words):
+        fresh = "current"
+    else:
+        fresh = "evergreen"
+    return QueryTraits(
+        know_simple=simple,
+        local=_has(words, text, _LOCAL),
+        freshness=fresh,
+        ymyl=_has(words, text, _YMYL),
+    )

@@ -27,9 +27,11 @@ CHECKS: Final[dict[str, tuple[str, str]]] = {
         "At least one heading is worded as a question.",
         "Word two or more headings the way people ask.",
     ),
-    "FAQ markup": (
-        "The page declares its questions and answers (FAQPage).",
-        "Add a short FAQ and mark it up as FAQPage.",
+    "Snippet allowed": (
+        "Google may show a snippet of the page: no nosnippet or max-snippet:0 in its robots "
+        "meta tag. Google uses only pages it can show a snippet of in AI Overviews and AI Mode.",
+        "Remove nosnippet (or max-snippet:0) from the robots meta tag, or limit it with "
+        "data-nosnippet on the passages that must not be quoted.",
     ),
     "Facts and figures": (
         "At least three figures in the text.",
@@ -67,6 +69,7 @@ _STATES = re.compile(
 _FIGURE = re.compile(
     r"(?<![\w.])[$€£]?\d[\d,.]*\s?(%|percent|million|billion|x\b|days?|hours?|k\b)?", re.I
 )
+_NO_SNIPPET = re.compile(r"\bnosnippet\b|\bmax-snippet\s*:\s*0\b|\bnone\b", re.I)
 _YEAR = re.compile(r"^(19|20)\d\d$")
 _PLAIN_TYPES: Final = frozenset(
     {
@@ -94,6 +97,8 @@ class PageFacts:
     headings: Sequence[str] = ()
     schema_types: Sequence[str] = ()
     questions_marked_up: int = 0
+    robots_meta: str = ""
+    """The page's robots meta tag (nosnippet keeps it out of Google's AI answers)."""
     updated: datetime | None = None
     updated_known: bool = True
     """False when the source cannot say (a live read): the check is then left out."""
@@ -148,7 +153,7 @@ def check_page(page: PageFacts, names: Sequence[str], now: datetime | None = Non
         passed={
             "Direct answer": bool(answer),
             "Question headings": any(_ASKS.search(h.strip()) for h in page.headings),
-            "FAQ markup": page.questions_marked_up > 0 or "FAQPage" in page.schema_types,
+            "Snippet allowed": not _NO_SNIPPET.search(page.robots_meta),
             "Facts and figures": len(figures) >= 3,
             "Names the company": any(
                 re.search(rf"\b{re.escape(n.casefold())}\b", start) for n in names if n
@@ -186,5 +191,6 @@ def facts_of_site(stamps: Iterable[PageStamp], chunks: Iterable[Chunk]) -> Itera
             headings=s.headings,
             schema_types=s.schema_org.types,
             questions_marked_up=len(s.schema_org.faq_questions),
+            robots_meta=s.robots_meta or "",
             updated=s.modified_at or s.published_at,
         )

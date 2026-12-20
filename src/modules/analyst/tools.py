@@ -1136,6 +1136,22 @@ def _seo_issues(play: Playground, args: IssuesInput) -> dict[str, Any]:
     }
 
 
+def _robots(play: Playground, data: SiteData, urls: list[str]) -> dict[str, Any] | None:
+    """Each host's robots.txt, read once per run (one request per host, public hosts only).
+
+    None where websites may not be contacted: the check then says robots.txt was not read.
+    """
+    if not play.allow_live:
+        return None
+    from src.modules.content_processor.knowledge.indexability import robots_files
+    from src.modules.geo.technical import fetch_text
+
+    cache: dict[str, dict[str, Any]] = play.__dict__.setdefault("_robots_files", {})
+    if data.website.key not in cache:
+        cache[data.website.key] = robots_files(urls, fetch_text)
+    return cache[data.website.key]
+
+
 def _technical(play: Playground, args: TechnicalInput) -> dict[str, Any]:
     from src.modules.analyst.technical import CHECKS, technical_checks
 
@@ -1144,10 +1160,12 @@ def _technical(play: Playground, args: TechnicalInput) -> dict[str, Any]:
     if path is None:
         msg = f"{data.website.name}'s latest scrape has no records"
         raise ToolError(msg)
+    records = load_records(path)
     report = technical_checks(
-        load_records(path),
+        records,
         list({s.url: s for s in play.stamps(data).values()}.values()),
         _inventory(play, data),
+        _robots(play, data, [r.requested_url for r in records]),
     )
     if args.check is not None:
         if args.check not in CHECKS:
@@ -2415,7 +2433,9 @@ TOOLS: dict[str, ToolSpec] = {
             "failed, blocked), soft 404s, redirects and redirect chains, duplicate titles, H1 "
             "equal to the title, ?parameter addresses, mixed content (http:// links and "
             "images), broken internal links, robots meta noindex/nofollow, hreflang and missing "
-            "return links. Summary first; pass a check name for every finding (paged).",
+            "return links, and not_indexable: every page Google cannot index with the reason "
+            "in Search Console's words (robots.txt read as Google reads it). Summary first; "
+            "pass a check name for every finding (paged).",
             TechnicalInput,
             _technical,
         ),
@@ -2461,8 +2481,9 @@ TOOLS: dict[str, ToolSpec] = {
             "get_answer_readiness",
             "geo",
             "How ready every page is to be quoted by AI answer engines: eight yes/no checks by "
-            "code (direct answer, question headings, FAQ markup, figures, company named, fresh, "
-            "content markup, scannable), totals, and pages by topic, folder or failed check.",
+            "code (direct answer, question headings, snippet allowed, figures, company "
+            "named, fresh, content markup, scannable), totals, and pages by topic, folder "
+            "or failed check.",
             ReadinessInput,
             _answer_readiness,
         ),

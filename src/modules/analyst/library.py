@@ -209,7 +209,7 @@ and page type; say which you used.
     ),
     ActionCard(
         id="technical-hygiene",
-        version=2,
+        version=3,
         title="Technical SEO / GEO Hygiene",
         module="content",
         category="Technical SEO",
@@ -233,11 +233,15 @@ when the pages do not show it.
 
 Phase 3 - Prioritise each root cause by impact (indexing and rich results first, then
 snippets and AI answer eligibility, then hygiene) and effort (template fix vs page by page).
-Include GEO items: missing or invalid structured data, FAQ markup, missing dates, thin
-headings, images without alt text.
+Include GEO items: missing or invalid structured data, snippets blocked (nosnippet), missing
+dates, thin headings, images without alt text. Structured data for a search feature Google
+retired (FAQ, How-to and the like) is a notice, never a fix to add.
+Phase 4 - Indexing first: with get_technical_checks (check not_indexable), list the pages
+Google cannot index, grouped by reason, before any other fix: a page Google cannot index
+gains nothing from the rest.
 """,
         required_tools=["get_seo_issues"],
-        optional_tools=["get_page_facts", "list_pages"],
+        optional_tools=["get_page_facts", "list_pages", "get_technical_checks"],
         prefetch=[Prefetch(tool="get_seo_issues", args={"website": "{{website}}"})],
         output_format="""\
 # High-Priority Fix Checklist: {website}
@@ -673,12 +677,12 @@ pages' engagement and conversion rates before choosing the page that stays.
     ),
     ActionCard(
         id="backlink-outreach",
-        version=1,
+        version=2,
         title="Backlink & Link-Intersect Outreach Plan",
         module="research",
         category="Off-page authority",
         icon="link",
-        summary="Turns the backlink data into an outreach plan: the authority gap with each "
+        summary="Turns the backlink data into an outreach plan: the link profile gap with each "
         "competitor, the websites that link to competitors but not to the client, which client "
         "pages deserve those links, and the pitch for each.",
         deliverable="Link Outreach Plan",
@@ -689,8 +693,10 @@ pages' engagement and conversion rates before choosing the page that stays.
 Build the link outreach plan for {{client}} from the backlink data (get_backlinks, already
 called: Domain Rating, referring domains, top linked pages, link intersect).
 
-Phase 1 - Authority gap: the client's Domain Rating and referring domains against each
+Phase 1 - Link profile gap: the client's referring domains, and Domain Rating, against each
 competitor, in one table; say plainly when figures come from an export (no Domain Rating).
+Domain Rating is Ahrefs' own score, not a Google ranking signal: call it that, and lead with
+relevant referring domains, not with the score.
 Phase 2 - Prospects: from the link intersect, keep websites that are real publications,
 associations or directories in the client's field (drop spam, scrapers and unrelated sites);
 group them by type. For each, say which competitor pages they link to (get_backlinks with
@@ -699,8 +705,10 @@ Phase 3 - Linkable assets: match each prospect group with the client page most w
 linking to (its top linked pages, pillar pages from get_theme_map, pages with proof such as
 data, tools or guides); where the client has no such page, say what to create.
 Phase 4 - Outreach: for the ten best prospects, one short pitch each (two or three sentences,
-specific to the prospect, quoting the client page it offers). No buying links, no link
-exchanges.
+specific to the prospect, quoting the client page it offers). Only earned, editorial links:
+no buying or selling links, no link exchanges, no guest posts or widgets made for links, no
+private blog networks, no keyword-rich anchors asked for (Google's link spam policy). Paid or
+sponsored placements are allowed only when marked rel="sponsored".
 """,
         required_tools=["get_backlinks"],
         optional_tools=[
@@ -713,8 +721,8 @@ exchanges.
         prefetch=[Prefetch(tool="get_backlinks", args={"limit": 50})],
         output_format="""\
 # Link Outreach Plan: {client}
-## Authority gap
-| Website | Domain Rating | Referring domains | Gap to the client |
+## Link profile gap
+| Website | Referring domains | Domain Rating (Ahrefs) | Gap to the client |
 ## Prospects by type
 | Prospect | Type | Links to | Why they would link to the client |
 ## Linkable assets
@@ -852,7 +860,7 @@ Phase 3 - Executive threat assessment: what the competitor is trying to achieve,
     ),
     ActionCard(
         id="content-refresh-queue",
-        version=3,
+        version=4,
         title="Content Decay & Refresh Queue",
         module="monitoring",
         category="Content maintenance",
@@ -865,8 +873,12 @@ Phase 3 - Executive threat assessment: what the competitor is trying to achieve,
         prompt_template="""\
 Build the refresh queue for {{website}}.
 
-Phase 1 - From list_pages (already called) find pages with old or missing dates, thin word
-counts, or years in titles that are past. Read candidates with get_page_facts and get_page.
+Phase 1 - From list_pages (already called) find candidates: pages on subjects that change
+(rates, fees, rules, prices, products, news, "best of" lists) with old or missing dates, and
+years in titles that are past. An old date alone is no reason: evergreen pages (definitions,
+how things work) need a refresh only when a fact in them is wrong. Word count is never a
+reason: a short page that answers fully is fine. Read candidates with get_page_facts and
+get_page.
 Phase 2 - Look for outdated facts: past years, superseded figures, expired offers (cite the
 passage). If get_changes is available, use what changed recently as context.
 Phase 3 - Ranking data is only available with the Research module; without it, say so and rank
@@ -877,6 +889,8 @@ traffic that does not convert. Without GA4, say so.
 Phase 5 - With the page report (get_page_report, sections stuck, search_console and links):
 for each page in the queue give the exact title and meta description to rewrite when its
 CTA is low, the on-page problems holding it at 4-20, and the internal links to add.
+Never advise changing a page's date without a real change to its content: Google treats
+date-only refreshes as an attempt to look fresh.
 """,
         required_tools=["list_pages", "get_page_facts"],
         optional_tools=[
@@ -898,7 +912,7 @@ CTA is low, the on-page problems holding it at 4-20, and the internal links to a
     # -- Module 5: Gap analysis -------------------------------------------------------------
     ActionCard(
         id="head-to-head-gap",
-        version=2,
+        version=3,
         title="Head-to-Head Competitor Gap Audit",
         module="gap",
         category="Competitive gap analysis",
@@ -932,9 +946,13 @@ calculator, example and proof point the competitor page gives that the client pa
 Phase 3 - Depth and structure: heading hierarchy, tables, lists, media, interactive elements,
 CTAs, structured data, freshness.
 Phase 4 - Score each gap's impact on ranking and conversion (1-10) and say how to close it.
-Phase 5 - Authority: with backlink data (get_backlinks), compare the two websites' Domain
-Rating and referring domains, and name the websites linking to the competitor but not to
-the client that cover this topic.
+Copying the competitor is not the goal: closing a gap means covering what the reader needs.
+Phase 5 - Original value: name what the client can offer that neither page has (its own
+data, first-hand experience, expert review, tools, examples from its customers), so the
+client page adds something rather than repeating the competitor.
+Phase 6 - Links: with backlink data (get_backlinks), compare the two websites' referring
+domains (Domain Rating is Ahrefs' score, not Google's: give it only as context), and name the
+websites linking to the competitor but not to the client that cover this topic.
 """,
         required_tools=["get_page", "search_knowledge"],
         optional_tools=["get_page_facts", "get_gap_findings", "get_backlinks"],
@@ -950,13 +968,14 @@ the client that cover this topic.
 | Feature / subtopic | Client status | Competitor status | Impact (1-10) | How to close |
 ## Structure comparison
 | Element | Client | Competitor |
+## What only the client can add (original value)
 ## Recommended changes to the client page (ranked)
 ## Limits of this analysis
 """,
     ),
     ActionCard(
         id="content-brief",
-        version=3,
+        version=4,
         title="Winning Content Brief Generator",
         module="gap",
         category="Content creation",
@@ -984,7 +1003,11 @@ its offering pillar for internal links (get_offering_catalog).
 Phase 3 - Search data: if get_serp_overview / get_keyword_metrics are available, use intent,
 SERP features and related keywords; otherwise write "not available (Research module not
 connected)" and base the brief on competitor coverage only.
-Phase 4 - Synthesise the brief. Say who the buyer is and what they are deciding, the page's
+Phase 4 - Original value: what {{client}} can add that the competitor pages lack (its own
+data, first-hand experience, named experts, worked examples). A brief that only rearranges
+what competitors say fails Google's helpful-content questions; say so when nothing original
+is available.
+Phase 5 - Synthesise the brief. Say who the buyer is and what they are deciding, the page's
 breadcrumb, and which close keywords belong to another page (name it) and must stay out of this one.
 With the page report (get_page_report, sections pages and links), name the client pages
 the new page should link to and receive links from, and any existing page that already
@@ -1015,26 +1038,27 @@ competes for the keyword (cannibalisation) so the brief differentiates from it.
 # Content Brief: "{keyword}"
 ## Intent and angle
 ## Title tag (<= 60 chars) and H1
-## Target length and reading level (justified by the competitor pages)
+## Scope and reading level (as long as the reader's task needs; Google sets no word count)
 ## Outline
 H2 / H3 with the sub-questions each section answers and the competitor evidence behind it
 ## Required elements (tables, steps, calculators, examples, proof)
-## FAQ (5-8 questions, from captured FAQs and structured data, cited)
+## Questions to answer on the page (5-8, from captured FAQs and searches, cited; visible
+text, no FAQ markup needed: Google retired FAQ rich results)
 ## Internal links (source page -> this page, anchor text) and pillar
-## What makes this beat the competitors (information gain)
+## What only {client} can add (original value)
 ## Limits of this analysis
 """,
     ),
     # -- Playground: across modules -------------------------------------------------------------
     ActionCard(
         id="executive-briefing",
-        version=4,
+        version=5,
         title="Executive Competitive Briefing",
         module="playground",
         category="Strategy",
         icon="briefcase",
         summary="Board-ready competitive intelligence report across every module: KPI scorecard, "
-        "share-of-voice by theme, keyword/content/proof gaps, authority, technical risk, "
+        "share-of-voice by theme, keyword/content/proof gaps, links, technical risk, "
         "competitor moves, and a 30/60/90-day roadmap.",
         deliverable="Executive Briefing",
         parameters=[_PROJECT, _CLIENT, _COMPETITORS],
@@ -1054,7 +1078,8 @@ core offerings, commercial/BOFU themes, and customer-outcome proof points (case 
 metrics, analyst validation). Contrast depth, crawlability, and proof strength per theme.
 Phase 3 - Keyword, Content & Authority Gaps: use get_gap_findings to surface the highest-value
 commercial keywords, missing topic clusters, and format/proof gaps where competitors outrank
-{{client}}. Use get_backlinks to quantify the DR/referring-domain gap and name top authoritative
+{{client}}. Use get_backlinks to quantify the referring-domain gap (Domain Rating is Ahrefs'
+score, not a Google signal: label it so) and name the relevant
 domains linking to competitors but not {{client}}. Use get_page_report to highlight striking-distance
 pages (positions 4-20) and low-CTR pages.
 Phase 4 - Technical & Crawlability Risk + Competitor Moves: get_seo_issues and find_similar_pages
@@ -1089,7 +1114,7 @@ and cited [fact:...] / [chunk:...] evidence.
 | Theme / offering | {client} coverage & proof | Competitor position | Verdict | Evidence |
 ## High-value keyword, content & conversion gaps (with striking-distance & low-CTR wins)
 ## Technical & crawlability risk assessment
-## Backlink & authority gap
+## Link profile gap
 ## Competitor moves & strategy drift
 ## Prioritised 30 / 60 / 90-day action roadmap
 | Horizon | Initiative | Impact | Effort | Owner | Target URLs / Themes | Expected outcome & KPI | Evidence |

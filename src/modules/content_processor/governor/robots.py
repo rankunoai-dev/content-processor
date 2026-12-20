@@ -1,5 +1,8 @@
 """robots.txt evaluation (case 84, RFC 9309 semantics, playbook section 2 T1).
 
+Rules are read as Google reads them (`robots_rules`): most specific group, longest match,
+`*` and `$` wildcards; a 429 counts as unreachable, like a 5xx.
+
 Policy decides whether a disallow is enforced (`respect`), enforced with an
 allowlist of path prefixes (`respect_with_exceptions`), or only recorded
 (`informational`). Crawl-delay is honoured in every mode.
@@ -9,10 +12,10 @@ from __future__ import annotations
 
 from typing import Literal
 from urllib.parse import urlsplit
-from urllib.robotparser import RobotFileParser
 
 from src.core.schemas import StrictModel
 from src.modules.content_processor.enums import RobotsPolicy
+from src.modules.content_processor.governor.robots_rules import RobotsTxt, availability
 
 __all__ = ["MAX_CRAWL_DELAY_S", "RobotsVerdict", "crawl_delay_for", "evaluate_robots"]
 
@@ -56,20 +59,19 @@ def evaluate_robots(
     path = urlsplit(url).path or "/"
     crawl_delay: float | None = None
 
-    if robots_status is None or robots_status >= 500:
+    state = availability(robots_status)
+    if state == "disallow_all":  # no answer, a 5xx or a 429: Google crawls nothing for now
         directive_allows = False
         source: Literal["parsed", "unavailable_allow", "unreachable_disallow", "no_robots"] = (
             "unreachable_disallow"
         )
-    elif robots_status >= 400 or robots_body is None:
+    elif state == "allow_all" or robots_body is None:
         directive_allows = True
         source = "unavailable_allow"
     else:
-        parser = RobotFileParser()
-        parser.parse(robots_body.splitlines())
-        directive_allows = parser.can_fetch(user_agent_token, url)
-        delay = parser.crawl_delay(user_agent_token)
-        crawl_delay = float(delay) if delay is not None else None
+        rules = RobotsTxt(robots_body)
+        directive_allows = rules.allowed(user_agent_token, url)
+        crawl_delay = rules.crawl_delay(user_agent_token)
         source = "parsed"
 
     if policy is RobotsPolicy.INFORMATIONAL:
@@ -115,9 +117,7 @@ def crawl_delay_for(robots_body: str | None, user_agent_token: str) -> float | N
     """
     if not robots_body:
         return None
-    parser = RobotFileParser()
-    parser.parse(robots_body.splitlines())
-    delay = parser.crawl_delay(user_agent_token)
+    delay = RobotsTxt(robots_body).crawl_delay(user_agent_token)
     if delay is None:
         return None
     return min(max(float(delay), 0.0), MAX_CRAWL_DELAY_S)

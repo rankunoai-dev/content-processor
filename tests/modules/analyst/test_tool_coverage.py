@@ -8,9 +8,11 @@ from __future__ import annotations
 
 import json
 from typing import Any
+from urllib.parse import urlsplit
 
 from src.modules.analyst.technical import technical_checks
 from src.modules.analyst.tools import _fit, run_tool
+from src.modules.content_processor.knowledge.indexability import RobotsFile
 from src.modules.content_processor.knowledge.inventory_models import (
     HeadFacts,
     Issue,
@@ -124,6 +126,16 @@ def test_technical_checks_from_stored_records_stamps_and_inventory() -> None:
     assert not any("predates" in n for n in report.notes)  # statuses were kept
     old = technical_checks([record(a)], stamps[:1], [])
     assert any("predates kept answer statuses" in n for n in old.notes)
+    assert any("robots.txt was not read" in n for n in report.notes)
+    # the Indexability Gate: Google's reading of robots.txt first, then status, redirect...
+    host = urlsplit(CLIENT).hostname or ""
+    gated = technical_checks(
+        records, stamps, inventory, {host: RobotsFile(200, "User-agent: *\nDisallow: /a$\n")}
+    )
+    why = {x.url: x.extra["reason"] for x in gated.findings["not_indexable"]}
+    assert why[a] == "blocked_by_robots" and why[b] == "redirect"
+    assert why[c] == "not_found" and why[d] == "soft_404"
+    assert not any("robots.txt was not read" in n for n in gated.notes)
 
 
 def _with_records_and_inventory(world: World) -> None:
