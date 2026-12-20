@@ -1589,3 +1589,11 @@ git worktree add ../content-processor-lane4 -b lane/L4-verify
 - **For every lane:** run `git config core.hooksPath .githooks` once per clone (worktrees share it), and merge `origin/main` into every branch made before this change: without `.githooks/` in the folder git checks nothing and says nothing. New data files are refused outside `fixtures/` and `tests/`. `python -m scripts.guard.gate check` runs everything without pushing.
 - **Owner still has to:** merge, import the two rulesets, set `guard.owner`, and choose whether the reviewers also run on GitHub (`docs/TEAM_WORKFLOW.md`, "For the owner").
 - **Open contract requests:** none.
+
+## [2026-12-20] Search guidelines research for the analyst-card agents (`feat/research-guidelines`)
+
+- **Branch / worktree:** `feat/research-guidelines` at `../content-processor-research`, from main `99e6523`.
+- **Why (user):** turn the analyst cards into specialist agents built on Google guidance and the agency's own methods; collect guidelines and propose new modules and cards.
+- **What landed:** `docs/research/search-guidelines/`: six research files (helpful content and spam; SEO starter guide and crawling; appearance, structured data and AI features; rater guidelines page quality; rater guidelines Needs Met; agency SOW service map) and a README that merges them (problems found, shared rules, shared building blocks, changes per card, ranked new modules and cards, decisions).
+- **Confirmed problems (not fixed here):** `urllib.robotparser` is not Google-compatible (longest-match allow and `*`/`$` wildcards); `geo/readiness.py` and `knowledge/inventory.py` still recommend FAQ/HowTo rich results, retired by Google.
+- **Open contract requests:** none.
