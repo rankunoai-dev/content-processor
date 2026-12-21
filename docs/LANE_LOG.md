@@ -1589,3 +1589,9 @@ git worktree add ../content-processor-lane4 -b lane/L4-verify
 - **For every lane:** run `git config core.hooksPath .githooks` once per clone (worktrees share it), and merge `origin/main` into every branch made before this change: without `.githooks/` in the folder git checks nothing and says nothing. New data files are refused outside `fixtures/` and `tests/`. `python -m scripts.guard.gate check` runs everything without pushing.
 - **Owner still has to:** merge, import the two rulesets, set `guard.owner`, and choose whether the reviewers also run on GitHub (`docs/TEAM_WORKFLOW.md`, "For the owner").
 - **Open contract requests:** none.
+
+## [2026-12-21] Content Auditor page layout (`feat/auditor-layout`)
+
+- **Why (user):** the page was cluttered: guideline management and every option were on the main screen.
+- **What:** `webui/src/routes/ContentAuditPage.tsx`: `NewAuditCard` (pages, project, websites, a one-line rules summary with Change, a "More options" fold for addresses, keywords, page type and reference links, then Start and Check the addresses); `GuidelinesPanel` in a Drawer opened by "Manage guidelines" (rules for the next audit, default for all projects, reset, upload for all projects or one project); past audits as a List with Open instead of a Select. No API change. New strings in `CONTENT_AUDIT` (vocabulary.ts).
+- **Checked:** `contentAudit.test.tsx` updated (3 pass), tsc and eslint clean, screenshots of the page and the panel against the running app.

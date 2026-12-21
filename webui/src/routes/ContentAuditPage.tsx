@@ -4,7 +4,7 @@
  * looked up in every project), (3) the audits: side by side per website, every page's
  * failed checks and recommendations, addresses still to scrape, and downloads.
  */
-import { AuditOutlined, CloudUploadOutlined, DownloadOutlined, PlayCircleOutlined, SearchOutlined } from '@ant-design/icons';
+import { CloudUploadOutlined, DownloadOutlined, PlayCircleOutlined, SearchOutlined, SettingOutlined } from '@ant-design/icons';
 import {
   Alert,
   App as AntApp,
@@ -12,8 +12,12 @@ import {
   Card,
   Checkbox,
   Col,
+  Collapse,
+  Drawer,
+  Divider,
   Dropdown,
   Empty,
+  Form,
   Input,
   List,
   Progress,
@@ -23,7 +27,7 @@ import {
   Space,
   Statistic,
   Switch,
-    Tag,
+  Tag,
   Typography,
   Upload,
 } from 'antd';
@@ -128,7 +132,7 @@ function GuideReview({
   );
 }
 
-function RulesCard({ profileId, setProfileId }: { profileId: string | null; setProfileId: (id: string) => void }) {
+function GuidelinesPanel({ profileId, setProfileId }: { profileId: string | null; setProfileId: (id: string) => void }) {
   const { message } = AntApp.useApp();
   const client = useQueryClient();
   const profiles = useAuditProfiles();
@@ -146,7 +150,8 @@ function RulesCard({ profileId, setProfileId }: { profileId: string | null; setP
   const projectName = (id: string | null) => repo.data?.find((p) => p.project_id === id)?.name ?? id ?? '';
   const canUpload = name.trim().length >= 2 && (scope === 'all' || guideProject !== null);
   return (
-    <Card title={T.step1}>
+    <Space direction="vertical" size={12} style={{ width: '100%' }}>
+      <Typography.Text strong>{T.rulesForAudit}</Typography.Text>
       <Space direction="vertical" style={{ width: '100%' }}>
         <Typography.Text type="secondary">{T.step1Help}</Typography.Text>
         <Select
@@ -203,6 +208,9 @@ function RulesCard({ profileId, setProfileId }: { profileId: string | null; setP
             {T.projectGuides(perProject.map((p) => `${p.name} (${projectName(p.project_id)})`).join(', '))}
           </Typography.Text>
         ) : null}
+      </Space>
+      <Divider />
+      <Space direction="vertical" style={{ width: '100%' }}>
         <Typography.Text strong>{T.uploadGuide}</Typography.Text>
         <Radio.Group value={scope} onChange={(e) => setScope(e.target.value)}>
           <Radio.Button value="all">{T.forAll}</Radio.Button>
@@ -254,7 +262,7 @@ function RulesCard({ profileId, setProfileId }: { profileId: string | null; setP
           />
         ) : null}
       </Space>
-    </Card>
+    </Space>
   );
 }
 
@@ -290,7 +298,15 @@ function MissingList({ missing }: { missing: { url: string; reason: string }[] }
   );
 }
 
-function PagesCard({ profileId, onStarted }: { profileId: string | null; onStarted: (run: AuditRun) => void }) {
+function NewAuditCard({
+  profileId,
+  onChangeRules,
+  onStarted,
+}: {
+  profileId: string | null;
+  onChangeRules: () => void;
+  onStarted: (run: AuditRun) => void;
+}) {
   const { message } = AntApp.useApp();
   const repo = useAuditCatalog();
   const profiles = useAuditProfiles();
@@ -306,6 +322,7 @@ function PagesCard({ profileId, onStarted }: { profileId: string | null; onStart
   const [checked, setChecked] = useState<CheckResult | null>(null);
   const project = repo.data?.find((p) => p.project_id === projectId);
   const effective = profileId ?? profiles.data?.find((p) => p.house)?.profile_id ?? 'default';
+  const rules = profiles.data?.find((p) => p.profile_id === effective);
   const ownGuide = profiles.data?.find((p) => p.scope === 'project' && p.project_id === projectId);
   const target = {
     project_id: mode === 'project' ? projectId : null,
@@ -313,83 +330,108 @@ function PagesCard({ profileId, onStarted }: { profileId: string | null; onStart
     urls: urlsFrom(urlText),
   };
   const ready = mode === 'project' ? projectId !== null : target.urls.length > 0;
+  const addresses = (
+    <Input.TextArea
+      rows={4}
+      placeholder={mode === 'project' ? T.urlsOptional : T.urlsRequired}
+      aria-label={T.urls}
+      value={urlText}
+      onChange={(e) => { setUrlText(e.target.value); setChecked(null); }}
+    />
+  );
   return (
-    <Card title={T.step2}>
-      <Space direction="vertical" style={{ width: '100%' }}>
-        <Radio.Group value={mode} onChange={(e) => { setMode(e.target.value); setChecked(null); }}>
-          <Radio.Button value="project">{T.fromProject}</Radio.Button>
-          <Radio.Button value="urls">{T.fromList}</Radio.Button>
-        </Radio.Group>
+    <Card title={T.newAudit}>
+      <Form layout="horizontal" labelCol={{ flex: '110px' }} labelAlign="left" colon={false} style={{ maxWidth: 900 }}>
+        <Form.Item label={T.pagesLabel}>
+          <Radio.Group value={mode} onChange={(e) => { setMode(e.target.value); setChecked(null); }}>
+            <Radio.Button value="project">{T.fromProject}</Radio.Button>
+            <Radio.Button value="urls">{T.fromList}</Radio.Button>
+          </Radio.Group>
+        </Form.Item>
         {mode === 'project' ? (
           <>
-            <Select
-              showSearch
-              optionFilterProp="label"
-              style={{ width: '100%' }}
-              placeholder={T.chooseProject}
-              aria-label={T.chooseProject}
-              loading={repo.isPending}
-              value={projectId}
-              onChange={(v) => { setProjectId(v); setSiteIds([]); setChecked(null); }}
-              options={(repo.data ?? []).map((p) => ({
-                value: p.project_id,
-                label: `${p.name} (${p.client_name}) · ${T.pagesReady(p.pages)}`,
-                disabled: p.pages === 0,
-              }))}
-            />
-            {project ? (
-              <Checkbox.Group
-                value={siteIds}
-                onChange={(v) => setSiteIds(v as string[])}
-                options={project.sites.map((s) => ({
-                  value: s.site_id,
-                  label: `${s.name} (${s.role === 'client' ? T.client : T.competitor}, ${T.pagesReady(s.pages)})`,
-                  disabled: s.pages === 0,
+            <Form.Item label={T.projectLabel}>
+              <Select
+                showSearch
+                optionFilterProp="label"
+                placeholder={T.chooseProject}
+                aria-label={T.chooseProject}
+                loading={repo.isPending}
+                value={projectId}
+                onChange={(v) => { setProjectId(v); setSiteIds([]); setChecked(null); }}
+                options={(repo.data ?? []).map((p) => ({
+                  value: p.project_id,
+                  label: `${p.name} (${p.client_name}) · ${T.pagesReady(p.pages)}`,
+                  disabled: p.pages === 0,
                 }))}
               />
+            </Form.Item>
+            {project ? (
+              <Form.Item label={T.websitesLabel} extra={T.sitesHelp}>
+                <Checkbox.Group
+                  value={siteIds}
+                  onChange={(v) => setSiteIds(v as string[])}
+                  options={project.sites.map((s) => ({
+                    value: s.site_id,
+                    label: `${s.name} (${s.role === 'client' ? T.client : T.competitor}, ${T.pagesReady(s.pages)})`,
+                    disabled: s.pages === 0,
+                  }))}
+                />
+              </Form.Item>
             ) : null}
-            <Typography.Text type="secondary">{T.sitesHelp}</Typography.Text>
-            {ownGuide ? <Alert type="success" showIcon message={T.ownGuideApplies(ownGuide.name)} /> : null}
           </>
-        ) : null}
-        <Input.TextArea
-          rows={4}
-          placeholder={mode === 'project' ? T.urlsOptional : T.urlsRequired}
-          aria-label={T.urls}
-          value={urlText}
-          onChange={(e) => { setUrlText(e.target.value); setChecked(null); }}
+        ) : (
+          <Form.Item label={T.urls}>{addresses}</Form.Item>
+        )}
+        <Form.Item label={T.rulesLabel}>
+          <Space wrap>
+            <Typography.Text>
+              {rules ? `${rules.name} · ${T.rules(rules.active_rules)}` : T.loadingRules}
+              {ownGuide ? ` + ${ownGuide.name}` : ''}
+            </Typography.Text>
+            <Button size="small" type="link" onClick={onChangeRules}>
+              {T.change}
+            </Button>
+          </Space>
+        </Form.Item>
+        <Collapse
+          ghost
+          size="small"
+          style={{ marginBottom: 16 }}
+          items={[
+            {
+              key: 'more',
+              label: T.moreOptions,
+              children: (
+                <Space direction="vertical" style={{ width: '100%' }}>
+                  {mode === 'project' ? addresses : null}
+                  <Row gutter={8}>
+                    <Col xs={24} md={8}>
+                      <Input placeholder={T.primary} aria-label={T.primary} value={primary} onChange={(e) => setPrimary(e.target.value)} />
+                    </Col>
+                    <Col xs={24} md={10}>
+                      <Input placeholder={T.secondary} aria-label={T.secondary} value={secondary} onChange={(e) => setSecondary(e.target.value)} />
+                    </Col>
+                    <Col xs={24} md={6}>
+                      <Select
+                        style={{ width: '100%' }}
+                        value={pageType}
+                        onChange={setPageType}
+                        aria-label={T.pageType}
+                        options={Object.entries(T.pageTypes).map(([value, label]) => ({ value, label }))}
+                      />
+                    </Col>
+                  </Row>
+                  <Space>
+                    <Switch checked={links} onChange={setLinks} aria-label={T.checkLinks} />
+                    <Typography.Text>{T.checkLinks}</Typography.Text>
+                  </Space>
+                </Space>
+              ),
+            },
+          ]}
         />
-        <Row gutter={8}>
-          <Col xs={24} md={8}>
-            <Input placeholder={T.primary} aria-label={T.primary} value={primary} onChange={(e) => setPrimary(e.target.value)} />
-          </Col>
-          <Col xs={24} md={10}>
-            <Input placeholder={T.secondary} aria-label={T.secondary} value={secondary} onChange={(e) => setSecondary(e.target.value)} />
-          </Col>
-          <Col xs={24} md={6}>
-            <Select
-              style={{ width: '100%' }}
-              value={pageType}
-              onChange={setPageType}
-              aria-label={T.pageType}
-              options={Object.entries(T.pageTypes).map(([value, label]) => ({ value, label }))}
-            />
-          </Col>
-        </Row>
-        <Space>
-          <Switch checked={links} onChange={setLinks} aria-label={T.checkLinks} />
-          <Typography.Text>{T.checkLinks}</Typography.Text>
-        </Space>
         <Space wrap>
-          <Button
-            icon={<SearchOutlined />}
-            disabled={!ready}
-            onClick={() =>
-              contentAuditApi.check(target).then(setChecked).catch((e: Error) => void message.error(e.message))
-            }
-          >
-            {T.checkAddresses}
-          </Button>
           <Button
             type="primary"
             icon={<PlayCircleOutlined />}
@@ -415,14 +457,23 @@ function PagesCard({ profileId, onStarted }: { profileId: string | null; onStart
           >
             {T.start}
           </Button>
+          <Button
+            icon={<SearchOutlined />}
+            disabled={!ready}
+            onClick={() =>
+              contentAuditApi.check(target).then(setChecked).catch((e: Error) => void message.error(e.message))
+            }
+          >
+            {T.checkAddresses}
+          </Button>
         </Space>
         {checked ? (
-          <Space direction="vertical" style={{ width: '100%' }}>
+          <Space direction="vertical" style={{ width: '100%', marginTop: 16 }}>
             <Typography.Text>{T.checked(checked.found, checked.websites, checked.limit)}</Typography.Text>
             <MissingList missing={checked.missing} />
           </Space>
         ) : null}
-      </Space>
+      </Form>
     </Card>
   );
 }
@@ -611,38 +662,56 @@ export default function ContentAuditPage() {
   const audits = useAudits();
   const [profileId, setProfileId] = useState<string | null>(null);
   const [open, setOpen] = useState<string | null>(null);
+  const [guides, setGuides] = useState(false);
+  const list = audits.data ?? [];
+  const opened = list.find((a) => a.audit_id === open);
   return (
     <Space direction="vertical" size={16} style={{ width: '100%' }}>
-      <PageHeading title={T.title} subtitle={T.subtitle} />
-      <Alert type="info" showIcon message={T.intro} />
-      <Row gutter={[16, 16]}>
-        <Col xs={24} lg={10}>
-          <RulesCard profileId={profileId} setProfileId={setProfileId} />
-        </Col>
-        <Col xs={24} lg={14}>
-          <PagesCard profileId={profileId} onStarted={(run) => setOpen(run.audit_id)} />
-        </Col>
-      </Row>
-      <Card title={<span><AuditOutlined /> {T.step3}</span>}>
-        {(audits.data ?? []).length === 0 ? (
+      <PageHeading
+        title={T.title}
+        subtitle={T.shortIntro}
+        extra={
+          <Button icon={<SettingOutlined />} onClick={() => setGuides(true)}>
+            {T.manageGuides}
+          </Button>
+        }
+      />
+      <NewAuditCard profileId={profileId} onChangeRules={() => setGuides(true)} onStarted={(run) => setOpen(run.audit_id)} />
+      <Card title={T.audits}>
+        {list.length === 0 ? (
           <Empty description={T.noAudits} />
         ) : (
-          <Space direction="vertical" size={16} style={{ width: '100%' }}>
-            <Select
-              style={{ width: '100%' }}
-              aria-label={T.chooseAudit}
-              placeholder={T.chooseAudit}
-              value={open}
-              onChange={setOpen}
-              options={(audits.data ?? []).map((a) => ({
-                value: a.audit_id,
-                label: `${a.label || a.profile_name} · ${a.profile_name} · ${new Date(a.created_at).toLocaleString()} · ${T.status[a.status]}`,
-              }))}
-            />
-            {open ? <AuditView auditId={open} /> : null}
-          </Space>
+          <List
+            size="small"
+            dataSource={list.slice(0, 20)}
+            renderItem={(a) => (
+              <List.Item
+                actions={[
+                  <Button key="open" size="small" type={a.audit_id === open ? 'primary' : 'default'} onClick={() => setOpen(a.audit_id)}>
+                    {T.openAudit}
+                  </Button>,
+                ]}
+              >
+                <Space wrap>
+                  <Typography.Text strong>{a.label || a.profile_name}</Typography.Text>
+                  <Typography.Text type="secondary">
+                    {new Date(a.created_at).toLocaleString()} · {a.profile_name}
+                  </Typography.Text>
+                  <Tag color={a.status === 'finished' ? 'green' : a.status === 'failed' ? 'red' : 'blue'}>{T.status[a.status]}</Tag>
+                </Space>
+              </List.Item>
+            )}
+          />
         )}
       </Card>
+      {open ? (
+        <Card title={opened ? opened.label || opened.profile_name : T.audits}>
+          <AuditView auditId={open} />
+        </Card>
+      ) : null}
+      <Drawer title={T.guidelinesTitle} open={guides} onClose={() => setGuides(false)} width={560} destroyOnClose={false}>
+        <GuidelinesPanel profileId={profileId} setProfileId={setProfileId} />
+      </Drawer>
     </Space>
   );
 }

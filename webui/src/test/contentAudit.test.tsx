@@ -139,8 +139,10 @@ describe('content auditor', () => {
   it('lists the profiles and scraped clients, checks addresses and shows what needs scraping', async () => {
     const calls = serve();
     renderApp('/content-audit');
-    expect(await screen.findByText('1. The rules', {}, { timeout: 15_000 })).toBeInTheDocument();
-    expect(await screen.findByText('Default rulebook · 68 rules · default for all projects', {}, { timeout: 15_000 })).toBeInTheDocument();
+    expect(await screen.findByText('New audit', {}, { timeout: 15_000 })).toBeInTheDocument();
+    expect(await screen.findByText('Default rulebook · 68 rules', {}, { timeout: 15_000 })).toBeInTheDocument();
+    // guideline management is not on the main screen any more
+    expect(screen.queryByText('Upload a brand guideline (PDF, Word, text or Markdown)')).not.toBeInTheDocument();
     fireEvent.click(screen.getByRole('radio', { name: 'A list of addresses' }));
     fireEvent.change(screen.getByLabelText('Addresses'), {
       target: { value: 'https://www.johnhancock.com/a\nhttps://www.johnhancock.com/term' },
@@ -159,10 +161,8 @@ describe('content auditor', () => {
     serve();
     renderApp('/content-audit');
     const user = userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never });
-    const picker = await screen.findByRole('combobox', { name: 'Open an audit' }, { timeout: 15_000 });
-    await user.click(picker);
-    const option = await screen.findByTitle(/John Hancock · Default rulebook ·/, {}, { timeout: 15_000 });
-    await user.click(option);
+    const open = await screen.findByRole('button', { name: 'Open' }, { timeout: 15_000 });
+    await user.click(open);
     expect(await screen.findByText('Side by side', {}, { timeout: 15_000 })).toBeInTheDocument();
     expect(screen.getByText('META-006 passed')).toBeInTheDocument();
     expect(screen.getByText('Page A')).toBeInTheDocument();
@@ -204,6 +204,8 @@ describe('content auditor', () => {
       }),
     );
     renderApp('/content-audit');
+    expect(await screen.findByText('RankUno Fundamental · 90 rules', {}, { timeout: 15_000 })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: /Manage guidelines/ }));
     expect(
       await screen.findByText('RankUno Fundamental · 90 rules · default for all projects', {}, { timeout: 15_000 }),
     ).toBeInTheDocument();
