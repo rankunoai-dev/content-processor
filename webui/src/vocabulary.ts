@@ -2862,6 +2862,7 @@ export const CONTENT_AUDIT = {
   rulesForAudit: 'Rules for the next audit',
   audits: 'Audits',
   openAudit: 'Open',
+  onlyAddresses: (n: number) => `Only the ${n.toLocaleString()} address${n === 1 ? '' : 'es'} under More options will be audited, not every page.`,
   step1Help: 'The default rulebook applies to every audit. A profile adds a client layer on top: upload a brand guide to make one.',
   profile: 'Rule profile',
   rules: (n: number) => `${n} rules`,

@@ -343,7 +343,7 @@ function NewAuditCard({
     <Card title={T.newAudit}>
       <Form layout="horizontal" labelCol={{ flex: '110px' }} labelAlign="left" colon={false} style={{ maxWidth: 900 }}>
         <Form.Item label={T.pagesLabel}>
-          <Radio.Group value={mode} onChange={(e) => { setMode(e.target.value); setChecked(null); }}>
+          <Radio.Group value={mode} onChange={(e) => { setMode(e.target.value); setUrlText(''); setChecked(null); }}>
             <Radio.Button value="project">{T.fromProject}</Radio.Button>
             <Radio.Button value="urls">{T.fromList}</Radio.Button>
           </Radio.Group>
@@ -396,6 +396,7 @@ function NewAuditCard({
         </Form.Item>
         <Collapse
           ghost
+          defaultActiveKey={urlText ? ['more'] : []}
           size="small"
           style={{ marginBottom: 16 }}
           items={[
@@ -466,6 +467,9 @@ function NewAuditCard({
           >
             {T.checkAddresses}
           </Button>
+          {mode === 'project' && target.urls.length ? (
+            <Typography.Text type="warning">{T.onlyAddresses(target.urls.length)}</Typography.Text>
+          ) : null}
         </Space>
         {checked ? (
           <Space direction="vertical" style={{ width: '100%', marginTop: 16 }}>
@@ -683,7 +687,8 @@ export default function ContentAuditPage() {
         ) : (
           <List
             size="small"
-            dataSource={list.slice(0, 20)}
+            dataSource={list}
+            pagination={list.length > 10 ? { pageSize: 10, size: 'small' } : false}
             renderItem={(a) => (
               <List.Item
                 actions={[
