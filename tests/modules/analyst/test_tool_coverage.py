@@ -179,7 +179,9 @@ def _issue(code: str) -> Issue:
     return Issue(code=code, severity="warning", message=code.replace("_", " "))
 
 
-def test_whole_site_tools_filter_page_and_check(world: World) -> None:
+def test_whole_site_tools_filter_page_and_check(world: World, monkeypatch: Any) -> None:
+    # robots.txt is read through a stand-in: the test never contacts a website
+    monkeypatch.setattr("src.modules.geo.technical.fetch_text", lambda _url: (404, ""))
     _with_records_and_inventory(world)
     play = world.runner().playground([world.project_id])
 
@@ -254,3 +256,34 @@ def test_internal_link_audit_runs_from_the_scrape_alone(world: World) -> None:
     assert audit["pages_inventoried"] >= 1
     assert "orphans" in audit and "near_orphans" in audit and "no_outgoing" in audit
     assert audit["ref"] and "scraped pages only" in audit["scope"]
+
+
+def test_technical_checks_read_robots_txt_without_the_network(
+    world: World, monkeypatch: Any
+) -> None:
+    from src.modules.content_processor.enums import UrlBadge
+
+    _with_records_and_inventory(world)
+    folder = world.store.run_dir(world.project_id, world.site_ids["client"], "run-c1")
+    urls = [CLIENT + p for p in ("/life/term", "/about", "/life/term-copy")]
+    excluded = record("https://intranet.example.net/x", badge=UrlBadge.EXCLUDED)
+    _jsonl(folder / "run-c1.records.jsonl", [record(u) for u in urls] + [excluded])
+    asked: list[str] = []
+
+    def fake(url: str) -> tuple[int | None, str]:
+        asked.append(url)
+        return 200, "User-agent: *\nDisallow: /about\n"
+
+    monkeypatch.setattr("src.modules.geo.technical.fetch_text", fake)
+    play = world.runner().playground([world.project_id])
+    found = call(play, "get_technical_checks", {"website": "example.com", "check": "not_indexable"})
+    urls_found = {f["url"] for f in found["findings"]}
+    assert CLIENT + "/about" in urls_found  # blocked by robots.txt
+    assert "https://intranet.example.net/x" not in urls_found  # left out of the scrape
+    assert asked == [CLIENT + "/robots.txt"]  # one request, the excluded host not contacted
+
+    asked.clear()
+    quiet = world.runner().playground([world.project_id])
+    quiet.allow_live = False
+    call(quiet, "get_technical_checks", {"website": "example.com"})
+    assert asked == []

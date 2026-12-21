@@ -69,7 +69,15 @@ _STATES = re.compile(
 _FIGURE = re.compile(
     r"(?<![\w.])[$€£]?\d[\d,.]*\s?(%|percent|million|billion|x\b|days?|hours?|k\b)?", re.I
 )
-_NO_SNIPPET = re.compile(r"\bnosnippet\b|\bmax-snippet\s*:\s*0\b|\bnone\b", re.I)
+_NO_SNIPPET: Final = frozenset({"nosnippet", "none", "max-snippet:0"})
+
+
+def _snippet_blocked(robots_meta: str) -> bool:
+    """True when a whole directive forbids text snippets (not `max-image-preview:none`)."""
+    parts = (re.sub(r"\s*:\s*", ":", p.strip().lower()) for p in robots_meta.split(","))
+    return any(p in _NO_SNIPPET for p in parts)
+
+
 _YEAR = re.compile(r"^(19|20)\d\d$")
 _PLAIN_TYPES: Final = frozenset(
     {
@@ -153,7 +161,7 @@ def check_page(page: PageFacts, names: Sequence[str], now: datetime | None = Non
         passed={
             "Direct answer": bool(answer),
             "Question headings": any(_ASKS.search(h.strip()) for h in page.headings),
-            "Snippet allowed": not _NO_SNIPPET.search(page.robots_meta),
+            "Snippet allowed": not _snippet_blocked(page.robots_meta),
             "Facts and figures": len(figures) >= 3,
             "Names the company": any(
                 re.search(rf"\b{re.escape(n.casefold())}\b", start) for n in names if n

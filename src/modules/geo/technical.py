@@ -223,7 +223,7 @@ def fetch_text(url: str, timeout: float = 15.0) -> tuple[int | None, str]:
                     current = urljoin(current, response.headers["location"])
                     continue
                 return response.status_code, response.text[:500_000]
-    except httpx.HTTPError:
+    except (httpx.HTTPError, httpx.InvalidURL, ValueError):
         return None, ""
     return None, ""
 

@@ -113,8 +113,8 @@ def _index_verdicts(
     seen: set[str] = set()
     for record in records:
         url = record.requested_url
-        if url in seen:
-            continue
+        if url in seen or record.badge == UrlBadge.EXCLUDED:
+            continue  # left out of the scrape on purpose (out of scope, private address)
         seen.add(url)
         key = url_key(url) or ""
         stamp = stamp_of.get(key)

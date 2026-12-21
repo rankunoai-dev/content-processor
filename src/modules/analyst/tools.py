@@ -1165,7 +1165,11 @@ def _technical(play: Playground, args: TechnicalInput) -> dict[str, Any]:
         records,
         list({s.url: s for s in play.stamps(data).values()}.values()),
         _inventory(play, data),
-        _robots(play, data, [r.requested_url for r in records]),
+        _robots(
+            play,
+            data,
+            [r.requested_url for r in records if str(r.badge) != "EXCLUDED"],
+        ),
     )
     if args.check is not None:
         if args.check not in CHECKS:

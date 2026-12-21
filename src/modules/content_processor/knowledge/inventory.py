@@ -158,7 +158,7 @@ _RULES: dict[str, tuple[list[tuple[str, ...]], list[tuple[str, ...]]]] = {
         [("headline",), ("image",), ("datePublished",), ("dateModified",), ("author",)],
     ),
     "QAPage": ([("mainEntity",)], []),
-    "Question": ([("name",), ("acceptedAnswer", "suggestedAnswer")], [("answerCount",)]),
+    "Question": ([("name",), ("acceptedAnswer", "suggestedAnswer")], []),
     "Answer": ([("text",)], []),
     "BreadcrumbList": ([("itemListElement",)], []),
     "Organization": ([], [("name",), ("url",), ("logo",)]),
@@ -647,11 +647,20 @@ def check_structured(
     """Missing required and recommended fields of a JSON-LD node and the nodes inside it."""
     required: list[str] = []
     recommended: list[str] = []
-    for kind in _type_names(node.get("@type")):
+    kinds = _type_names(node.get("@type"))
+    if any(k in _RETIRED for k in kinds):
+        return required, recommended  # the feature is gone: nothing inside it to fix
+    for kind in kinds:
         if kind in _RULES:
             req, rec = _RULES[kind]
             required += _missing(node, req, prefix)
             recommended += _missing(node, rec, prefix)
+    if "QAPage" in kinds:
+        main = node.get("mainEntity")
+        for question in main if isinstance(main, list) else [main]:
+            if isinstance(question, dict) and "answerCount" not in question:
+                recommended.append(f"{prefix}mainEntity.answerCount")
+                break
     if depth < 4:
         for key, value in node.items():
             if key.startswith("@"):

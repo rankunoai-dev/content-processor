@@ -331,6 +331,23 @@ def test_retired_rich_results_are_notices_and_new_required_fields() -> None:
     assert check_structured({"@type": "FAQPage"}) == ([], [])
     assert check_structured({"@type": "HowTo"}) == ([], [])
     assert check_structured({"@type": "Course"}) == ([], [])
+    # nothing inside a retired type is asked for, and answerCount belongs to Q&A pages
+    faq = {
+        "@type": "FAQPage",
+        "mainEntity": [{"@type": "Question", "name": "Q?", "acceptedAnswer": {"@type": "Answer"}}],
+    }
+    assert check_structured(faq) == ([], [])
+    qa = {
+        "@type": "QAPage",
+        "mainEntity": {
+            "@type": "Question",
+            "name": "Q?",
+            "acceptedAnswer": {"@type": "Answer", "text": "A."},
+        },
+    }
+    assert check_structured(qa) == ([], ["mainEntity.answerCount"])
+    qa["mainEntity"]["answerCount"] = 1  # type: ignore[index]
+    assert check_structured(qa) == ([], [])
     # Google requires a rating or review for software, and name and url for a website
     required, recommended = check_structured(
         {"@type": "SoftwareApplication", "name": "X", "offers": {"@type": "Offer", "price": 0}}

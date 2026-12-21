@@ -22,9 +22,7 @@ Google ignores `crawl-delay`; it is kept here because our own crawler is polite 
 
 from __future__ import annotations
 
-import re
 from dataclasses import dataclass, field
-from functools import lru_cache
 from typing import Final, Literal
 from urllib.parse import quote, unquote, urlsplit
 
@@ -41,6 +39,14 @@ _FIELDS: Final = frozenset({"user-agent", "allow", "disallow", "sitemap", "crawl
 _SAFE: Final = "/?=&;:@!$'()*+,~%-._"
 
 
+_FALLBACK: Final[dict[str, str]] = {
+    "googlebot-image": "googlebot",
+    "googlebot-video": "googlebot",
+    "googlebot-news": "googlebot",
+}
+"""Google's crawlers that follow Googlebot's group when they have none of their own."""
+
+
 def availability(status: int | None) -> Literal["rules", "allow_all", "disallow_all"]:
     """What the answer to the robots.txt request means before any rule is read."""
     if status is None or status == 429 or status >= 500:
@@ -55,12 +61,32 @@ def _normalise(text: str) -> str:
     return quote(unquote(text), safe=_SAFE)
 
 
-@lru_cache(maxsize=4096)
-def _pattern(path: str) -> re.Pattern[str]:
-    exact = path.endswith("$")
-    body = path[:-1] if exact else path
-    regex = ".*".join(re.escape(part) for part in body.split("*"))
-    return re.compile(regex + ("$" if exact else ""))
+def _matches(rule: str, target: str) -> bool:
+    """Whether a rule path (with `*` and a closing `$`) matches the start of `target`.
+
+    The pieces between wildcards are found in order with `str.find`, the leftmost each
+    time, which is exact for `*` and takes linear time whatever the file holds (a regular
+    expression with many `*` can backtrack for ever on a long address).
+    """
+    exact = rule.endswith("$")
+    body = rule[:-1] if exact else rule
+    parts = body.split("*")
+    if not target.startswith(parts[0]):
+        return False
+    if len(parts) == 1:
+        return not exact or len(target) == len(parts[0])
+    pos = len(parts[0])
+    for part in parts[1:-1]:
+        if not part:
+            continue
+        found = target.find(part, pos)
+        if found < 0:
+            return False
+        pos = found + len(part)
+    last = parts[-1]
+    if exact:
+        return target.endswith(last) and len(target) - len(last) >= pos
+    return not last or target.find(last, pos) >= 0
 
 
 @dataclass(frozen=True)
@@ -126,14 +152,13 @@ class RobotsTxt:
                 group.rules.append((name == "allow", value))
 
     def _followed(self, agent: str) -> tuple[str, list[_Group]]:
-        """The groups a crawler follows: the most specific matching name, else `*`."""
+        """The groups a crawler follows: its own name, a documented fallback, else `*`.
+
+        Names match whole (RFC 9309): `Applebot` does not govern `Applebot-Extended`.
+        """
         token = agent.split("/")[0].strip().lower()
-        best = ""
-        for group in self._groups:
-            for name in group.agents:
-                if name != "*" and token.startswith(name) and len(name) > len(best):
-                    best = name
-        key = best or "*"
+        names = {n for g in self._groups for n in g.agents}
+        key = next((n for n in (token, _FALLBACK.get(token, "")) if n and n in names), "*")
         groups = [g for g in self._groups if key in g.agents]
         return (key if groups else ""), groups
 
@@ -150,7 +175,7 @@ class RobotsTxt:
                 if not path:
                     continue
                 rule = _normalise(path)
-                if not _pattern(rule).match(target):
+                if not _matches(rule, target):
                     continue
                 length = len(rule)
                 if (

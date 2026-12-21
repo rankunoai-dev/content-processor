@@ -68,3 +68,9 @@ def test_robots_files_reads_each_host_once() -> None:
     found = robots_files(["https://a.com/1", "https://a.com/2", "http://b.com/x"], fetch)
     assert asked == ["https://a.com/robots.txt", "http://b.com/robots.txt"]
     assert set(found) == {"a.com", "b.com"}
+
+
+def test_a_canonical_on_another_site_is_elsewhere_too() -> None:
+    partner = verdict(canonical_status="other_site", canonical="https://partner.com/article")
+    assert not partner.indexable and partner.reason == "canonical_elsewhere"
+    assert "partner.com" in partner.detail

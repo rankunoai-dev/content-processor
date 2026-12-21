@@ -67,3 +67,6 @@ def test_snippet_allowed_follows_the_robots_meta_tag() -> None:
 
     assert snippet("") and snippet("index, follow") and snippet("max-snippet:50")
     assert not snippet("nosnippet") and not snippet("max-snippet: 0") and not snippet("none")
+    # a "none" value of another directive does not stop text snippets
+    assert snippet("index, follow, max-image-preview:none") and snippet("max-video-preview: none")
+    assert not snippet("index, NoSnippet") and not snippet("max-snippet : 0, follow")

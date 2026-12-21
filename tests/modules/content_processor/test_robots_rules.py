@@ -84,3 +84,34 @@ def test_answer_status_decides_before_the_rules() -> None:
     assert availability(404) == "allow_all" and availability(403) == "allow_all"
     assert availability(429) == "disallow_all" and availability(503) == "disallow_all"
     assert availability(None) == "disallow_all"
+
+
+def test_names_match_whole_with_googles_fallbacks_only() -> None:
+    rules = RobotsTxt("User-agent: Applebot\nDisallow: /\n\nUser-agent: Claude\nDisallow: /\n")
+    # a shorter look-alike name does not govern another crawler
+    assert rules.allowed("Applebot-Extended", f"{SITE}/a")
+    assert rules.allowed("ClaudeBot", f"{SITE}/a")
+    assert not rules.allowed("Applebot", f"{SITE}/a")
+    google = RobotsTxt("User-agent: Googlebot\nDisallow: /g/\n\nUser-agent: *\nDisallow: /all/\n")
+    assert not rules.allowed("applebot/1.0", f"{SITE}/a")  # the version is not the name
+    assert not google.allowed("Googlebot-Video", f"{SITE}/g/x")  # documented fallback
+    assert google.allowed("Googlebot-Video", f"{SITE}/all/x")
+    assert not google.allowed("Storebot-Google", f"{SITE}/all/x")  # no fallback: *
+
+
+def test_many_wildcards_on_a_long_address_stay_fast() -> None:
+    import time
+
+    rules = RobotsTxt("User-agent: *\nDisallow: /" + "*" * 40 + "x$\nDisallow: /a**b*c\n")
+    started = time.perf_counter()
+    assert rules.allowed("bot", f"{SITE}/" + "y" * 20_000)
+    assert time.perf_counter() - started < 1.0
+    assert not rules.allowed("bot", f"{SITE}/a/q/bzc")
+    assert rules.allowed("bot", f"{SITE}/ya/q/bzc")  # rules match from the start
+    assert not rules.allowed("bot", f"{SITE}/abc")
+    assert rules.allowed("bot", f"{SITE}/acb")
+    assert not rules.allowed("bot", f"{SITE}/longpathx")
+    assert rules.allowed("bot", f"{SITE}/longpathx/more")
+    exact = RobotsTxt("User-agent: *\nDisallow: /*.pdf$\nDisallow: /only$\n")
+    assert not exact.allowed("bot", f"{SITE}/a.pdf") and exact.allowed("bot", f"{SITE}/a.pdf.html")
+    assert not exact.allowed("bot", f"{SITE}/only") and exact.allowed("bot", f"{SITE}/only/")

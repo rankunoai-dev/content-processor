@@ -134,7 +134,7 @@ def index_verdict(
     }
     if tags & {"noindex", "none"}:
         return IndexVerdict(url, False, "noindex", ", ".join(sorted(tags)))
-    if canonical_status == "other_page":
+    if canonical_status in ("other_page", "other_site"):
         return IndexVerdict(url, False, "canonical_elsewhere", f"canonical: {canonical or '?'}")
     return IndexVerdict(url, True, "indexable")
 
