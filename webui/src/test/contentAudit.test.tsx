@@ -223,6 +223,15 @@ describe('content auditor', () => {
     );
     renderApp('/content-audit');
     expect(await screen.findByText('RankUno Fundamental · 90 rules', {}, { timeout: 15_000 })).toBeInTheDocument();
+    // a project's own guideline is named once that project is chosen; in list mode a note says
+    // each address's project guideline applies, as the server does
+    const user = userEvent.setup({ pointerEventsCheck: PointerEventsCheckLevel.Never });
+    await user.click(screen.getByRole('combobox', { name: /Choose a project/ }));
+    await user.click(await screen.findByTitle(/John Hancock \(John Hancock\)/, {}, { timeout: 15_000 }));
+    expect(await screen.findByText(/90 rules \+ JH own/, {}, { timeout: 15_000 })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('radio', { name: 'A list of addresses' }));
+    expect(screen.queryByText(/\+ JH own/)).not.toBeInTheDocument();
+    expect(screen.getByText(/own guideline of each address’s project/)).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /Manage guidelines/ }));
     expect(
       await screen.findByText('RankUno Fundamental · 90 rules · default for all projects', {}, { timeout: 15_000 }),

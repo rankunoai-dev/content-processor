@@ -323,9 +323,10 @@ function NewAuditCard({
   const project = repo.data?.find((p) => p.project_id === projectId);
   const effective = profileId ?? profiles.data?.find((p) => p.house)?.profile_id ?? 'default';
   const rules = profiles.data?.find((p) => p.profile_id === effective);
-  // a project's own guideline applies only when the audit is of that project
+  // the server applies each page's own project guideline; in list mode the projects are not known yet
   const ownGuide =
     mode === 'project' ? profiles.data?.find((p) => p.scope === 'project' && p.project_id === projectId) : undefined;
+  const projectGuides = (profiles.data ?? []).some((p) => p.scope === 'project');
   const target = {
     project_id: mode === 'project' ? projectId : null,
     site_ids: mode === 'project' ? siteIds : [],
@@ -390,6 +391,7 @@ function NewAuditCard({
             <Typography.Text>
               {rules ? `${rules.name} · ${T.rules(rules.active_rules)}` : T.loadingRules}
               {ownGuide ? ` + ${ownGuide.name}` : ''}
+              {mode === 'urls' && projectGuides ? ` ${T.listGuides}` : ''}
             </Typography.Text>
             <Button size="small" type="link" onClick={onChangeRules}>
               {T.change}
