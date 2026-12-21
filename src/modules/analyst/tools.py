@@ -1141,7 +1141,9 @@ def _robots(play: Playground, data: SiteData, urls: list[str]) -> dict[str, Any]
 
     None where websites may not be contacted: the check then says robots.txt was not read.
     """
-    if not play.allow_live:
+    from src.core.config import get_settings
+
+    if not play.allow_live or not get_settings().cp_live_read_enabled:
         return None
     from src.modules.content_processor.knowledge.indexability import robots_files
     from src.modules.geo.technical import fetch_text

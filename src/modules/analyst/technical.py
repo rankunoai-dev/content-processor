@@ -120,11 +120,13 @@ def _index_verdicts(
         stamp = stamp_of.get(key)
         page = inventory_of.get(url_key(record.final_url or url) or "") or inventory_of.get(key)
         status = _http(record).get("status")
+        # the same page in another spelling (case, port, encoding) is not a redirect
+        moved = None if _same(record.final_url or url, url) else record.final_url
         out.append(
             index_verdict(
                 url,
                 status=status if isinstance(status, int) else None,
-                final_url=record.final_url,
+                final_url=moved,
                 robots=robots,
                 exclusion=stamp.exclusion_reason if stamp else None,
                 robots_meta=page.head.robots if page else None,
@@ -271,6 +273,14 @@ def technical_checks(
         notes.append(f"not_indexable: {unknown} pages the scrape could not read are left out")
     if robots_txt is None:
         notes.append("not_indexable: robots.txt was not read, so pages it blocks are not listed")
+    else:
+        unread = sorted(host for host, found in robots_txt.items() if found.status is None)
+        if unread:
+            notes.append(
+                "not_indexable: the app could not read robots.txt of "
+                + ", ".join(unread[:5])
+                + ": pages it may block there are not listed"
+            )
     for url, count in linked_params.most_common():
         findings["parameter_urls"].append(Finding(url, f"linked internally {count} time(s)"))
     if unchecked:

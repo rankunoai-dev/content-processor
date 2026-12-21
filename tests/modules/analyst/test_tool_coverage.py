@@ -287,3 +287,33 @@ def test_technical_checks_read_robots_txt_without_the_network(
     quiet.allow_live = False
     call(quiet, "get_technical_checks", {"website": "example.com"})
     assert asked == []
+
+
+def test_robots_txt_follows_the_live_read_switch(world: World, monkeypatch: Any) -> None:
+    from src.core.config import get_settings
+
+    _with_records_and_inventory(world)
+    asked: list[str] = []
+    monkeypatch.setattr(
+        "src.modules.geo.technical.fetch_text", lambda url: asked.append(url) or (200, "")
+    )
+    monkeypatch.setenv("CP_LIVE_READ_ENABLED", "false")
+    get_settings.cache_clear()
+    play = world.runner().playground([world.project_id])
+    text, is_error = run_tool(
+        play, "get_technical_checks", {"website": "example.com", "check": "not_indexable"}
+    )
+    assert not is_error
+    assert asked == []
+    assert any("robots.txt was not read" in n for n in json.loads(text).get("notes", []))
+
+
+def test_redirect_spelling_and_unread_robots_txt() -> None:
+    a = CLIENT + "/life/term"
+    same = record(a).model_copy(update={"final_url": a.replace("www.example", "WWW.EXAMPLE")})
+    host = urlsplit(CLIENT).hostname or ""
+    report = technical_checks([same], [], [], {host: RobotsFile(None, "")})
+    assert not any(
+        f.url == a and "redirect" in f.detail.lower() for f in report.findings["not_indexable"]
+    )
+    assert any("could not read robots.txt of " + host in n for n in report.notes)

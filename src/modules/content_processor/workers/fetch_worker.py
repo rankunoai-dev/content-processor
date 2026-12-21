@@ -69,6 +69,7 @@ from src.modules.content_processor.governor.robots import (
     crawl_delay_for,
     evaluate_robots,
 )
+from src.modules.content_processor.governor.robots_rules import availability
 from src.modules.content_processor.governor.spend import Approval, apply_approval
 from src.modules.content_processor.ledger.keys import resource_id_for, task_key
 from src.modules.content_processor.provenance import stamp_blocks
@@ -1070,8 +1071,8 @@ class FetchWorker:
             fetched_at=datetime.now(UTC),
             crawl_delay_s=crawl_delay_for(body, BOT_PRODUCT_NAME),
         )
-        if status is not None and status < 500:
-            # Only definitive answers are cached; transient failures are retried.
+        if status is not None and availability(status) != "disallow_all":
+            # Only definitive answers are cached; a 5xx or 429 is temporary and retried.
             self._ledger.set_robots(self._scope.tenant_id, host, cache)
         return cache
 

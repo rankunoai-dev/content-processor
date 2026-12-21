@@ -65,3 +65,10 @@ def test_rfc9309_availability_rules():
 def test_crawl_delay_is_reported():
     v = _eval("https://x.example/public")
     assert v.crawl_delay_s == 2.0
+
+
+def test_a_429_stays_away_and_a_404_allows_everything():
+    limited = _eval("https://x.example/public", robots_body=None, robots_status=429)
+    assert not limited.allowed and limited.source == "unreachable_disallow"
+    missing = _eval("https://x.example/private/a", robots_body=None, robots_status=404)
+    assert missing.allowed and missing.source == "unavailable_allow"

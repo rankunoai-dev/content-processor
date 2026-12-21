@@ -67,12 +67,13 @@ class IndexVerdict:
 def _robots_verdict(url: str, robots: Mapping[str, RobotsFile]) -> tuple[str, str] | None:
     host = (urlsplit(url).hostname or "").lower()
     found = robots.get(host)
-    if found is None:
-        return None  # not checked: say nothing rather than guess
+    if found is None or found.status is None:
+        # not checked, or our own request got no answer (timeout, refused address, too
+        # many redirects): that says nothing about Google, so say nothing rather than guess
+        return None
     state = availability(found.status)
     if state == "disallow_all":
-        status = "no answer" if found.status is None else f"HTTP {found.status}"
-        return "robots_unreachable", f"robots.txt answered {status}"
+        return "robots_unreachable", f"robots.txt answered HTTP {found.status}"
     if state == "allow_all":
         return None
     decided = RobotsTxt(found.body).match(GOOGLEBOT, url)

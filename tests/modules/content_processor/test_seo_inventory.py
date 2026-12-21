@@ -348,6 +348,11 @@ def test_retired_rich_results_are_notices_and_new_required_fields() -> None:
     assert check_structured(qa) == ([], ["mainEntity.answerCount"])
     qa["mainEntity"]["answerCount"] = 1  # type: ignore[index]
     assert check_structured(qa) == ([], [])
+    # a retired type next to a live one: the live type and the items inside still count
+    car = {"@type": ["Product", "Car"], "name": "Sedan"}
+    assert check_structured(car)[0]  # Product still needs offers, review or rating
+    howto = {"@type": "HowTo", "breadcrumb": {"@type": "BreadcrumbList"}}
+    assert "breadcrumb.itemListElement" in check_structured(howto)[0]
     # Google requires a rating or review for software, and name and url for a website
     required, recommended = check_structured(
         {"@type": "SoftwareApplication", "name": "X", "offers": {"@type": "Offer", "price": 0}}

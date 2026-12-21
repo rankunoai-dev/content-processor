@@ -366,3 +366,34 @@ def test_user_agent_identifies_on_authorized_sites():
     assert user_agent_for(_scope(AuthorizationKind.OWNER_AUTHORIZED)).startswith(
         "RankunoContentBot"
     )
+
+
+async def test_a_429_on_robots_txt_is_not_kept(tmp_path: Path):
+    asked: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        asked.append(request.url.path)
+        if request.url.path == "/robots.txt":
+            return httpx.Response(429)
+        return httpx.Response(200, text="<html><body>ok</body></html>")
+
+    ledger = InMemoryLedger()
+    fetcher = HttpFetcher(
+        host_checker=lambda _h: (True, "t"), user_agent="t", transport=httpx.MockTransport(handler)
+    )
+    worker = FetchWorker(
+        ledger=ledger,
+        fetcher=fetcher,
+        evidence=LocalEvidenceStore(tmp_path, "t1"),
+        scope=_scope(),
+        run_id="run-t",
+        worker_id="w1",
+    )
+    ledger.add("http://testserver/x")
+    try:
+        await worker.run_until_idle(idle_polls=1, poll_s=0.01, max_wait_s=30)
+    finally:
+        await fetcher.aclose()
+    # a rate limit is temporary: not stored, so the next try asks for robots.txt again
+    assert HOST not in ledger.robots
+    assert asked.count("/robots.txt") >= 2

@@ -15,7 +15,7 @@ from collections import Counter
 from collections.abc import Iterable, Iterator, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
-from typing import Any
+from typing import Any, Final
 from urllib.parse import urljoin, urlsplit
 
 from selectolax.parser import HTMLParser, Node
@@ -641,6 +641,12 @@ def _missing(node: dict[str, Any], rules: list[tuple[str, ...]], prefix: str) ->
     ]
 
 
+_RETIRED_PARTS: Final = frozenset(
+    {"mainEntity", "step", "supply", "tool", "hasCourseInstance", "itemReviewed"}
+)
+"""What only a retired feature uses: not checked inside a retired type."""
+
+
 def check_structured(
     node: dict[str, Any], prefix: str = "", depth: int = 0
 ) -> tuple[list[str], list[str]]:
@@ -648,10 +654,9 @@ def check_structured(
     required: list[str] = []
     recommended: list[str] = []
     kinds = _type_names(node.get("@type"))
-    if any(k in _RETIRED for k in kinds):
-        return required, recommended  # the feature is gone: nothing inside it to fix
+    retired = any(k in _RETIRED for k in kinds)
     for kind in kinds:
-        if kind in _RULES:
+        if kind in _RULES and kind not in _RETIRED:
             req, rec = _RULES[kind]
             required += _missing(node, req, prefix)
             recommended += _missing(node, rec, prefix)
@@ -663,8 +668,8 @@ def check_structured(
                 break
     if depth < 4:
         for key, value in node.items():
-            if key.startswith("@"):
-                continue
+            if key.startswith("@") or (retired and key in _RETIRED_PARTS):
+                continue  # the questions or steps of a retired feature earn nothing either
             for child in value if isinstance(value, list) else [value]:
                 if isinstance(child, dict) and child.get("@type"):
                     r, c = check_structured(child, f"{prefix}{key}.", depth + 1)

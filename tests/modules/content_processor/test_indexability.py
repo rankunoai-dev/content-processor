@@ -74,3 +74,10 @@ def test_a_canonical_on_another_site_is_elsewhere_too() -> None:
     partner = verdict(canonical_status="other_site", canonical="https://partner.com/article")
     assert not partner.indexable and partner.reason == "canonical_elsewhere"
     assert "partner.com" in partner.detail
+
+
+def test_our_own_failed_request_says_nothing_about_google() -> None:
+    unread = {"example.com": RobotsFile(None, "")}
+    assert verdict(robots=unread).indexable  # timeout, refused address, too many redirects
+    limited = verdict(robots={"example.com": RobotsFile(429, "")})
+    assert limited.reason == "robots_unreachable" and "429" in limited.detail
