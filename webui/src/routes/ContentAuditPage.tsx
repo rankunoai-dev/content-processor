@@ -323,7 +323,9 @@ function NewAuditCard({
   const project = repo.data?.find((p) => p.project_id === projectId);
   const effective = profileId ?? profiles.data?.find((p) => p.house)?.profile_id ?? 'default';
   const rules = profiles.data?.find((p) => p.profile_id === effective);
-  const ownGuide = profiles.data?.find((p) => p.scope === 'project' && p.project_id === projectId);
+  // a project's own guideline applies only when the audit is of that project
+  const ownGuide =
+    mode === 'project' ? profiles.data?.find((p) => p.scope === 'project' && p.project_id === projectId) : undefined;
   const target = {
     project_id: mode === 'project' ? projectId : null,
     site_ids: mode === 'project' ? siteIds : [],
