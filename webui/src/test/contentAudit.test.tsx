@@ -157,6 +157,24 @@ describe('content auditor', () => {
     });
   });
 
+  it('never narrows a project audit with addresses the analyst cannot see', async () => {
+    serve();
+    renderApp('/content-audit');
+    expect(await screen.findByText('New audit', {}, { timeout: 15_000 })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('radio', { name: 'A list of addresses' }));
+    fireEvent.change(screen.getByLabelText('Addresses'), { target: { value: 'https://www.johnhancock.com/a' } });
+    fireEvent.click(screen.getByRole('radio', { name: 'A scraped project' }));
+    // switching mode clears the list, so it cannot narrow the project audit unseen
+    fireEvent.click(screen.getByText(/More options/));
+    expect(await screen.findByLabelText('Addresses', {}, { timeout: 15_000 })).toHaveValue('');
+    expect(screen.queryByText(/will be audited, not every page/)).not.toBeInTheDocument();
+    // addresses typed in project mode are announced next to Start
+    fireEvent.change(screen.getByLabelText('Addresses'), {
+      target: { value: 'https://www.johnhancock.com/a\nhttps://www.johnhancock.com/b' },
+    });
+    expect(screen.getByText('Only the 2 addresses under More options will be audited, not every page.')).toBeInTheDocument();
+  });
+
   it('opens an audit with its websites side by side, failing rules and pages', async () => {
     serve();
     renderApp('/content-audit');
