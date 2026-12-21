@@ -22,6 +22,7 @@ from src.modules.content_processor.knowledge.indexability import (
     IndexVerdict,
     RobotsFile,
     index_verdict,
+    unread_robots,
 )
 from src.modules.content_processor.knowledge.inventory_models import PageInventory
 from src.modules.content_processor.knowledge.models import PageStamp
@@ -113,8 +114,8 @@ def _index_verdicts(
     seen: set[str] = set()
     for record in records:
         url = record.requested_url
-        if url in seen or record.badge == UrlBadge.EXCLUDED:
-            continue  # left out of the scrape on purpose (out of scope, private address)
+        if url in seen:
+            continue
         seen.add(url)
         key = url_key(url) or ""
         stamp = stamp_of.get(key)
@@ -135,6 +136,15 @@ def _index_verdicts(
                 fetched=record.badge not in _NOT_FETCHED,
             )
         )
+        is_robots_excluded = (record.resource_status_reason or "").startswith("robots_disallow")
+        if (
+            record.badge == UrlBadge.EXCLUDED
+            and out[-1].reason == "not_fetched"
+            and not is_robots_excluded
+        ):
+            # left out of the scrape on purpose (out of scope, private address) and not
+            # blocked by robots.txt: nothing to say about it, and not an unknown either
+            out.pop()
     return out
 
 
@@ -274,12 +284,12 @@ def technical_checks(
     if robots_txt is None:
         notes.append("not_indexable: robots.txt was not read, so pages it blocks are not listed")
     else:
-        unread = sorted(host for host, found in robots_txt.items() if found.status is None)
+        unread = unread_robots(robots_txt)
         if unread:
             notes.append(
                 "not_indexable: the app could not read robots.txt of "
                 + ", ".join(unread[:5])
-                + ": pages it may block there are not listed"
+                + ": pages it may block there are not listed; check it in Search Console"
             )
     for url, count in linked_params.most_common():
         findings["parameter_urls"].append(Finding(url, f"linked internally {count} time(s)"))

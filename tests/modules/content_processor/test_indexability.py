@@ -8,6 +8,7 @@ from src.modules.content_processor.knowledge.indexability import (
     index_verdict,
     robots_files,
     summarise,
+    unread_robots,
 )
 
 URL = "https://example.com/page"
@@ -27,8 +28,6 @@ def test_a_plain_page_is_indexable() -> None:
 
 def test_each_reason_in_order() -> None:
     assert verdict("https://example.com/private/x").reason == "blocked_by_robots"
-    down = {"example.com": RobotsFile(503, "")}
-    assert verdict(robots=down).reason == "robots_unreachable"
     assert verdict(robots={"example.com": RobotsFile(404, "")}).indexable  # no file: all allowed
     assert verdict(status=500).reason == "server_error"
     assert verdict(status=404).reason == "not_found"
@@ -77,7 +76,40 @@ def test_a_canonical_on_another_site_is_elsewhere_too() -> None:
 
 
 def test_our_own_failed_request_says_nothing_about_google() -> None:
-    unread = {"example.com": RobotsFile(None, "")}
-    assert verdict(robots=unread).indexable  # timeout, refused address, too many redirects
-    limited = verdict(robots={"example.com": RobotsFile(429, "")})
-    assert limited.reason == "robots_unreachable" and "429" in limited.detail
+    # timeout, refused address, too many redirects; 401/403/429/5xx sent to the app
+    # (bot protection often answers us so while Googlebot gets the file)
+    assert RobotsFile(403, "").unread
+    assert RobotsFile(401, "").unread
+    assert RobotsFile(503, "").unread
+    assert verdict(robots={"example.com": RobotsFile(403, "")}).indexable
+    for status in (None, 429, 503):
+        down = {"example.com": RobotsFile(status, "")}
+        assert verdict(robots=down).indexable
+        assert verdict("https://example.com/private/x", robots=down).indexable
+    robots = {
+        "a.com": RobotsFile(None),
+        "b.com": RobotsFile(429),
+        "c.com": RobotsFile(200),
+        "d.com": RobotsFile(404),
+    }
+    assert unread_robots(robots) == ["a.com (no answer)", "b.com (HTTP 429)"]
+
+
+def test_an_unusable_answer_is_asked_for_once_more() -> None:
+    answers = {"https://a.com/robots.txt": [(503, ""), (200, "User-agent: *\nDisallow: /x\n")]}
+    answers["https://b.com/robots.txt"] = [(429, ""), (429, "")]
+    answers["https://c.com/robots.txt"] = [(404, "")]
+    asked: list[str] = []
+
+    def fetch(url: str) -> tuple[int | None, str]:
+        asked.append(url)
+        return answers[url].pop(0)
+
+    found = robots_files(
+        ["https://a.com/1", "https://b.com/1", "https://c.com/1"], fetch, pause_s=0
+    )
+    assert found["a.com"].status == 200 and "Disallow" in found["a.com"].body
+    assert found["b.com"].status == 429 and found["b.com"].unread
+    assert found["c.com"].status == 404  # a definite answer is not asked again
+    assert asked.count("https://a.com/robots.txt") == 2
+    assert asked.count("https://c.com/robots.txt") == 1

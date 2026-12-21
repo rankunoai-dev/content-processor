@@ -397,3 +397,37 @@ async def test_a_429_on_robots_txt_is_not_kept(tmp_path: Path):
     # a rate limit is temporary: not stored, so the next try asks for robots.txt again
     assert HOST not in ledger.robots
     assert asked.count("/robots.txt") >= 2
+
+
+async def test_a_429_saved_by_an_older_version_is_asked_again(tmp_path: Path):
+    asked: list[str] = []
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        asked.append(request.url.path)
+        if request.url.path == "/robots.txt":
+            return httpx.Response(200, text="User-agent: *\nAllow: /\n")
+        return httpx.Response(200, text="<html><body>ok</body></html>")
+
+    ledger = InMemoryLedger()
+    old = RobotsCache(body=None, status=429, fetched_at=datetime.now(UTC), crawl_delay_s=None)
+    ledger.set_robots("t1", HOST, old)
+    fetcher = HttpFetcher(
+        host_checker=lambda _h: (True, "t"), user_agent="t", transport=httpx.MockTransport(handler)
+    )
+    worker = FetchWorker(
+        ledger=ledger,
+        fetcher=fetcher,
+        evidence=LocalEvidenceStore(tmp_path, "t1"),
+        scope=_scope(),
+        run_id="run-t",
+        worker_id="w1",
+    )
+    ledger.add("http://testserver/x")
+    try:
+        await worker.run_until_idle(idle_polls=1, poll_s=0.01, max_wait_s=30)
+    finally:
+        await fetcher.aclose()
+    # the saved rate limit does not block the host for good: robots.txt is read again
+    assert asked[0] == "/robots.txt"
+    assert ledger.robots[HOST].status == 200
+    assert "/x" in asked

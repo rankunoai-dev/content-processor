@@ -72,3 +72,19 @@ def test_a_429_stays_away_and_a_404_allows_everything():
     assert not limited.allowed and limited.source == "unreachable_disallow"
     missing = _eval("https://x.example/private/a", robots_body=None, robots_status=404)
     assert missing.allowed and missing.source == "unavailable_allow"
+
+
+def test_our_crawler_obeys_a_shortened_form_of_its_name():
+    from src.modules.content_processor.governor.robots import crawl_delay_for
+    from src.modules.content_processor.governor.robots_rules import RobotsTxt
+
+    body = "User-agent: *\nAllow: /\n\nUser-agent: Rankuno\nDisallow: /\nCrawl-delay: 3\n"
+    ours = "RankunoContentBot"
+    v = _eval("https://x.example/page", robots_body=body, user_agent_token=ours)
+    assert not v.allowed and v.crawl_delay_s == 3
+    assert crawl_delay_for(body, ours) == 3
+    # Google's reading (the reports) stays strict: whole names only
+    assert RobotsTxt(body).allowed(ours, "https://x.example/page")
+    # the full name still wins over a part of it
+    both = body + "\nUser-agent: RankunoContentBot\nAllow: /\n"
+    assert _eval("https://x.example/page", robots_body=both, user_agent_token=ours).allowed

@@ -265,7 +265,8 @@ def robots_rows(domains: Iterable[str], fetch: FetchText) -> list[RobotsRow]:
             note = (
                 "robots.txt could not be read"
                 if status is None
-                else f"robots.txt answered HTTP {status}: crawlers stop until it answers"
+                else f"robots.txt answered the app HTTP {status}: if crawlers get the same, "
+                "they stop until it answers (check it in Search Console)"
             )
         elif state == "allow_all":
             note = f"no robots.txt (HTTP {status}): every crawler may crawl"

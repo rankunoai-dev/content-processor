@@ -13,19 +13,28 @@ noindex, then a canonical that points elsewhere. The first that applies is the r
 
 from __future__ import annotations
 
+import time
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
+from functools import lru_cache
 from typing import Any, Final
 from urllib.parse import urlsplit
 
 from src.modules.content_processor.governor.robots_rules import RobotsTxt, availability
 
-__all__ = ["GOOGLEBOT", "REASONS", "IndexVerdict", "RobotsFile", "index_verdict", "robots_files"]
+__all__ = [
+    "GOOGLEBOT",
+    "REASONS",
+    "IndexVerdict",
+    "RobotsFile",
+    "index_verdict",
+    "robots_files",
+    "unread_robots",
+]
 
 GOOGLEBOT: Final = "Googlebot"
 REASONS: Final[dict[str, str]] = {
     "indexable": "Can be indexed",
-    "robots_unreachable": "Blocked: robots.txt could not be read (Google waits)",
     "blocked_by_robots": "Blocked by robots.txt",
     "server_error": "Server error (5xx)",
     "unauthorized": "Blocked due to unauthorized request (401)",
@@ -48,6 +57,18 @@ class RobotsFile:
     status: int | None
     body: str = ""
 
+    @property
+    def unread(self) -> bool:
+        """No usable answer to our request: none, 401, 403, 429 or a 5xx.
+
+        Google itself would stop crawling the site on 429/5xx, and bot protection often
+        answers the app with 401/403/429/5xx while Googlebot gets the file, so the app
+        cannot tell: the robots.txt check is then left out and the report says so.
+        """
+        return self.status in (None, 401, 403, 429) or (
+            self.status is not None and self.status >= 500
+        )
+
 
 @dataclass(frozen=True)
 class IndexVerdict:
@@ -64,19 +85,22 @@ class IndexVerdict:
         return REASONS[self.reason]
 
 
+@lru_cache(maxsize=256)
+def _parsed_robots(body: str) -> RobotsTxt:
+    """Parse each robots.txt body once across all URLs on the host."""
+    return RobotsTxt(body)
+
+
 def _robots_verdict(url: str, robots: Mapping[str, RobotsFile]) -> tuple[str, str] | None:
     host = (urlsplit(url).hostname or "").lower()
     found = robots.get(host)
-    if found is None or found.status is None:
-        # not checked, or our own request got no answer (timeout, refused address, too
-        # many redirects): that says nothing about Google, so say nothing rather than guess
+    if found is None or found.unread:
+        # not checked, or our own request got no usable answer: that says nothing about
+        # Google, so say nothing rather than guess (see RobotsFile.unread)
         return None
-    state = availability(found.status)
-    if state == "disallow_all":
-        return "robots_unreachable", f"robots.txt answered HTTP {found.status}"
-    if state == "allow_all":
+    if availability(found.status) == "allow_all":
         return None
-    decided = RobotsTxt(found.body).match(GOOGLEBOT, url)
+    decided = _parsed_robots(found.body).match(GOOGLEBOT, url)
     if decided.allowed:
         return None
     return "blocked_by_robots", f"user-agent {decided.group or '*'}: {decided.rule}"
@@ -141,18 +165,37 @@ def index_verdict(
 
 
 def robots_files(
-    urls: Iterable[str], fetch: Callable[[str], tuple[int | None, str]]
+    urls: Iterable[str],
+    fetch: Callable[[str], tuple[int | None, str]],
+    *,
+    pause_s: float = 2.0,
 ) -> dict[str, RobotsFile]:
-    """The robots.txt of every host among `urls` (one request per host)."""
+    """The robots.txt of every host among `urls` (one request per host).
+
+    An answer that is no use (none, a 429, a 5xx) is asked for once more after `pause_s`.
+    """
     out: dict[str, RobotsFile] = {}
     for url in urls:
         parts = urlsplit(url)
         host = (parts.hostname or "").lower()
         if not host or host in out:
             continue
-        status, body = fetch(f"{parts.scheme or 'https'}://{parts.netloc}/robots.txt")
-        out[host] = RobotsFile(status, body)
+        where = f"{parts.scheme or 'https'}://{parts.netloc}/robots.txt"
+        found = RobotsFile(*fetch(where))
+        if found.unread:
+            time.sleep(pause_s)
+            found = RobotsFile(*fetch(where))
+        out[host] = found
     return out
+
+
+def unread_robots(robots: Mapping[str, RobotsFile]) -> list[str]:
+    """The hosts whose robots.txt the app could not read, with the answer it got."""
+    return [
+        f"{host} ({'no answer' if f.status is None else f'HTTP {f.status}'})"
+        for host, f in sorted(robots.items())
+        if f.unread
+    ]
 
 
 def summarise(verdicts: Iterable[IndexVerdict]) -> dict[str, Any]:

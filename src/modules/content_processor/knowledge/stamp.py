@@ -340,7 +340,8 @@ def _stamp_page(page: _Page, run_id: str, now: datetime) -> PageStamp:
         lang=lang,
         hreflang={k.split(":", 1)[1]: v for k, v in meta.items() if k.startswith("hreflang:")},
         og={k: v for k, v in meta.items() if k.startswith(("og:", "twitter:"))},
-        robots_meta=meta.get("robots"),
+        # Google obeys both tags: a googlebot noindex or nosnippet counts as much
+        robots_meta=", ".join(v for v in (meta.get("robots"), meta.get("googlebot")) if v) or None,
         schema_org=schema,
         metadata_source=page.metadata_source,
         headings=_headings(main),

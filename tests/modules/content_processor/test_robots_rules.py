@@ -115,3 +115,10 @@ def test_many_wildcards_on_a_long_address_stay_fast() -> None:
     exact = RobotsTxt("User-agent: *\nDisallow: /*.pdf$\nDisallow: /only$\n")
     assert not exact.allowed("bot", f"{SITE}/a.pdf") and exact.allowed("bot", f"{SITE}/a.pdf.html")
     assert not exact.allowed("bot", f"{SITE}/only") and exact.allowed("bot", f"{SITE}/only/")
+
+
+def test_non_finite_or_negative_crawl_delay_is_ignored() -> None:
+    rules = RobotsTxt("User-agent: *\nCrawl-delay: nan\n\nUser-agent: Googlebot\nCrawl-delay: -2\n")
+    assert rules.crawl_delay("bot") is None
+    assert rules.crawl_delay("Googlebot") is None
+    assert len(rules.ignored) == 2

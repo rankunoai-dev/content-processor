@@ -282,6 +282,39 @@ def test_technical_checks_read_robots_txt_without_the_network(
     assert "https://intranet.example.net/x" not in urls_found  # left out of the scrape
     assert asked == [CLIENT + "/robots.txt"]  # one request, the excluded host not contacted
 
+
+def test_a_page_the_scraper_skipped_for_robots_txt_is_not_indexable(
+    world: World, monkeypatch: Any
+) -> None:
+    from src.modules.content_processor.enums import UrlBadge
+
+    _with_records_and_inventory(world)
+    folder = world.store.run_dir(world.project_id, world.site_ids["client"], "run-c1")
+    # the whole site sits under the rule, so every page was skipped: robots.txt is still read
+    skipped = record("https://shop.example.org/private/x", badge=UrlBadge.EXCLUDED).model_copy(
+        update={"resource_status_reason": "robots_disallow:parsed"}
+    )
+    outside = record("https://intranet.example.net/x", badge=UrlBadge.EXCLUDED)
+    _jsonl(folder / "run-c1.records.jsonl", [skipped, outside])
+    asked: list[str] = []
+
+    def fake(url: str) -> tuple[int | None, str]:
+        asked.append(url)
+        return 200, "User-agent: *\nDisallow: /private/\n"
+
+    monkeypatch.setattr("src.modules.geo.technical.fetch_text", fake)
+    play = world.runner().playground([world.project_id])
+    text, is_error = run_tool(
+        play, "get_technical_checks", {"website": "example.com", "check": "not_indexable"}
+    )
+    assert not is_error
+    out = json.loads(text)
+    found = {f["url"]: f for f in out["data"]["findings"]}
+    assert found["https://shop.example.org/private/x"]["reason"] == "blocked_by_robots"
+    assert "https://intranet.example.net/x" not in found  # out of scope: not contacted
+    assert asked == ["https://shop.example.org/robots.txt"]
+    assert not any("could not read" in n for n in out.get("notes", []))
+
     asked.clear()
     quiet = world.runner().playground([world.project_id])
     quiet.allow_live = False
@@ -299,13 +332,17 @@ def test_robots_txt_follows_the_live_read_switch(world: World, monkeypatch: Any)
     )
     monkeypatch.setenv("CP_LIVE_READ_ENABLED", "false")
     get_settings.cache_clear()
-    play = world.runner().playground([world.project_id])
-    text, is_error = run_tool(
-        play, "get_technical_checks", {"website": "example.com", "check": "not_indexable"}
-    )
-    assert not is_error
-    assert asked == []
-    assert any("robots.txt was not read" in n for n in json.loads(text).get("notes", []))
+    try:
+        play = world.runner().playground([world.project_id])
+        text, is_error = run_tool(
+            play, "get_technical_checks", {"website": "example.com", "check": "not_indexable"}
+        )
+        assert not is_error
+        assert asked == []
+        assert any("robots.txt was not read" in n for n in json.loads(text).get("notes", []))
+    finally:
+        monkeypatch.undo()
+        get_settings.cache_clear()
 
 
 def test_redirect_spelling_and_unread_robots_txt() -> None:
@@ -317,3 +354,23 @@ def test_redirect_spelling_and_unread_robots_txt() -> None:
         f.url == a and "redirect" in f.detail.lower() for f in report.findings["not_indexable"]
     )
     assert any("could not read robots.txt of " + host in n for n in report.notes)
+    limited = technical_checks([record(a)], [], [], {host: RobotsFile(503, "")})
+    assert not limited.findings["not_indexable"]  # Googlebot may well get the file
+    assert any(f"{host} (HTTP 503)" in n and "Search Console" in n for n in limited.notes)
+
+
+def test_a_skipped_page_robots_txt_allows_is_neither_listed_nor_unknown() -> None:
+    from src.modules.content_processor.enums import UrlBadge
+
+    host = urlsplit(CLIENT).hostname or ""
+    robots = {host: RobotsFile(200, "User-agent: *\nDisallow: /private/\n")}
+    skipped = record(CLIENT + "/out-of-scope", badge=UrlBadge.EXCLUDED)
+    blocked = record(CLIENT + "/private/x", badge=UrlBadge.EXCLUDED).model_copy(
+        update={"resource_status_reason": "robots_disallow:parsed"}
+    )
+    report = technical_checks([skipped, blocked], [], [], robots)
+    assert [f.url for f in report.findings["not_indexable"]] == [CLIENT + "/private/x"]
+    assert not any("could not read are left out" in n for n in report.notes)
+    # when robots.txt wasn't read, robots_disallow records are counted as unknown, not dropped
+    unread_report = technical_checks([skipped, blocked], [], [], None)
+    assert any("1 pages the scrape could not read" in n for n in unread_report.notes)

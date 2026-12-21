@@ -70,8 +70,8 @@ def evaluate_robots(
         source = "unavailable_allow"
     else:
         rules = RobotsTxt(robots_body)
-        directive_allows = rules.allowed(user_agent_token, url)
-        crawl_delay = rules.crawl_delay(user_agent_token)
+        directive_allows = rules.allowed(user_agent_token, url, lenient=True)
+        crawl_delay = rules.crawl_delay(user_agent_token, lenient=True)
         source = "parsed"
 
     if policy is RobotsPolicy.INFORMATIONAL:
@@ -117,7 +117,7 @@ def crawl_delay_for(robots_body: str | None, user_agent_token: str) -> float | N
     """
     if not robots_body:
         return None
-    delay = RobotsTxt(robots_body).crawl_delay(user_agent_token)
+    delay = RobotsTxt(robots_body).crawl_delay(user_agent_token, lenient=True)
     if delay is None:
         return None
     return min(max(float(delay), 0.0), MAX_CRAWL_DELAY_S)

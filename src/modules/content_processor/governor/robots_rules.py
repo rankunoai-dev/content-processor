@@ -22,6 +22,7 @@ Google ignores `crawl-delay`; it is kept here because our own crawler is polite 
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
 from typing import Final, Literal
 from urllib.parse import quote, unquote, urlsplit
@@ -145,30 +146,41 @@ class RobotsTxt:
                 continue
             if name == "crawl-delay":
                 try:
-                    group.delay = float(value)
+                    delay = float(value)
                 except ValueError:
                     self.ignored.append(raw.strip())
+                else:
+                    if math.isfinite(delay) and delay >= 0:
+                        group.delay = delay
+                    else:
+                        self.ignored.append(raw.strip())
             else:
                 group.rules.append((name == "allow", value))
 
-    def _followed(self, agent: str) -> tuple[str, list[_Group]]:
+    def _followed(self, agent: str, *, lenient: bool = False) -> tuple[str, list[_Group]]:
         """The groups a crawler follows: its own name, a documented fallback, else `*`.
 
         Names match whole (RFC 9309): `Applebot` does not govern `Applebot-Extended`.
+        `lenient` (our own crawler) also obeys a group named by a part of the name
+        (`Rankuno` governs `RankunoContentBot`), the longest such name first: when in doubt
+        about a site owner's wishes, the crawler stays away.
         """
         token = agent.split("/")[0].strip().lower()
         names = {n for g in self._groups for n in g.agents}
-        key = next((n for n in (token, _FALLBACK.get(token, "")) if n and n in names), "*")
+        tried = [token, _FALLBACK.get(token, "")]
+        if lenient:
+            tried += sorted((n for n in names if n != "*" and n in token), key=len, reverse=True)
+        key = next((n for n in tried if n and n in names), "*")
         groups = [g for g in self._groups if key in g.agents]
         return (key if groups else ""), groups
 
-    def match(self, agent: str, url: str) -> RobotsMatch:
-        """Whether `agent` may crawl `url`, and the rule that decided."""
+    def match(self, agent: str, url: str, *, lenient: bool = False) -> RobotsMatch:
+        """Whether `agent` may crawl `url`, and the rule that decided (`lenient`: see _followed)."""
         parts = urlsplit(url)
         target = _normalise((parts.path or "/") + (f"?{parts.query}" if parts.query else ""))
         if target == "/robots.txt":
             return RobotsMatch(True, "", "")
-        key, groups = self._followed(agent)
+        key, groups = self._followed(agent, lenient=lenient)
         best: tuple[int, bool, str] | None = None  # (length, allow, line)
         for group in groups:
             for allow, path in group.rules:
@@ -188,11 +200,12 @@ class RobotsTxt:
             return RobotsMatch(True, key, "")
         return RobotsMatch(best[1], key, best[2])
 
-    def allowed(self, agent: str, url: str) -> bool:
-        """Whether `agent` may crawl `url`."""
-        return self.match(agent, url).allowed
+    def allowed(self, agent: str, url: str, *, lenient: bool = False) -> bool:
+        """Whether `agent` may crawl `url` (`lenient`: see _followed)."""
+        return self.match(agent, url, lenient=lenient).allowed
 
-    def crawl_delay(self, agent: str) -> float | None:
+    def crawl_delay(self, agent: str, *, lenient: bool = False) -> float | None:
         """The crawl-delay of the group the agent follows (Google itself ignores it)."""
-        delays = [g.delay for g in self._followed(agent)[1] if g.delay is not None]
+        groups = self._followed(agent, lenient=lenient)[1]
+        delays = [g.delay for g in groups if g.delay is not None]
         return delays[0] if delays else None

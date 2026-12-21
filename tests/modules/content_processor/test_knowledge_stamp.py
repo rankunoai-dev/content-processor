@@ -698,3 +698,16 @@ def test_streaming_file_stamping_matches_in_memory_with_one_or_several_workers(
         assert site.model_dump() == expected.site.model_dump()
         assert sum(1 for s in stamps if s["exclusion_reason"] == "duplicate") >= 1
         assert not any(p.name.startswith(".stamp-") for p in files.stamps.parent.iterdir())
+
+
+def test_a_googlebot_meta_tag_counts_like_the_robots_tag() -> None:
+    from src.modules.geo.readiness import PageFacts, check_page
+
+    tagged = PAGE.replace(
+        "<title>", '<meta name="googlebot" content="nosnippet"><title>', 1
+    ).encode()
+    records = [_page("https://example.com/life/term", [words(1, 100)], html=tagged)]
+    (stamp,) = stamp_records(records, _loader(tagged, RENDERED.encode()).get).stamps
+    assert "nosnippet" in (stamp.robots_meta or "")
+    page = PageFacts(url=stamp.url, robots_meta=stamp.robots_meta or "")
+    assert check_page(page, ["Example"]).passed["Snippet allowed"] is False

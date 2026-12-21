@@ -29,7 +29,9 @@ CHECKS: Final[dict[str, tuple[str, str]]] = {
     ),
     "Snippet allowed": (
         "Google may show a snippet of the page: no nosnippet or max-snippet:0 in its robots "
-        "meta tag. Google uses only pages it can show a snippet of in AI Overviews and AI Mode.",
+        "or googlebot meta tag. Google uses only pages it can show a snippet of in AI Overviews "
+        "and AI Mode. An X-Robots-Tag response header is not checked: the scraper does not "
+        "keep response headers.",
         "Remove nosnippet (or max-snippet:0) from the robots meta tag, or limit it with "
         "data-nosnippet on the passages that must not be quoted.",
     ),
@@ -106,7 +108,7 @@ class PageFacts:
     schema_types: Sequence[str] = ()
     questions_marked_up: int = 0
     robots_meta: str = ""
-    """The page's robots meta tag (nosnippet keeps it out of Google's AI answers)."""
+    """The page's robots and googlebot meta tags (nosnippet keeps it out of AI answers)."""
     updated: datetime | None = None
     updated_known: bool = True
     """False when the source cannot say (a live read): the check is then left out."""

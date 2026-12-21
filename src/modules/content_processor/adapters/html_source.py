@@ -710,7 +710,7 @@ def _metadata(tree: HTMLParser, base_url: str) -> dict[str, str]:
             name
             and content
             and (
-                name in ("description", "robots", "viewport", "generator")
+                name in ("description", "robots", "googlebot", "viewport", "generator")
                 or name.startswith(("og:", "twitter:"))
             )
         ):

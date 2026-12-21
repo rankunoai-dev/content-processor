@@ -1170,7 +1170,14 @@ def _technical(play: Playground, args: TechnicalInput) -> dict[str, Any]:
         _robots(
             play,
             data,
-            [r.requested_url for r in records if str(r.badge) != "EXCLUDED"],
+            # pages the scrape skipped for robots.txt count too; other skipped pages (out of
+            # scope, private address) are not contacted
+            [
+                r.requested_url
+                for r in records
+                if str(r.badge) != "EXCLUDED"
+                or (r.resource_status_reason or "").startswith("robots_disallow")
+            ],
         ),
     )
     if args.check is not None:

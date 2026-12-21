@@ -1054,8 +1054,11 @@ class FetchWorker:
 
     async def _robots_for(self, host: str, url: str, fetcher: Fetcher) -> RobotsCache:
         cached = self._ledger.get_robots(self._scope.tenant_id, host)
-        if cached is not None:
+        if cached is not None and (
+            cached.status is None or availability(cached.status) != "disallow_all"
+        ):
             return cached
+        # a 429 or 5xx saved by an older version is temporary: ask the site again
         scheme = urlsplit(url).scheme or "https"
         robots_url = urlunsplit((scheme, urlsplit(url).netloc, "/robots.txt", "", ""))
         result = await fetcher.fetch(robots_url)
