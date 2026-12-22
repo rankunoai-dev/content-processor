@@ -542,6 +542,9 @@ def test_a_claude_run_is_verified_and_sourced(world: World) -> None:
     assert done.verification is not None and done.verification.passed, done.verification
     text = (runner.runs.folder(done.run_id) / "deliverable.md").read_text(encoding="utf-8")
     assert "## Sources" in text and "c-proof" in text and done.cost_usd > 0 and done.turns == 2
+    draft = (runner.runs.folder(done.run_id) / "draft.md").read_text(encoding="utf-8")
+    assert draft.startswith("# Trust & Credibility Matrix") and "## Sources" not in draft
+    assert done.files["draft"] == "draft.md", "the model's answer as written is kept"
     assert done.message == "verified" and done.cap_usd == 2.0
 
     record = runner.start(card("eeat-trust-audit"), {"project": world.project_id}, "claude")

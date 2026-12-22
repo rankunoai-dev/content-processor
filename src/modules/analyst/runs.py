@@ -790,6 +790,7 @@ class CardRunner:
                 "> This deliverable was cut short (output or budget limit); it may be "
                 "incomplete.\n\n" + deliverable
             )
+        (folder / "draft.md").write_text(result.text, encoding="utf-8")  # as the model wrote it
         (folder / "deliverable.md").write_text(deliverable, encoding="utf-8")
         (folder / "ledger.json").write_text(play.ledger.to_json(), encoding="utf-8")
         record = record.model_copy(
@@ -800,7 +801,12 @@ class CardRunner:
                 "usage": result.usage,
                 "cost_usd": result.cost_usd,
                 "verification": check,
-                "files": {**files, "deliverable": "deliverable.md", "ledger": "ledger.json"},
+                "files": {
+                    **files,
+                    "deliverable": "deliverable.md",
+                    "draft": "draft.md",
+                    "ledger": "ledger.json",
+                },
             }
         )
         message = "verified" if check.passed else "finished; the verification needs review"

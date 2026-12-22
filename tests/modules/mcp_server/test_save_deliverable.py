@@ -200,6 +200,14 @@ def test_a_saved_answer_becomes_a_run_and_a_second_save_is_a_new_version(
     assert old_word.status_code == 200 and "A second paragraph" not in _doc_text(old_word.content)
     assert b"A second paragraph" in client.get(f"{result}.md").content
     assert client.get(f"{result}.md", params={"version": 9}).status_code == 404
+    # a later version citing other sources keeps the earlier ones in the ledger
+    found, _ = _call(client, "search_knowledge", project_id=pid, query="term life")
+    other_refs = [p["ref"] for p in found["data"]["passages"] if p["ref"] != ref]
+    assert other_refs
+    third = f"## Findings\n\nAnother page [{other_refs[0]}].\n"
+    _call(client, "save_deliverable", project_id=pid, title="Term life review", markdown=third)
+    kept = json.loads((folder / "ledger.json").read_text(encoding="utf-8"))
+    assert ref in kept and other_refs[0] in kept
 
     # another title is another run; a card can be named
     other, is_error = _call(

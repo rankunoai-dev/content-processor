@@ -22,6 +22,7 @@ import uuid
 from datetime import UTC, datetime
 from typing import Final
 
+from src.modules.analyst.affected import load_ledger
 from src.modules.analyst.models import ActionCard, DeliverableVersion, RunRecord, Verification
 from src.modules.analyst.playground import EvidenceLedger
 from src.modules.analyst.runs import RunStore
@@ -117,6 +118,10 @@ def save_deliverable(
         draft_name = f"draft.v{version}.md"
         (folder / file_name).write_text(deliverable, encoding="utf-8")
         (folder / draft_name).write_text(draft, encoding="utf-8")
+        # Earlier versions' sources stay: a download of version 1 still names its pages.
+        if (folder / "ledger.json").exists():
+            earlier = load_ledger(folder / "ledger.json")
+            cited.entries = {**earlier, **cited.entries}
         (folder / "ledger.json").write_text(cited.to_json(), encoding="utf-8")
         saved = DeliverableVersion(
             version=version, saved_at=now, passed=check.passed, file=file_name, draft=draft_name

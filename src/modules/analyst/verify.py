@@ -56,6 +56,8 @@ _CODE_LIST = re.compile(rf"\[\s*((?>{CODE_PATTERN})(?:\s*[,;]\s*(?>{CODE_PATTERN
 _TICKED = re.compile(rf"`\[?((?>{CODE_PATTERN})(?:\s*[,;]\s*(?>{CODE_PATTERN}))*)\]?`")
 _BARE = re.compile(rf"(?<![\[\w:`/])((?>{CODE_PATTERN}))(?![\]\w])")
 _MIXED = re.compile(rf"\[([^\[\]\n]*?(?>{CODE_PATTERN})[^\[\]\n]*)\]")
+_TICKED_IN_BRACKET = re.compile(rf"\[[^\[\]\n]*`(?>{CODE_PATTERN})`[^\[\]\n]*\]")
+_RUN_OF_CODES = re.compile(rf"((?>{CODE_PATTERN})(?:\s*[,;]\s*(?>{CODE_PATTERN}))*)")
 _NUMBERS_ONLY = re.compile(r"^\d+(?:\s*,\s*\d+)*$")
 _ENGINE_CODE = re.compile(rf"fact:(?:{FACT_KINDS})-{HEX12}|chunk:chk-[0-9a-f]{{20}}")
 FENCE = re.compile(r"^[ \t]*(?:```|~~~)[^\n]*\n.*?^[ \t]*(?:```|~~~)[ \t]*$", re.M | re.S)
@@ -260,15 +262,20 @@ def normalize_citations(text: str, known: Mapping[str, LedgerEntry]) -> str:
         return "".join(f"[{c}]" for c in codes) if all(map(real, codes)) else match.group(0)
 
     def unmixed(match: re.Match[str]) -> str:
+        """`[see fact:a]` -> `see [fact:a]`; `[A fact:a; B fact:b]` -> `A [fact:a]; B [fact:b]`.
+
+        Each code stays where it was written, next to its own words; `[1, fact:a]` ->
+        `[1] [fact:a]`.
+        """
         inner = match.group(1)
         codes = [c.rstrip(".:-") for c in re.findall(rf"(?>{CODE_PATTERN})", inner)]
         if inner.strip() in codes or not all(map(real, codes)):
             return match.group(0)
         rest = re.sub(rf"(?>{CODE_PATTERN})", "", inner)
         rest = re.sub(r"\s*[,;]\s*(?=[,;]|$)|^\s*[,;]\s*", "", rest).strip(" ,;")
-        words = f"[{rest}]" if _NUMBERS_ONLY.match(rest) else rest
-        refs = "".join(f"[{c}]" for c in codes)
-        return f"{words} {refs}" if words else refs
+        if _NUMBERS_ONLY.match(rest):
+            return f"[{rest}] " + "".join(f"[{c}]" for c in codes)
+        return _RUN_OF_CODES.sub(_split_codes, inner).strip()
 
     def bare(match: re.Match[str]) -> str:
         code = match.group(1)
@@ -276,6 +283,7 @@ def normalize_citations(text: str, known: Mapping[str, LedgerEntry]) -> str:
         return f"[{core}]{code[len(core) :]}" if real(core) else code
 
     def convert(part: str) -> str:
+        part = _TICKED_IN_BRACKET.sub(_unticked, part)  # `[`fact:a`]` reads as `[fact:a]`
         part = _CODE_LIST.sub(_split_codes, part)
         part = _TICKED.sub(ticked, part)
         part = _MIXED.sub(unmixed, part)  # while the bracket is whole, before bare codes
@@ -288,6 +296,11 @@ def normalize_citations(text: str, known: Mapping[str, LedgerEntry]) -> str:
         pos = fence.end()
     out.append(convert(text[pos:]))
     return "".join(out)
+
+
+def _unticked(match: re.Match[str]) -> str:
+    """Backticks around codes inside one bracket dropped: `[`fact:a`, `fact:b`]`."""
+    return re.sub(rf"`((?>{CODE_PATTERN}))`", r"\1", match.group(0))
 
 
 def _split_codes(match: re.Match[str]) -> str:

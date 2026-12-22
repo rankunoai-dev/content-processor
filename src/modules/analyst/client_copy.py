@@ -48,7 +48,8 @@ _INTERNAL_SOURCES = re.compile(r"\n(?:-{3,}[ \t]*\n\s*)?## Sources[ \t]*\n\s*\| 
 _PLAIN_NUMBERS = re.compile(r"\[\d+(?:\s*,\s*\d+)*\]")
 _OLD_UNKNOWN = re.compile(rf"unknown source \({CODE_PATTERN}\)")
 _SOURCES_LIST = re.compile(
-    r"\n\*\*Sources\*\*[ \t]*\n(?:[ \t]*\n)*(?P<items>(?:\d+\.[^\n]*(?:\n|$))+)\s*$"
+    r"\n(?:\*\*Sources\*\*|#{1,4} Sources)[ \t]*\n(?:[ \t]*\n)*"
+    r"(?P<items>(?:\d+\.[^\n]*(?:\n|$))+)\s*$"
 )
 _ITEM_NUMBER = re.compile(r"^(\d+)\.", re.MULTILINE)
 _SOURCES_TITLE = re.compile(r"^\*\*Sources\*\*[ \t]*$", re.MULTILINE)
@@ -182,19 +183,35 @@ def client_copy(text: str, ledger: Mapping[str, LedgerEntry] | None = None) -> s
     readable = readable_version(main.rstrip(), known, first=max(numbers, default=0) + 1)
     if items:
         # Already numbered (a Claude Desktop answer): new sources continue its list.
+        # Split off a generated list only when one was added (the text cited codes).
         head, found, added = readable.rpartition("\n**Sources**\n")
+        if not REF.search(main):
+            found = ""
         main_text, more = (head, added.strip()) if found else (readable, "")
-        readable = main_text.rstrip() + "\n\n## Sources\n\n" + items
+        readable = main_text.rstrip() + "\n\n**Sources**\n\n" + items
         readable += ("\n" + more if more else "") + "\n"
     if extra:
         readable = _with_more_sources(readable, extra)
-    readable = _outside_code(readable, _tidy)
+    readable = _sources_heading(readable)
+    readable = _outside_code(readable, lambda part: _GAP_BEFORE_REF.sub("(", part))
     return _scrub(readable, hashes).rstrip() + "\n"
 
 
-def _tidy(text: str) -> str:
-    """The Sources heading as a heading, and no gap in "( [1])"; never inside code."""
-    return _GAP_BEFORE_REF.sub("(", _SOURCES_TITLE.sub("## Sources", text))
+def _sources_heading(text: str) -> str:
+    """The last "**Sources**" outside code (the list that ends the copy) as a heading.
+
+    A "**Sources**" the model wrote earlier in its text stays as written.
+    """
+    fences = [(f.start(), f.end()) for f in FENCE.finditer(text)]
+    found = [
+        m
+        for m in _SOURCES_TITLE.finditer(text)
+        if not any(start <= m.start() < end for start, end in fences)
+    ]
+    if not found:
+        return text
+    last = found[-1]
+    return text[: last.start()] + "## Sources" + text[last.end() :]
 
 
 def _outside_code(text: str, change: Callable[[str], str]) -> str:

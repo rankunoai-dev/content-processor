@@ -326,3 +326,37 @@ def test_code_blocks_are_not_tidied() -> None:
     sample = "```python\nprint( [1, 2])\n**Sources**\n```\n"
     out = client_copy("Claim [fact:page-2736e96a7a1c].\n\n" + sample, ledger().entries)
     assert sample in out and out.count("## Sources") == 1
+
+
+def test_a_desktop_answer_with_its_own_list_and_a_later_section_stays_in_order() -> None:
+    led = ledger()
+    check = Verification(references=1, resolved=1, quotes_checked=0, passed=True)
+    draft = (
+        "Claim [fact:page-2736e96a7a1c].\n\n**Sources**\n\n1. Gartner 2025\n2. Forrester\n\n"
+        "## Next steps\n\nDo X.\n"
+    )
+    saved = readable_version(draft, led).rstrip() + "\n" + sources_section(draft, led, check)
+    out = client_copy(saved, led.entries)
+    assert out.index("1. Gartner 2025") < out.index("## Next steps") < out.index("## Sources")
+    assert "2. Forrester" in out and out.count("## Sources") == 1 and not leaks(out)
+
+
+def test_a_model_list_under_a_sources_heading_is_recognised() -> None:
+    coded = "Claim [fact:page-2736e96a7a1c].\n\n## Sources\n\n1. Report [fact:page-2736e96a7a1c]\n"
+    out = client_copy(coded, ledger().entries)
+    assert out.count("## Sources") == 1 and "Report [1]" not in out and not leaks(out)
+    numbered = "Claim [1]. Other [fact:issue-9f8e7d6c5b4a].\n\n## Sources\n\n1. Gartner 2025\n"
+    out = client_copy(numbered, ledger().entries)
+    assert "Claim [1]. Other [2]." in out and out.count("## Sources") == 1
+    assert "1. Gartner 2025" in out and "\n2. More than one main heading" in out
+
+
+def test_backticked_codes_inside_brackets_and_codes_beside_their_words() -> None:
+    out = client_copy(
+        "One [`fact:page-2736e96a7a1c`]. "
+        "Two [`fact:page-2736e96a7a1c`, `fact:issue-9f8e7d6c5b4a`]. "
+        "Three [Revenue fact:page-2736e96a7a1c; Headcount fact:issue-9f8e7d6c5b4a].\n",
+        ledger().entries,
+    )
+    assert "One [1]. Two [1, 2]." in out and "[ [" not in out
+    assert "Three Revenue [1]; Headcount [2]." in out and not leaks(out)
