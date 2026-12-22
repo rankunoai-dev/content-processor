@@ -267,3 +267,9 @@ def test_a_relative_link_keeps_its_target_in_word_and_pdf(tmp_path: Path) -> Non
     pdf = "\n".join(_pdf_pages(markdown_to_pdf(text, tmp_path / "rel", "Rel").read_bytes()))
     if pdf.strip():
         assert "our pricing page (/pricing)" in pdf and "(#faq)" in pdf
+
+
+def test_a_line_break_inside_marks_keeps_the_marks() -> None:
+    assert _spans_of("**a<br>b**") == [("a\nb", True, False, False, "")]
+    assert _spans_of("[a<br>b](https://x.io)") == [("a\nb", False, False, False, "https://x.io")]
+    assert _spans_of("`<h1>Foo<br>Bar</h1>`") == [("<h1>Foo<br>Bar</h1>", False, False, True, "")]

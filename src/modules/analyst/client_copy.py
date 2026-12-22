@@ -30,7 +30,7 @@ from src.modules.analyst.desktop import deliverable_text
 from src.modules.analyst.models import RunRecord
 from src.modules.analyst.playground import EvidenceLedger, LedgerEntry
 from src.modules.analyst.runs import RunStore
-from src.modules.analyst.verify import UNRECORDED_SOURCE, readable_version
+from src.modules.analyst.verify import REF, UNRECORDED_SOURCE, readable_version
 
 __all__ = ["client_copy", "client_text"]
 
@@ -53,17 +53,27 @@ _CELL_SPLIT = re.compile(r"(?<!\\)\|")
 _GAP_BEFORE_REF = re.compile(r"\([ \t]+(?=\[\d)")
 
 # Ids the engine itself makes, by their exact shape: run-<12 hex> and a fact's
-# <kind>-<12 hex>, chk-<20 hex>, evidence:<hash>, and a bare hash of 16+ hex characters.
-# Each hash holds a letter and a digit. Never inside a path or a word, so
-# "/news/launch-20250101", "sku-12345678" and "report-20240115" stay.
+# <kind>-<12 hex> (the kinds the analyst tools record), chk-<20 hex>, evidence:<hash>, and
+# a bare hash of 16+ hex characters, removed only when it is a recorded evidence hash. Each
+# hash holds a letter and a digit. Never inside a path or a word, so "/news/launch-20250101",
+# "sku-1a2b3c4d5e6f" and "report-20240115" stay.
+_KINDS: Final = (
+    "alert|analytics|backlinks|change|competitor|core_web_vitals|demand|gap|geo_brief|issue"
+    "|keyword|link_audit|live_page|new-page|offering|page_report|page|pair|project|ranking"
+    "|readiness|run|search|serp|theme|topical_map|topic|website"
+)
 _HEX12: Final = r"(?=[0-9a-f]{0,11}\d)(?=[0-9a-f]{0,11}[a-f])[0-9a-f]{12}"
+_ENGINE_CODE = re.compile(rf"fact:(?:{_KINDS})-{_HEX12}|chunk:chk-[0-9a-f]{{20}}")
+_BARE_HASH = re.compile(r"[0-9a-f]{16,}")
 _ID: Final = (
-    rf"(?:[a-z][a-z_]{{1,23}}-{_HEX12}"
+    rf"(?:(?:{_KINDS})-{_HEX12}"
     r"|chk-[0-9a-f]{20}"
     r"|evidence:[0-9a-f]{12,64}"
     r"|(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{16,})"
 )
 _IDS: Final = rf"{_ID}(?:\s*[,;]\s*{_ID})*"
+_ONE_ID = re.compile(_ID)
+_FENCE = re.compile(r"^[ \t]*(?:```|~~~)[^\n]*\n.*?^[ \t]*(?:```|~~~)[ \t]*$", re.M | re.S)
 _EDGE: Final = r"(?<![\w/.\-:#])"
 _END: Final = r"(?![\w/\-])"
 _LABEL: Final = r"(?:(?i:evidence|run|ref|id)s?\s*:?\s*)?"
@@ -108,23 +118,61 @@ def _table_entries(tail: str) -> dict[str, LedgerEntry]:
             continue
         url = cells[2] if cells[2].startswith(("http://", "https://")) else None
         kind = "chunk" if ref.startswith("chunk:") else "fact"
-        found[ref] = LedgerEntry(ref=ref, kind=kind, website=cells[1], url=url, title=cells[3])
+        evidence = [f"evidence:{e.strip()}" for e in cells[4].split(",")] if len(cells) > 4 else []
+        found[ref] = LedgerEntry(
+            ref=ref,
+            kind=kind,
+            website=cells[1],
+            url=url,
+            title=cells[3],
+            evidence_ids=[e for e in evidence if _BARE_HASH.fullmatch(e.removeprefix("evidence:"))],
+        )
     return found
 
 
-def _bracketed(match: re.Match[str]) -> str:
-    """A bare code in brackets; a full stop or colon that ends a sentence stays outside."""
-    code = match.group(1)
-    core = code.rstrip(".:-")
-    return f"[{core}]{code[len(core) :]}"
+def _codes_as_refs(text: str, known: Mapping[str, LedgerEntry]) -> str:
+    """Every citation code as `[code]`: lists split, backticks and bare codes bracketed.
 
+    Outside a bracket only a real code counts (one the run recorded, or of the engine's own
+    shape), so "fact:72%" stays text. Code blocks are left as written.
+    """
 
-def _codes_as_refs(text: str) -> str:
-    """Every citation code as `[code]`: lists split, backticks and bare codes bracketed."""
-    text = _CODE_LIST.sub(_split_codes, text)
-    text = _TICKED.sub(_split_codes, text)
-    text = _MIXED.sub(_unmixed, text)  # while the bracket is whole, before bare codes
-    return _BARE.sub(_bracketed, text)
+    def real(code: str) -> bool:
+        return code in known or bool(_ENGINE_CODE.fullmatch(code))
+
+    def ticked(match: re.Match[str]) -> str:
+        codes = [c.strip().rstrip(".:-") for c in re.split(r"[,;]", match.group(1))]
+        return "".join(f"[{c}]" for c in codes) if all(map(real, codes)) else match.group(0)
+
+    def unmixed(match: re.Match[str]) -> str:
+        inner = match.group(1)
+        codes = [c.rstrip(".:-") for c in re.findall(rf"(?>{_CODE})", inner)]
+        if inner.strip() in codes or not all(map(real, codes)):
+            return match.group(0)
+        rest = re.sub(rf"(?>{_CODE})", "", inner)
+        rest = re.sub(r"\s*[,;]\s*(?=[,;]|$)|^\s*[,;]\s*", "", rest).strip(" ,;")
+        words = f"[{rest}]" if _NUMBERS_ONLY.match(rest) else rest
+        refs = "".join(f"[{c}]" for c in codes)
+        return f"{words} {refs}" if words else refs
+
+    def bare(match: re.Match[str]) -> str:
+        code = match.group(1)
+        core = code.rstrip(".:-")
+        return f"[{core}]{code[len(core) :]}" if real(core) else code
+
+    def convert(part: str) -> str:
+        part = _CODE_LIST.sub(_split_codes, part)
+        part = _TICKED.sub(ticked, part)
+        part = _MIXED.sub(unmixed, part)  # while the bracket is whole, before bare codes
+        return _BARE.sub(bare, part)
+
+    out: list[str] = []
+    pos = 0
+    for fence in _FENCE.finditer(text):
+        out += [convert(text[pos : fence.start()]), fence.group(0)]
+        pos = fence.end()
+    out.append(convert(text[pos:]))
+    return "".join(out)
 
 
 def _split_codes(match: re.Match[str]) -> str:
@@ -132,24 +180,22 @@ def _split_codes(match: re.Match[str]) -> str:
     return "".join(f"[{c.strip()}]" for c in re.split(r"[,;]", match.group(1)))
 
 
-def _unmixed(match: re.Match[str]) -> str:
-    """`[see fact:a]` -> `see [fact:a]`; `[1, fact:a]` -> `[1] [fact:a]`. Bare `[code]` stays."""
-    inner = match.group(1)
-    codes = re.findall(rf"(?>{_CODE})", inner)
-    if inner.strip() in codes:
-        return match.group(0)
-    rest = re.sub(rf"(?>{_CODE})", "", inner)
-    rest = re.sub(r"\s*[,;]\s*(?=[,;]|$)|^\s*[,;]\s*", "", rest).strip(" ,;")
-    words = f"[{rest}]" if _NUMBERS_ONLY.match(rest) else rest
-    refs = "".join(f"[{c.rstrip('.:-')}]" for c in codes)
-    return f"{words} {refs}" if words else refs
+def _scrub(text: str, hashes: frozenset[str]) -> str:
+    """Internal ids out of the text; code blocks, addresses and other code untouched.
 
+    A bare hash goes only when it is (the start of) an evidence hash the run recorded.
+    """
 
-def _scrub(text: str) -> str:
-    """Internal ids out of the text; code blocks, addresses and other code untouched."""
+    def engine_made(found: str) -> bool:
+        if not _BARE_HASH.fullmatch(found):
+            return True
+        return any(h.startswith(found) for h in hashes)
 
     def piece(m: re.Match[str]) -> str:
-        return "" if m.group("wrapped") is not None else m.group(0)
+        if m.group("wrapped") is None:
+            return m.group(0)
+        ids = [i.group(0) for i in _ONE_ID.finditer(m.group("wrapped"))]
+        return "" if all(map(engine_made, ids)) else m.group(0)
 
     return _PIECES.sub(piece, text)
 
@@ -161,16 +207,26 @@ def client_copy(text: str, ledger: Mapping[str, LedgerEntry] | None = None) -> s
     known = EvidenceLedger()
     known.entries.update(_table_entries(tail))
     known.entries.update(ledger or {})
+    hashes = frozenset(
+        e.removeprefix("evidence:") for entry in known.entries.values() for e in entry.evidence_ids
+    )
     body = _OLD_UNKNOWN.sub(UNRECORDED_SOURCE, body).rstrip() + "\n"
     listed = _SOURCES_LIST.search(body)
     main = body[: listed.start()] if listed else body
     items = listed.group("items").rstrip() if listed else ""
+    main = _codes_as_refs(main, known.entries)
     if re.search(_CODE, items):
-        items = ""  # a list the model wrote with codes: the numbered list below replaces it
+        if REF.search(main):
+            items = ""  # a list the model wrote with codes: the generated list replaces it
+        else:
+            # The text cites by its own numbers: keep its list, codes named in words.
+            items = re.sub(
+                rf"\s*`?\[?(?>{_CODE})\]?`?",
+                lambda m: _name_of(m.group(0), known),
+                items,
+            )
     numbers = [int(n) for n in _ITEM_NUMBER.findall(items)]
-    readable = readable_version(
-        _codes_as_refs(main).rstrip(), known, first=max(numbers, default=0) + 1
-    )
+    readable = readable_version(main.rstrip(), known, first=max(numbers, default=0) + 1)
     if items:
         # Already numbered (a Claude Desktop answer): new sources continue its list.
         head, found, added = readable.rpartition("\n**Sources**\n")
@@ -179,7 +235,20 @@ def client_copy(text: str, ledger: Mapping[str, LedgerEntry] | None = None) -> s
         readable += ("\n" + more if more else "") + "\n"
     readable = _SOURCES_TITLE.sub("## Sources", readable)
     readable = _GAP_BEFORE_REF.sub("(", readable)
-    return _scrub(readable).rstrip() + "\n"
+    return _scrub(readable, hashes).rstrip() + "\n"
+
+
+def _name_of(found: str, known: EvidenceLedger) -> str:
+    """A code inside a model-written source line: its source in words, or nothing."""
+    code = found.strip().strip("`[]").rstrip(".:-")
+    entry = known.entries.get(code)
+    if entry is None:
+        return ""
+    one = EvidenceLedger()
+    one.entries[code] = entry
+    single = readable_version(f"x [{code}]", one)
+    line = single.rsplit("\n1. ", 1)[-1].strip()
+    return f" ({line})" if line else ""
 
 
 def client_text(runs: RunStore, record: RunRecord) -> str | None:

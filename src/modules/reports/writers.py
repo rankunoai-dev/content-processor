@@ -720,14 +720,16 @@ def _markdown_blocks(markdown: str) -> Iterator[_Block]:
 def _spans(
     text: str, *, bold: bool = False, italic: bool = False, strike: bool = False, url: str = ""
 ) -> list[_Span]:
-    """Inline Markdown as spans; `<br>` becomes a line break."""
-    text = _BREAK.sub("\n", text)
+    """Inline Markdown as spans; `<br>` becomes a line break, except inside code.
+
+    Marks are found first, so bold text or a link that holds a `<br>` keeps its mark.
+    """
     out: list[_Span] = []
     pos = 0
 
     def plain(chunk: str) -> None:
         if chunk:
-            out.append(_Span(chunk, bold, italic, False, strike, url))
+            out.append(_Span(_BREAK.sub("\n", chunk), bold, italic, False, strike, url))
 
     for m in _TOKEN.finditer(text):
         plain(text[pos : m.start()])

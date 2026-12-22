@@ -274,3 +274,28 @@ def test_a_page_pair_source_has_no_outer_link() -> None:
     assert line in out
     spans = _spans(line.removeprefix("1. "))
     assert [s.url for s in spans if s.url] == ["https://example.com/a", "https://example.com/b"]
+
+
+def test_a_text_numbered_by_the_model_keeps_its_own_sources_list() -> None:
+    text = (
+        "Claim [1].\n\n**Sources**\n\n1. Analyst report [fact:page-2736e96a7a1c]\n"
+        "2. Note `fact:theme-ffffffffff01`\n"
+    )
+    out = client_copy(text, ledger().entries)
+    assert "Claim [1]." in out and out.count("## Sources") == 1
+    assert "1. Analyst report ([Analyst report 2026 | Example (example.com)]" in out
+    assert "2. Note\n" in out + "\n" and not leaks(out)
+
+
+def test_values_that_only_look_like_ids_stay() -> None:
+    text = (
+        "Product sku-1a2b3c4d5e6f is out of stock. Use the IndexNow key "
+        "`0f8e7d6c5b4a39281706f5e4d3c2b1a0`. Key fact:72% of buyers agree.\n\n"
+        "```yaml\nsplit: chunk:2\n```\n"
+    )
+    assert client_copy(text, ledger().entries) == text
+
+
+def test_a_recorded_evidence_hash_is_removed() -> None:
+    out = client_copy("Proof (3b4f7174eb28d969e550) holds.\n", ledger().entries)
+    assert out == "Proof holds.\n"

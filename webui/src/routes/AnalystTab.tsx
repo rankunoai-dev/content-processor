@@ -534,10 +534,16 @@ function RunDrawer({
                       >
                         {ANALYST.viewer.copy}
                       </Button>
+                      {/* A context pack downloads as shown; a result downloads as the client
+                          copy (numbered sources, no codes or internal check), like Word and PDF. */}
                       <Button
                         size="small"
                         icon={<DownloadOutlined />}
-                        onClick={() => download(`${fileStem(record)}.md`, text)}
+                        {...(isPack
+                          ? { onClick: () => download(`${fileStem(record)}.md`, text) }
+                          : {
+                              href: exportsApi.cardResultUrl(project.project_id, record.run_id, 'md'),
+                            })}
                       >
                         {ANALYST.viewer.download}
                       </Button>
