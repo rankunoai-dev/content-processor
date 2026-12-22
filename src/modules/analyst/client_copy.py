@@ -11,10 +11,12 @@ show:
   "Sources" list of linked page titles. Titles come from the run's ledger; without one,
   from the internal Sources table; a code found in neither shows as "a source this run
   did not record", never as the code;
-- stray internal ids (run-, page-, evidence hashes) are removed, outside web addresses.
+- stray ids the engine makes (run-, chk-, evidence: hashes) are removed with the brackets
+  or space only they needed; code blocks, addresses and other text are left as written.
 
-The same function serves a card run and a deliverable saved from Claude Desktop (whose
-text is already numbered: only the appended sections go).
+The same function serves a card run and a deliverable saved from Claude Desktop, whose
+text is already numbered: the appended sections go, and any code left in it continues
+that numbering instead of starting again at 1.
 """
 
 from __future__ import annotations
@@ -28,23 +30,57 @@ from src.modules.analyst.desktop import deliverable_text
 from src.modules.analyst.models import RunRecord
 from src.modules.analyst.playground import EvidenceLedger, LedgerEntry
 from src.modules.analyst.runs import RunStore
-from src.modules.analyst.verify import readable_version
+from src.modules.analyst.verify import UNRECORDED_SOURCE, readable_version
 
 __all__ = ["client_copy", "client_text"]
 
-_ID_CHARS: Final = r"[A-Za-z0-9_.:\-]*[A-Za-z0-9]"
+_CODE: Final = r"(?:fact|chunk):[A-Za-z0-9_.:\-]+"
 _VERIFICATION = re.compile(r"\n(?:-{3,}[ \t]*\n\s*)?## Verification \(by code\)[ \t]*\n")
 _INTERNAL_SOURCES = re.compile(r"\n(?:-{3,}[ \t]*\n\s*)?## Sources[ \t]*\n\s*\| Ref \|")
-_TICKED = re.compile(rf"`\[?((?:fact|chunk):{_ID_CHARS})\]?`")
-_BARE = re.compile(rf"(?<![\[\w:`])((?:fact|chunk):{_ID_CHARS})(?![\]\w])")
-_ADDRESS = re.compile(r"https?://[^\s)\]>|]+|\]\([^)]*\)")
-_INTERNAL_ID = re.compile(
-    r"`?\b(?:[a-z]+[-_:])+(?=[0-9a-f]*\d)[0-9a-f]{8,}\b`?"
-    r"|`?\b(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{16,}\b`?"
+_CODE_LIST = re.compile(rf"\[\s*((?>{_CODE})(?:\s*[,;]\s*(?>{_CODE}))+)\s*\]")
+_TICKED = re.compile(rf"`\[?((?>{_CODE}))\]?`")
+# Atomic, so a code followed by "]" is skipped whole, never cut short at a "-" inside it.
+_BARE = re.compile(rf"(?<![\[\w:`/])((?>{_CODE}))(?![\]\w])")
+_OLD_UNKNOWN = re.compile(rf"unknown source \({_CODE}\)")
+_SOURCES_LIST = re.compile(
+    r"\n\*\*Sources\*\*[ \t]*\n(?:[ \t]*\n)*(?P<items>(?:\d+\.[^\n]*(?:\n|$))+)\s*$"
 )
-_EMPTY_WRAPPERS = re.compile(r"\(\s*[,;]?\s*\)|\[\s*\]|(?<!`)``(?!`)")
+_ITEM_NUMBER = re.compile(r"^(\d+)\.", re.MULTILINE)
 _SOURCES_TITLE = re.compile(r"^\*\*Sources\*\*[ \t]*$", re.MULTILINE)
 _CELL_SPLIT = re.compile(r"(?<!\\)\|")
+_GAP_BEFORE_REF = re.compile(r"\([ \t]+(?=\[\d)")
+
+# Ids the engine itself makes, by their exact shape: run-<12 hex> and a fact's
+# <kind>-<12 hex>, chk-<20 hex>, evidence:<hash>, and a bare hash of 16+ hex characters.
+# Each hash holds a letter and a digit. Never inside a path or a word, so
+# "/news/launch-20250101", "sku-12345678" and "report-20240115" stay.
+_HEX12: Final = r"(?=[0-9a-f]{0,11}\d)(?=[0-9a-f]{0,11}[a-f])[0-9a-f]{12}"
+_ID: Final = (
+    rf"(?:[a-z][a-z_]{{1,23}}-{_HEX12}"
+    r"|chk-[0-9a-f]{20}"
+    r"|evidence:[0-9a-f]{12,64}"
+    r"|(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{16,})"
+)
+_IDS: Final = rf"{_ID}(?:\s*[,;]\s*{_ID})*"
+_EDGE: Final = r"(?<![\w/.\-:#])"
+_END: Final = r"(?![\w/\-])"
+_LABEL: Final = r"(?:(?i:evidence|run|ref|id)s?\s*:?\s*)?"
+# One pass over the text: protected pieces (code blocks, addresses, link targets, code spans
+# that are more than an id) come back unchanged; an id goes together with the wrapper or the
+# space that only it needed, so nothing around it is tidied.
+_PIECES = re.compile(
+    rf"""
+    (?P<fence>^[ \t]*(?:```|~~~)[^\n]*\n.*?^[ \t]*(?:```|~~~)[ \t]*$)
+  | (?P<address>https?://[^\s)\]>|]+|\]\([^)\n]*\))
+  | (?P<wrapped>[ \t]*\([ \t]*{_LABEL}`?{_EDGE}{_IDS}{_END}`?[ \t]*\)
+               |[ \t]*\[[ \t]*`?{_EDGE}{_IDS}{_END}`?[ \t]*\](?!\()
+               |[ \t]*`{_IDS}`
+               |[ \t]+{_EDGE}{_IDS}{_END}
+               |{_EDGE}{_IDS}{_END}[ \t]*)
+  | (?P<code>(?<!`)`[^`\n]+`(?!`))
+    """,
+    re.VERBOSE | re.MULTILINE | re.DOTALL,
+)
 
 
 def _cut(text: str) -> tuple[str, str]:
@@ -74,24 +110,29 @@ def _table_entries(tail: str) -> dict[str, LedgerEntry]:
     return found
 
 
+def _bracketed(match: re.Match[str]) -> str:
+    """A bare code in brackets; a full stop or colon that ends a sentence stays outside."""
+    code = match.group(1)
+    core = code.rstrip(".:-")
+    return f"[{core}]{code[len(core) :]}"
+
+
+def _codes_as_refs(text: str) -> str:
+    """Every citation code as `[code]`: lists split, backticks and bare codes bracketed."""
+    text = _CODE_LIST.sub(
+        lambda m: "".join(f"[{c.strip()}]" for c in re.split(r"[,;]", m.group(1))), text
+    )
+    text = _TICKED.sub(r"[\1]", text)
+    return _BARE.sub(_bracketed, text)
+
+
 def _scrub(text: str) -> str:
-    """Internal ids out of the text, web addresses untouched, and the gaps they leave tidied."""
-    out: list[str] = []
-    pos = 0
-    for address in _ADDRESS.finditer(text):
-        out.append(_scrub_words(text[pos : address.start()]))
-        out.append(address.group(0))
-        pos = address.end()
-    out.append(_scrub_words(text[pos:]))
-    return "".join(out)
+    """Internal ids out of the text; code blocks, addresses and other code untouched."""
 
+    def piece(m: re.Match[str]) -> str:
+        return "" if m.group("wrapped") is not None else m.group(0)
 
-def _scrub_words(text: str) -> str:
-    text = _INTERNAL_ID.sub("", text)
-    text = _EMPTY_WRAPPERS.sub("", text)
-    text = re.sub(r"(?<=\S)[ \t]{2,}", " ", text)
-    text = re.sub(r"\([ \t]+\[", "([", text)
-    return re.sub(r"[ \t]+([,.;:)])", r"\1", text)
+    return _PIECES.sub(piece, text)
 
 
 def client_copy(text: str, ledger: Mapping[str, LedgerEntry] | None = None) -> str:
@@ -101,10 +142,22 @@ def client_copy(text: str, ledger: Mapping[str, LedgerEntry] | None = None) -> s
     known = EvidenceLedger()
     known.entries.update(_table_entries(tail))
     known.entries.update(ledger or {})
-    body = _TICKED.sub(r"[\1]", body)
-    body = _BARE.sub(lambda m: f"[{m.group(1).rstrip('.:-')}]", body)
-    readable = readable_version(body.rstrip(), known)
+    body = _OLD_UNKNOWN.sub(UNRECORDED_SOURCE, body).rstrip() + "\n"
+    listed = _SOURCES_LIST.search(body)
+    main = body[: listed.start()] if listed else body
+    items = listed.group("items").rstrip() if listed else ""
+    numbers = [int(n) for n in _ITEM_NUMBER.findall(items)]
+    readable = readable_version(
+        _codes_as_refs(main).rstrip(), known, first=max(numbers, default=0) + 1
+    )
+    if items:
+        # Already numbered (a Claude Desktop answer): new sources continue its list.
+        head, found, added = readable.rpartition("\n**Sources**\n")
+        main_text, more = (head, added.strip()) if found else (readable, "")
+        readable = main_text.rstrip() + "\n\n## Sources\n\n" + items
+        readable += ("\n" + more if more else "") + "\n"
     readable = _SOURCES_TITLE.sub("## Sources", readable)
+    readable = _GAP_BEFORE_REF.sub("(", readable)
     return _scrub(readable).rstrip() + "\n"
 
 

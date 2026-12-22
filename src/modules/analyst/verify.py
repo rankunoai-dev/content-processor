@@ -19,12 +19,20 @@ the deliverable always come from the store, never from the model.
 from __future__ import annotations
 
 import re
+from typing import Final
 
 from src.modules.analyst.models import Verification
 from src.modules.analyst.playground import EvidenceLedger, LedgerEntry
 from src.modules.content_processor.knowledge.assist import quote_in
 
-__all__ = ["MAX_UNCITED", "REF", "readable_version", "sources_section", "verify_deliverable"]
+__all__ = [
+    "MAX_UNCITED",
+    "REF",
+    "UNRECORDED_SOURCE",
+    "readable_version",
+    "sources_section",
+    "verify_deliverable",
+]
 
 REF = re.compile(r"\[((?:chunk|fact):[A-Za-z0-9_.:\-]+)\]")
 MAX_UNCITED = 3
@@ -140,10 +148,13 @@ _LEADING_MARKS = re.compile(r"^[\s•·*\-–—>]+")
 _SEARCH = re.compile(r'^search\s+"([^"]+)"')
 
 
+UNRECORDED_SOURCE: Final = "a source this run did not record"
+
+
 def _source_name(entry: LedgerEntry | None, ref: str) -> str:
     """A source as a reader names it: a page heading, a finding, a search; never a code."""
     if entry is None:
-        return "a source this run did not record"
+        return UNRECORDED_SOURCE
     if entry.kind == "chunk":
         heading = entry.title.split(" > ")[0] if entry.title else ""
         heading = _LEADING_MARKS.sub("", heading).strip()
@@ -157,11 +168,13 @@ def _source_name(entry: LedgerEntry | None, ref: str) -> str:
     return f"{title} ({entry.website})" if entry.website else title
 
 
-def readable_version(text: str, ledger: EvidenceLedger) -> str:
+def readable_version(text: str, ledger: EvidenceLedger, *, first: int = 1) -> str:
     """The deliverable for people: citation codes become numbers, with a Sources list.
 
     Passages of the same page share one number; neighbouring citations merge into
-    one bracket ("[1, 2]"). Numbers follow the order of first citation.
+    one bracket ("[1, 2]"). Numbers follow the order of first citation, from `first`.
+    Titles and addresses are escaped, so a "]" in a title or a ")" in an address keeps
+    the link whole.
     """
     numbers: dict[str, int] = {}
     sources: list[tuple[int, str, str | None]] = []
@@ -170,7 +183,7 @@ def readable_version(text: str, ledger: EvidenceLedger) -> str:
         entry = ledger.entries.get(ref)
         key = (entry.url or ref) if entry is not None else ref
         if key not in numbers:
-            numbers[key] = len(numbers) + 1
+            numbers[key] = len(numbers) + first
             sources.append((numbers[key], _source_name(entry, ref), entry.url if entry else None))
         return numbers[key]
 
@@ -183,5 +196,10 @@ def readable_version(text: str, ledger: EvidenceLedger) -> str:
         return body + "\n"
     lines = [body, "", "**Sources**", ""]
     for n, name, url in sources:
-        lines.append(f"{n}. [{name}]({url})" if url else f"{n}. {name}")
+        if url:
+            label = name.replace("[", "\\[").replace("]", "\\]")
+            target = url.replace("(", "%28").replace(")", "%29").replace(" ", "%20")
+            lines.append(f"{n}. [{label}]({target})")
+        else:
+            lines.append(f"{n}. {name}")
     return "\n".join(lines) + "\n"

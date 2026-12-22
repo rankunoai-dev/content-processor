@@ -162,3 +162,41 @@ def test_pdf_gets_the_same_marks_lists_and_links(tmp_path: Path) -> None:
     assert "1. First step" in text and "1. Restarted list" in text
     assert "Analyst | recognition" in text
     assert "Briefing" in text and "run-" not in text
+
+
+def test_a_list_split_by_a_paragraph_keeps_its_numbers(tmp_path: Path) -> None:
+    split = "1. First\n\nA note between the items.\n\n2. Second\n3. Third\n"
+    doc = Document(str(markdown_to_docx(split, tmp_path / "split", "Split")))
+    numbered = [p for p in doc.paragraphs if p.style.name == "List Number"]
+    numbering = doc.part.numbering_part.element
+    starts = [
+        numbering.num_having_numId(p._p.pPr.numPr.numId.val).lvlOverride_lst[0].startOverride.val
+        for p in numbered
+    ]
+    assert starts == [1, 2, 2], "the list after the note goes on from 2"
+    pytest.importorskip("reportlab")
+    text = "\n".join(_pdf_pages(markdown_to_pdf(split, tmp_path / "split", "Split").read_bytes()))
+    if text.strip():
+        assert "2. Second" in text and "3. Third" in text and "1. Second" not in text
+
+
+def test_links_keep_escaped_brackets_and_parentheses_in_the_address() -> None:
+    text = "[\\[2026\\] Buyer guide](https://en.wikipedia.org/wiki/Bond_(finance)) after"
+    assert _spans_of(text) == [
+        ("[", False, False, False, "https://en.wikipedia.org/wiki/Bond_(finance)"),
+        ("2026", False, False, False, "https://en.wikipedia.org/wiki/Bond_(finance)"),
+        ("]", False, False, False, "https://en.wikipedia.org/wiki/Bond_(finance)"),
+        (" Buyer guide", False, False, False, "https://en.wikipedia.org/wiki/Bond_(finance)"),
+        (" after", False, False, False, ""),
+    ]
+
+
+def test_pdf_sizes_a_link_column_by_the_address_it_prints(tmp_path: Path) -> None:
+    pytest.importorskip("reportlab")
+    address = "https://example.com/" + "/".join(["segment-of-a-long-path"] * 11)
+    assert len(address) > 250
+    words = "A long sentence about the finding that fills the column. " * 6
+    rows = "| Finding | Detail | Notes | Link |\n|---|---|---|---|\n"
+    rows += f"| {words} | {words} | {words} | [Page]({address}) |\n" * 3
+    pdf = markdown_to_pdf(rows, tmp_path / "links", "Links")
+    assert pdf.exists() and pdf.stat().st_size > 0

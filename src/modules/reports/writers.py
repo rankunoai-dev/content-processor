@@ -559,15 +559,15 @@ def _write_pdf(report: Report, path: Path) -> Path:
 # the same spans as reportlab markup; its links also print their address.
 
 _HEADING = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
-_BULLET = re.compile(r"^(\s*)[-*+]\s+(.*)$")
-_NUMBERED = re.compile(r"^(\s*)\d+[.)]\s+(.*)$")
+_BULLET = re.compile(r"^(?P<indent>\s*)[-*+]\s+(?P<text>.*)$")
+_NUMBERED = re.compile(r"^(?P<indent>\s*)(?P<number>\d{1,6})[.)]\s+(?P<text>.*)$")
 _RULE = re.compile(r"^\s*\|?\s*:?-{2,}")
 _PIPE = re.compile(r"(?<!\\)\|")
 _BREAK = re.compile(r"<br\s*/?>", re.IGNORECASE)
 _TOKEN = re.compile(
     r"""
     (?P<code>`+)(?P<code_text>.+?)(?P=code)
-  | \[(?P<link_text>[^\]\n]+)\]\((?P<link_url>[^)\s]+)(?:\s+"[^"]*")?\)
+  | \[(?P<link_text>(?:\\.|[^\]\\\n])+)\]\((?P<link_url>(?:[^()\s]|\([^()\s]*\))+)(?:\s+"[^"]*")?\)
   | <(?P<auto>https?://[^>\s]+)>
   | (?P<bare>https?://[^\s<>()\[\]|]+[^\s<>()\[\]|.,;:!?'"])
   | \*\*\*(?P<both>[^*\n]+?)\*\*\*
@@ -598,11 +598,13 @@ class _Block:
     """One piece of a Markdown document, as both writers see it.
 
     `level` is the heading level for headings and the nesting depth (0, 1, 2) for list items.
+    `number` is the number written before a numbered item: a list starts from its first.
     """
 
     kind: BlockKind
     text: str = ""
     level: int = 0
+    number: int = 1
     rows: tuple[tuple[str, ...], ...] = ()
 
 
@@ -686,14 +688,15 @@ def _markdown_blocks(markdown: str) -> Iterator[_Block]:
             yield _Block("heading", heading.group(2).strip(), min(len(heading.group(1)), 4))
         elif marker and stripped not in ("---", "***", "___"):
             yield from flush()
-            depth = len(marker.group(1).expandtabs(4))
+            depth = len(marker.group("indent").expandtabs(4))
             while indents and depth < indents[-1]:
                 indents.pop()
             if not indents or depth > indents[-1]:
                 indents.append(depth)
             kind: BlockKind = "bullet" if marker.re is _BULLET else "numbered"
             level = min(len(indents) - 1, _LIST_LEVELS - 1)
-            item.append(_Block(kind, marker.group(2).strip(), level))
+            number = int(marker.group("number")) if kind == "numbered" else 1
+            item.append(_Block(kind, marker.group("text").strip(), level, number=number))
         elif line.startswith(">"):
             yield from flush()
             indents.clear()
@@ -705,7 +708,7 @@ def _markdown_blocks(markdown: str) -> Iterator[_Block]:
             indents.clear()
         elif item and line[:1] in (" ", "\t"):
             last = item[-1]
-            item[-1] = _Block(last.kind, f"{last.text} {stripped}", last.level)
+            item[-1] = _Block(last.kind, f"{last.text} {stripped}", last.level, number=last.number)
         else:
             if item:
                 yield from flush()
@@ -756,9 +759,17 @@ def _spans(
     return out
 
 
-def _plain(text: str) -> str:
-    """Inline Markdown without its marks (what a reader sees)."""
-    return "".join(span.text for span in _spans(text)).replace("\n", " ")
+def _plain(text: str, *, addresses: bool = False) -> str:
+    """Inline Markdown without its marks (what a reader sees).
+
+    With `addresses`, a link also shows " (address)" after its words, as the PDF prints it.
+    """
+    parts = []
+    for span in _spans(text):
+        parts.append(span.text)
+        if addresses and span.url and span.text != span.url and _SAFE_URL.match(span.url):
+            parts.append(f" ({span.url})")
+    return "".join(parts).replace("\n", " ")
 
 
 def _breakable(text: str) -> str:
@@ -872,18 +883,18 @@ class _WordLists:
             return self.doc.add_paragraph(style=f"List Bullet{suffix}")
         para = self.doc.add_paragraph(style=f"List Number{suffix}")
         if depth not in self.numbers:
-            self.numbers[depth] = self._restart(para.style)
+            self.numbers[depth] = self._restart(para.style, block.number)
         num_pr = para._p.get_or_add_pPr().get_or_add_numPr()
         num_pr.get_or_add_ilvl().val = 0
         num_pr.get_or_add_numId().val = self.numbers[depth]
         return para
 
-    def _restart(self, style: Any) -> int:
+    def _restart(self, style: Any, start: int) -> int:
         numbering = self.doc.part.numbering_part.element
         style_num = style.element.pPr.numPr.numId.val
         abstract = numbering.num_having_numId(style_num).abstractNumId.val
         num = numbering.add_num(abstract)
-        num.add_lvlOverride(ilvl=0).add_startOverride(1)
+        num.add_lvlOverride(ilvl=0).add_startOverride(start)
         return int(num.numId)
 
 
@@ -1025,7 +1036,7 @@ def markdown_to_pdf(markdown: str, path: Path, title: str) -> Path:
                     replaced += missing
                     marked.append(safe)
                 cells.append(marked)
-            plain = [[_plain(text) for text in row] for row in block.rows]
+            plain = [[_plain(text, addresses=True) for text in row] for row in block.rows]
             grid, _ = _pdf_grid(
                 cells[0], cells[1:], font, styles, doc.width, cells_are_markup=True, measure=plain
             )
@@ -1047,7 +1058,7 @@ def markdown_to_pdf(markdown: str, path: Path, title: str) -> Path:
                 numbers.pop(block.level, None)
                 story.append(Paragraph(safe, indent[block.level], bulletText="•"))
             else:
-                numbers[block.level] = numbers.get(block.level, 0) + 1
+                numbers[block.level] = numbers.get(block.level, block.number - 1) + 1
                 label = f"{numbers[block.level]}."
                 story.append(Paragraph(safe, indent[block.level], bulletText=label))
         elif block.kind == "quote":

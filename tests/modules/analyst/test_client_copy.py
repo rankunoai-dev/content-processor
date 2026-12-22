@@ -10,7 +10,8 @@ from src.modules.analyst.client_copy import client_copy, client_text
 from src.modules.analyst.models import RunRecord, Verification
 from src.modules.analyst.playground import EvidenceLedger, LedgerEntry
 from src.modules.analyst.runs import RunStore
-from src.modules.analyst.verify import readable_version, sources_section
+from src.modules.analyst.verify import UNRECORDED_SOURCE, readable_version, sources_section
+from src.modules.reports.writers import _spans
 
 _ADDRESS = re.compile(r"https?://\S+")
 _LEAKS = re.compile(
@@ -149,3 +150,57 @@ def test_client_text_reads_the_run_and_its_ledger(tmp_path: Path) -> None:
     assert text is not None and "The report leads [1]." in text and not leaks(text)
     pack = record.model_copy(update={"files": {"context_pack": "deliverable.md"}})
     assert client_text(runs, pack) == stored(), "a context pack is not a client deliverable"
+
+
+def test_a_list_of_codes_in_one_bracket_becomes_numbers() -> None:
+    text = "Both [fact:page-2736e96a7a1c, chunk:c-1a2b3c4d5e6f]; two [fact:page-2736e96a7a1c; "
+    text += "fact:issue-9f8e7d6c5b4a].\n"
+    out = client_copy(text, ledger().entries)
+    assert "Both [1]; two [1, 2]." in out
+    assert UNRECORDED_SOURCE not in out and not leaks(out)
+
+
+def test_ordinary_text_and_code_are_left_as_written() -> None:
+    text = (
+        "The page /news/launch-20250101 has no H1. Call tel:18005551234 about sku-12345678 "
+        "and report-20240115. Add an .htaccess rule; the site uses .NET; call `init()`.\n\n"
+        '- [ ] task\n\n```json\n{"sameAs": [], "id": "run-098e7f3814e4"}\n```\n'
+    )
+    assert client_copy(text) == text
+
+
+def test_titles_and_addresses_that_hold_brackets_keep_their_link() -> None:
+    led = ledger()
+    entry = led.entries["fact:page-2736e96a7a1c"]
+    entry.title, entry.url = "[2026] Buyer guide", "https://en.wikipedia.org/wiki/Bond_(finance)"
+    out = client_copy("Claim [fact:page-2736e96a7a1c].\n", led.entries)
+    line = next(x for x in out.splitlines() if x.startswith("1. "))
+    spans = _spans(line.removeprefix("1. "))
+    assert "".join(s.text for s in spans).startswith("[2026] Buyer guide")
+    assert {s.url for s in spans} == {"https://en.wikipedia.org/wiki/Bond_%28finance%29"}
+
+
+def test_a_numbered_desktop_answer_goes_on_from_its_own_numbers() -> None:
+    led = ledger()
+    check = Verification(references=1, resolved=1, quotes_checked=0, passed=True)
+    draft = "Claim [fact:page-2736e96a7a1c]. Heading count `fact:issue-9f8e7d6c5b4a`.\n"
+    first = "Claim [fact:page-2736e96a7a1c].\n"
+    numbered = readable_version(first, led).rstrip()
+    saved = numbered.replace("Claim [1].", draft.strip().replace("[fact:page-2736e96a7a1c]", "[1]"))
+    saved += "\n" + sources_section(draft, led, check)
+    out = client_copy(saved, led.entries)
+    assert "Claim [1]. Heading count [2]." in out
+    assert out.count("Sources") == 1 and "\n2. More than one main heading" in out
+    assert not leaks(out)
+
+
+def test_an_old_unknown_source_line_is_reworded_not_renumbered() -> None:
+    saved = (
+        "Claim [1]. Other [2].\n\n**Sources**\n\n"
+        "1. [Analyst report (example.com)](https://example.com/report)\n"
+        "2. unknown source (chunk:invented-1)\n"
+    )
+    out = client_copy(saved)
+    assert "Claim [1]. Other [2]." in out
+    assert f"2. {UNRECORDED_SOURCE}" in out and "\n1. " in out and out.count("\n1. ") == 1
+    assert not leaks(out)
