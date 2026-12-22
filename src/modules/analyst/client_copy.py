@@ -41,6 +41,8 @@ _CODE_LIST = re.compile(rf"\[\s*((?>{_CODE})(?:\s*[,;]\s*(?>{_CODE}))+)\s*\]")
 _TICKED = re.compile(rf"`\[?((?>{_CODE}))\]?`")
 # Atomic, so a code followed by "]" is skipped whole, never cut short at a "-" inside it.
 _BARE = re.compile(rf"(?<![\[\w:`/])((?>{_CODE}))(?![\]\w])")
+_MIXED = re.compile(rf"\[([^\[\]\n]*?(?>{_CODE})[^\[\]\n]*)\]")
+_NUMBERS_ONLY = re.compile(r"^\d+(?:\s*,\s*\d+)*$")
 _OLD_UNKNOWN = re.compile(rf"unknown source \({_CODE}\)")
 _SOURCES_LIST = re.compile(
     r"\n\*\*Sources\*\*[ \t]*\n(?:[ \t]*\n)*(?P<items>(?:\d+\.[^\n]*(?:\n|$))+)\s*$"
@@ -123,7 +125,21 @@ def _codes_as_refs(text: str) -> str:
         lambda m: "".join(f"[{c.strip()}]" for c in re.split(r"[,;]", m.group(1))), text
     )
     text = _TICKED.sub(r"[\1]", text)
-    return _BARE.sub(_bracketed, text)
+    text = _BARE.sub(_bracketed, text)
+    return _MIXED.sub(_unmixed, text)
+
+
+def _unmixed(match: re.Match[str]) -> str:
+    """`[see fact:a]` -> `see [fact:a]`; `[1, fact:a]` -> `[1] [fact:a]`. Bare `[code]` stays."""
+    inner = match.group(1)
+    codes = re.findall(rf"(?>{_CODE})", inner)
+    if inner.strip() in codes:
+        return match.group(0)
+    rest = re.sub(rf"(?>{_CODE})", "", inner)
+    rest = re.sub(r"\s*[,;]\s*(?=[,;]|$)|^\s*[,;]\s*", "", rest).strip(" ,;")
+    words = f"[{rest}]" if _NUMBERS_ONLY.match(rest) else rest
+    refs = "".join(f"[{c.rstrip('.:-')}]" for c in codes)
+    return f"{words} {refs}" if words else refs
 
 
 def _scrub(text: str) -> str:
@@ -144,6 +160,8 @@ def client_copy(text: str, ledger: Mapping[str, LedgerEntry] | None = None) -> s
     known.entries.update(ledger or {})
     body = _OLD_UNKNOWN.sub(UNRECORDED_SOURCE, body).rstrip() + "\n"
     listed = _SOURCES_LIST.search(body)
+    if listed and re.search(_CODE, listed.group("items")):
+        listed = None  # a list the model wrote with codes: its codes are numbered too
     main = body[: listed.start()] if listed else body
     items = listed.group("items").rstrip() if listed else ""
     numbers = [int(n) for n in _ITEM_NUMBER.findall(items)]

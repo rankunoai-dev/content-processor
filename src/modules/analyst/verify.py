@@ -143,7 +143,15 @@ def sources_section(text: str, ledger: EvidenceLedger, check: Verification) -> s
 
 
 _REF_RUN = re.compile(r"(?:[ \t]*\[(?:chunk|fact):[A-Za-z0-9_.:\-]+\])+")
-_KIND_PREFIX = re.compile(r"^[a-z0-9_ ]{2,48}:\s+")
+_ISSUE_CODE = re.compile(r"^[a-z0-9_ ]{2,48}:\s+")
+_FIXED_PREFIX: Final = {
+    "change": "changed: ",
+    "theme": "theme: ",
+    "demand": "demand: ",
+    "competitor": "suggested competitor: ",
+}
+PAGE_KINDS: Final = frozenset({"chunk", "page", "live_page", "new-page"})
+"""Entries that stand for a page itself: citations of one address share a number."""
 _LEADING_MARKS = re.compile(r"^[\s•·*\-–—>]+")
 _SEARCH = re.compile(r'^search\s+"([^"]+)"')
 
@@ -163,15 +171,18 @@ def _source_name(entry: LedgerEntry | None, ref: str) -> str:
         title = f'Search results for "{query.group(1)}"'
     elif entry.kind == "pair":
         title = "Pages compared: " + " and ".join(p.strip() for p in entry.title.split(" ~ "))
+    elif entry.kind == "issue":
+        title = _ISSUE_CODE.sub("", entry.title).strip() or entry.kind
     else:
-        title = _KIND_PREFIX.sub("", entry.title).strip() or entry.kind
+        title = entry.title.removeprefix(_FIXED_PREFIX.get(entry.kind, "")).strip() or entry.kind
     return f"{title} ({entry.website})" if entry.website else title
 
 
 def readable_version(text: str, ledger: EvidenceLedger, *, first: int = 1) -> str:
     """The deliverable for people: citation codes become numbers, with a Sources list.
 
-    Passages of the same page share one number; neighbouring citations merge into
+    Citations of the same page (passages, page facts) share one number; any other finding
+    keeps its own, even when it names a page; neighbouring citations merge into
     one bracket ("[1, 2]"). Numbers follow the order of first citation, from `first`.
     Titles and addresses are escaped, so a "]" in a title or a ")" in an address keeps
     the link whole.
@@ -181,7 +192,8 @@ def readable_version(text: str, ledger: EvidenceLedger, *, first: int = 1) -> st
 
     def number(ref: str) -> int:
         entry = ledger.entries.get(ref)
-        key = (entry.url or ref) if entry is not None else ref
+        page = entry is not None and entry.url and entry.kind in PAGE_KINDS
+        key = entry.url if page and entry is not None and entry.url else ref
         if key not in numbers:
             numbers[key] = len(numbers) + first
             sources.append((numbers[key], _source_name(entry, ref), entry.url if entry else None))

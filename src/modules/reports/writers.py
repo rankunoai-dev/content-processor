@@ -556,9 +556,10 @@ def _write_pdf(report: Report, path: Path) -> Path:
 # code) and inline spans (bold, italic, strike, code, links, bare addresses, backslash
 # escapes). Word gets real hyperlinks, tables sized by their content with a shaded header
 # row repeated on every page, and lists whose numbering restarts for each list. PDF gets
-# the same spans as reportlab markup; its links also print their address.
+# the same spans as reportlab markup; its links also print their address. `__` makes bold
+# only around several words, so names such as __init__ or card__title stay as written.
 
-_HEADING = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
+_HEADING = re.compile(r"^(#{1,6})\s+(.*?)(?:\s+#+)?\s*$")
 _BULLET = re.compile(r"^(?P<indent>\s*)[-*+]\s+(?P<text>.*)$")
 _NUMBERED = re.compile(r"^(?P<indent>\s*)(?P<number>\d{1,6})[.)]\s+(?P<text>.*)$")
 _RULE = re.compile(r"^\s*\|?\s*:?-{2,}")
@@ -571,7 +572,8 @@ _TOKEN = re.compile(
   | <(?P<auto>https?://[^>\s]+)>
   | (?P<bare>https?://[^\s<>()\[\]|]+[^\s<>()\[\]|.,;:!?'"])
   | \*\*\*(?P<both>[^*\n]+?)\*\*\*
-  | (?P<strong>\*\*|__)(?P<strong_text>.+?)(?P=strong)(?![*_])
+  | \*\*(?P<strong_text>.+?)\*\*(?![*_])
+  | (?<![\w\\])__(?P<strong_u>[^\s_][^\n]*?\s[^\n]*?[^\s_])__(?!\w)
   | (?<![\w*\\])\*(?P<em>[^*\s](?:[^*\n]*?[^*\s])?)\*(?![\w*])
   | (?<![\w_\\])_(?P<em_u>[^_\s](?:[^_\n]*?[^_\s])?)_(?![\w_])
   | ~~(?P<strike>.+?)~~
@@ -580,9 +582,6 @@ _TOKEN = re.compile(
     re.VERBOSE,
 )
 _SAFE_URL = re.compile(r"^(?:https?://|mailto:)", re.IGNORECASE)
-_LONG_TOKEN: Final = 25
-_BREAK_AFTER: Final = "/-_.?&=:"
-_ZERO_WIDTH_SPACE: Final = "\u200b"
 _MD_WIDE: Final = 5
 """A Markdown table with more columns than this turns the page landscape."""
 _LIST_LEVELS: Final = 3
@@ -747,8 +746,8 @@ def _spans(
             out.append(_Span(address, bold, italic, False, strike, address))
         elif m.group("both") is not None:
             out += _spans(m.group("both"), bold=True, italic=True, strike=strike, url=url)
-        elif m.group("strong_text") is not None:
-            out += _spans(m.group("strong_text"), bold=True, italic=italic, strike=strike, url=url)
+        elif (strong := m.group("strong_text") or m.group("strong_u")) is not None:
+            out += _spans(strong, bold=True, italic=italic, strike=strike, url=url)
         elif (emphasis := m.group("em") or m.group("em_u")) is not None:
             out += _spans(emphasis, bold=bold, italic=True, strike=strike, url=url)
         elif m.group("strike") is not None:
@@ -764,26 +763,32 @@ def _plain(text: str, *, addresses: bool = False) -> str:
 
     With `addresses`, a link also shows " (address)" after its words, as the PDF prints it.
     """
+    spans = _spans(text)
     parts = []
-    for span in _spans(text):
+    for span, address in zip(spans, _link_ends(spans), strict=True):
         parts.append(span.text)
-        if addresses and span.url and span.text != span.url and _SAFE_URL.match(span.url):
-            parts.append(f" ({span.url})")
+        if addresses and address:
+            parts.append(f" ({address})")
     return "".join(parts).replace("\n", " ")
 
 
-def _breakable(text: str) -> str:
-    """Long unbroken tokens (addresses, ids) get invisible break points, so cells can wrap."""
+def _link_ends(spans: Sequence[_Span]) -> list[str]:
+    """For each span, the address to print after it (or "").
 
-    def token(word: str) -> str:
-        if len(word) <= _LONG_TOKEN:
-            return word
-        return "".join(
-            ch + _ZERO_WIDTH_SPACE if ch in _BREAK_AFTER and n < len(word) - 1 else ch
-            for n, ch in enumerate(word)
-        )
-
-    return re.sub(r"\S+", lambda m: token(m.group(0)), text)
+    Only after the last span of a link, and only when the link's words are not the address.
+    """
+    ends: list[str] = []
+    for i, span in enumerate(spans):
+        last = i + 1 == len(spans) or spans[i + 1].url != span.url
+        if not (span.url and last and _SAFE_URL.match(span.url)):
+            ends.append("")
+            continue
+        start = i
+        while start and spans[start - 1].url == span.url:
+            start -= 1
+        words = "".join(s.text for s in spans[start : i + 1])
+        ends.append("" if words == span.url else span.url)
+    return ends
 
 
 def _wide_markdown(markdown: str) -> bool:
@@ -842,10 +847,13 @@ def _word_hyperlink(para: Any, span: _Span, text: str, size: Any) -> None:
     para._p.append(link)
 
 
-def _word_runs(para: Any, text: str, *, size: Any = None, wrap: bool = False) -> None:
-    """Inline Markdown into a Word paragraph."""
+def _word_runs(para: Any, text: str, *, size: Any = None) -> None:
+    """Inline Markdown into a Word paragraph; text is written as it is, with no hidden marks.
+
+    Long addresses wrap at the cell edge, since table columns have fixed widths.
+    """
     for span in _spans(text):
-        shown = _breakable(span.text) if wrap else span.text
+        shown = span.text
         if span.url and _SAFE_URL.match(span.url):
             _word_hyperlink(para, span, shown, size)
             continue
@@ -920,7 +928,7 @@ def _md_table(doc: Any, rows: Sequence[Sequence[str]]) -> None:
             cell.width = width
             para = cell.paragraphs[0]
             para.paragraph_format.space_after = Pt(0)
-            _word_runs(para, text, size=Pt(9), wrap=True)
+            _word_runs(para, text, size=Pt(9))
             if i == 0:
                 _shade(cell._tc.get_or_add_tcPr(), _HEADER_FILL)
                 for run in para.runs:
@@ -980,7 +988,8 @@ def _pdf_inline(text: str, font: _PdfFont) -> tuple[str, int]:
     """
     out: list[str] = []
     replaced = 0
-    for span in _spans(text):
+    spans = _spans(text)
+    for span, address_after in zip(spans, _link_ends(spans), strict=True):
         safe, missing = _pdf_text(span.text, font)
         replaced += missing
         if span.code:
@@ -988,8 +997,8 @@ def _pdf_inline(text: str, font: _PdfFont) -> tuple[str, int]:
         if span.url and _SAFE_URL.match(span.url):
             href = escape(span.url, {'"': "&quot;"})
             safe = f'<link href="{href}" color="#{_LINK_COLOUR}">{safe}</link>'
-            if span.text != span.url:
-                address, missing = _pdf_text(span.url, font)
+            if address_after:
+                address, missing = _pdf_text(address_after, font)
                 replaced += missing
                 safe += f" ({address})"
         if span.strike:

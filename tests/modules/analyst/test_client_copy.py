@@ -204,3 +204,44 @@ def test_an_old_unknown_source_line_is_reworded_not_renumbered() -> None:
     assert "Claim [1]. Other [2]." in out
     assert f"2. {UNRECORDED_SOURCE}" in out and "\n1. " in out and out.count("\n1. ") == 1
     assert not leaks(out)
+
+
+def test_different_findings_on_one_page_keep_their_own_numbers() -> None:
+    led = ledger()
+    url = "https://example.com/a"
+    for ref, kind, title in (
+        ("fact:pair-aaaaaaaaaaa1", "pair", "https://example.com/a ~ https://example.com/b"),
+        ("fact:pair-aaaaaaaaaaa2", "pair", "https://example.com/a ~ https://example.com/c"),
+        ("fact:ranking-aaaaaaaaaaa3", "ranking", "savings rates 2026: #3 (5400/month)"),
+        ("fact:ranking-aaaaaaaaaaa4", "ranking", "best savings: #12 (900/month)"),
+    ):
+        led.entries[ref] = LedgerEntry(
+            ref=ref, kind=kind, website="example.com", url=url, title=title
+        )
+    text = (
+        "A and B [fact:pair-aaaaaaaaaaa1]. A and C [fact:pair-aaaaaaaaaaa2]. "
+        "Ranks [fact:ranking-aaaaaaaaaaa3] and [fact:ranking-aaaaaaaaaaa4].\n"
+    )
+    out = client_copy(text, led.entries)
+    assert "A and B [1]. A and C [2]. Ranks [3] and [4]." in out
+    assert "Pages compared: https://example.com/a and https://example.com/c" in out
+    assert "savings rates 2026: #3 (5400/month)" in out and "best savings: #12" in out
+
+
+def test_codes_in_a_bracket_with_other_words_still_become_numbers() -> None:
+    led = ledger().entries
+    out = client_copy(
+        "One [see fact:page-2736e96a7a1c]. Two [1, fact:issue-9f8e7d6c5b4a]. "
+        "Three [fact:search-0a1b2c3d4e5f, 1].\n",
+        led,
+    )
+    assert "One see [1]." in out and "Two [1] [2]." in out and "Three [1] [3]." in out
+    assert not leaks(out)
+
+
+def test_a_sources_list_the_model_wrote_with_codes_is_numbered_too() -> None:
+    text = "Claim [fact:page-2736e96a7a1c].\n\n**Sources**\n\n"
+    text += "1. Analyst report [fact:page-2736e96a7a1c]\n"
+    out = client_copy(text, ledger().entries)
+    assert "Claim [1]." in out and "1. Analyst report [1]" in out
+    assert not leaks(out)

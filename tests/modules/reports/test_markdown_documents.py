@@ -3,16 +3,19 @@
 from __future__ import annotations
 
 from pathlib import Path
+from typing import Any
 
 import pytest
 from docx import Document
 from docx.enum.section import WD_ORIENT
 from docx.oxml.ns import qn
 
+from src.modules.reports import writers
 from src.modules.reports.writers import (
-    _breakable,
     _cells,
+    _column_widths,
     _markdown_blocks,
+    _plain,
     _spans,
     markdown_to_docx,
     markdown_to_pdf,
@@ -89,17 +92,11 @@ def test_lists_nest_by_indentation_and_continue_on_indented_lines() -> None:
     ]
 
 
-def test_long_tokens_get_break_points() -> None:
-    assert _breakable("short") == "short"
-    broken = _breakable("https://example.com/a-very-long-address")
-    assert broken.replace("\u200b", "") == "https://example.com/a-very-long-address"
-    assert broken.count("\u200b") > 3
-
-
 def test_word_document_is_client_ready(tmp_path: Path) -> None:
     path = markdown_to_docx(SAMPLE, tmp_path / "brief", "Briefing")
     doc = Document(str(path))
-    text = _doc_text(path.read_bytes()).replace("\u200b", "")
+    text = _doc_text(path.read_bytes())
+    assert "\u200b" not in text, "no hidden characters a client would copy with an address"
     for raw in ("**", "`", "~~", "\\|", "](", "_under_"):
         assert raw not in text, raw
     assert "Briefing with bold title" in text and "*not italic*" in text
@@ -191,12 +188,61 @@ def test_links_keep_escaped_brackets_and_parentheses_in_the_address() -> None:
     ]
 
 
-def test_pdf_sizes_a_link_column_by_the_address_it_prints(tmp_path: Path) -> None:
+def test_pdf_sizes_a_link_column_by_the_address_it_prints(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
     pytest.importorskip("reportlab")
     address = "https://example.com/" + "/".join(["segment-of-a-long-path"] * 11)
     assert len(address) > 250
     words = "A long sentence about the finding that fills the column. " * 6
-    rows = "| Finding | Detail | Notes | Link |\n|---|---|---|---|\n"
-    rows += f"| {words} | {words} | {words} | [Page]({address}) |\n" * 3
-    pdf = markdown_to_pdf(rows, tmp_path / "links", "Links")
-    assert pdf.exists() and pdf.stat().st_size > 0
+    table = "| Finding | Detail | Notes | Link |\n|---|---|---|---|\n"
+    table += f"| {words} | {words} | {words} | [Page]({address}) |\n" * 3
+    seen: list[Any] = []
+    grid = writers._pdf_grid
+
+    def spy(*args: Any, **kwargs: Any) -> Any:
+        seen.append(kwargs["measure"])
+        return grid(*args, **kwargs)
+
+    monkeypatch.setattr(writers, "_pdf_grid", spy)
+    pdf = markdown_to_pdf(table, tmp_path / "links", "Links")
+    assert pdf.exists() and len(seen) == 1
+    measured = seen[0]
+    assert measured[1][3] == f"Page ({address})", "the width counts the printed address"
+    words_only = [[_plain(c) for c in row] for row in measured]
+    words_only[0] = measured[0]
+    for row in words_only[1:]:
+        row[3] = "Page"
+    with_address = _column_widths(measured[0], measured[1:], 500.0)
+    without = _column_widths(words_only[0], words_only[1:], 500.0)
+    assert with_address[3] > without[3]
+
+
+def test_a_link_prints_its_address_once_whatever_its_marks() -> None:
+    url = "https://example.com/guide"
+    assert _plain(f"[\\[2026\\] Buyer guide]({url})", addresses=True) == (
+        f"[2026] Buyer guide ({url})"
+    )
+    assert _plain(f"[**Buyer** guide]({url}) and [{url}]({url})", addresses=True) == (
+        f"Buyer guide ({url}) and {url}"
+    )
+
+
+def test_pdf_link_address_appears_once(tmp_path: Path) -> None:
+    pytest.importorskip("reportlab")
+    url = "https://example.com/guide"
+    pdf = markdown_to_pdf(f"1. [\\[2026\\] **Buyer** guide]({url})\n", tmp_path / "s", "S")
+    text = "\n".join(_pdf_pages(pdf.read_bytes()))
+    if text.strip():
+        assert text.count(url) == 1 and "[2026] Buyer guide" in text
+
+
+def test_headings_keep_a_closing_hash_that_is_part_of_a_word() -> None:
+    blocks = list(_markdown_blocks("## Learn C#\n### Hire F# developers in C#\n## Closed ##\n"))
+    assert [b.text for b in blocks] == ["Learn C#", "Hire F# developers in C#", "Closed"]
+
+
+def test_double_underscores_inside_words_are_left_alone() -> None:
+    for text in ("card__title and card__body", "the __utma and __utmz cookies", "__init__."):
+        assert _plain(text) == text, text
+    assert _spans_of("a __bold words__ here")[1] == ("bold words", True, False, False, "")
