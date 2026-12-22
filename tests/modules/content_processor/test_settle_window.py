@@ -25,16 +25,12 @@ class _Clock:
 
     def __init__(self) -> None:
         self.ms = 0
-        self.sleeps = 0
-        self.slow_sleeps: dict[int, int] = {}
-        """Number of a sleep (from 0) -> how long it really took, in ms."""
 
     def perf_counter(self) -> float:
         return self.ms / 1000
 
     async def sleep(self, seconds: float) -> None:
-        self.ms += self.slow_sleeps.get(self.sleeps, round(seconds * 1000))
-        self.sleeps += 1
+        self.ms += round(seconds * 1000)
 
 
 class _Page:
