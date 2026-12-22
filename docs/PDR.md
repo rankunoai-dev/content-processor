@@ -106,7 +106,7 @@ flowchart LR
 * **Read access:** Once team accounts exist, or when the server listens beyond its own machine, every `/api/` route needs sign-in and reading needs at least the viewer role (`src/modules/accounts/access.py`, `deploy/README.md`). With no account at all, reads are open and the server must stay on this machine.
 * **Write & admin access:** Access is by role (viewer, reviewer, editor, admin), not per project: any signed-in editor can change any project. Without accounts, project changes need the project unlock password. A server listening beyond localhost with no accounts file fails closed with HTTP `503` on `/api/` routes.
 * **Network & SSRF safety:** Strict host/origin allowlists (`CP_ALLOWED_HOSTS`, `CP_ALLOWED_ORIGINS`), SSRF filtering (blocking metadata/private/CGNAT/rebinding IPs), and read-only GET-only browser exploration (cookie banners rejected, forms never submitted).
-* **Secrets:** Encrypted credentials vault via `cryptography`. Confidential projects (`confidential=True`) are meant to be kept out of MCP/Claude Desktop and shared cross-project caches; the audit of 22 December 2026 found gaps in this rule that are still being fixed, so do not rely on it yet.
+* **Secrets:** Encrypted credentials vault via `cryptography`. Confidential projects (`confidential=True`) are meant to be kept out of MCP/Claude Desktop and shared cross-project caches. Confidential-project handling is under review; ask the owner before relying on it.
 
 ---
 
@@ -141,7 +141,7 @@ flowchart LR
 * **No per-project access:** every signed-in account sees every project; needed before more people get accounts.
 * **Repository visibility & history:** Team guardrails memory notes the repository was public with evaluation workbooks (`docs/eval/`) and that git-history secret scanning (`gitleaks`) is still pending owner approval.
 * **Open audit items from Dec 2026 (`docs/LANE_LOG.md`):** FAQ accordions in Content Auditor, two conflicting meta-description length rules, slow GEP `/links` endpoint, offering-catalog noise, all-pair exact duplicates, and news flag in the semantic verdict.
-* **Audit of 22 December 2026:** a whole-codebase bug audit found open problems in access control, paid-API handling, report accuracy and memory use on large sites; fixes are in progress in that order.
+* **Audit of 22 December 2026:** a whole-codebase bug audit was run; its fixes are in progress in the order the owner set (`docs/LANE_LOG.md`).
 * **Container memory ceiling:** PDF/OCR-heavy scrapes can reach 2.5 GB peak; 1–2 GB containers risk OOM unless batch sizes are lowered or upgraded to 4 GB.
 
 ---
