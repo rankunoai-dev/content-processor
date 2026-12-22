@@ -422,6 +422,9 @@ function RunDrawer({
           const active = CARD_ACTIVE.has(record.status);
           const eta = events.find((e) => e.type === 'eta');
           const shown = version ?? record.version;
+          // Downloads follow the version on screen (the latest when none is picked).
+          const resultUrl = (format: 'md' | 'xlsx' | 'docx' | 'pdf') =>
+            exportsApi.cardResultUrl(project.project_id, record.run_id, format, version ?? undefined);
           return (
             <Space direction="vertical" size={16} style={{ width: '100%' }}>
               {isDesktop ? <Alert type="info" showIcon message={ANALYST.viewer.desktopHelp} /> : null}
@@ -541,30 +544,28 @@ function RunDrawer({
                         icon={<DownloadOutlined />}
                         {...(isPack
                           ? { onClick: () => download(`${fileStem(record)}.md`, text) }
-                          : {
-                              href: exportsApi.cardResultUrl(project.project_id, record.run_id, 'md'),
-                            })}
+                          : { href: resultUrl('md') })}
                       >
                         {ANALYST.viewer.download}
                       </Button>
                       <Button
                         size="small"
                         icon={<FileExcelOutlined />}
-                        href={exportsApi.cardResultUrl(project.project_id, record.run_id, 'xlsx')}
+                        href={resultUrl('xlsx')}
                       >
                         {EXPORTS.excel}
                       </Button>
                       <Button
                         size="small"
                         icon={<FileWordOutlined />}
-                        href={exportsApi.cardResultUrl(project.project_id, record.run_id, 'docx')}
+                        href={resultUrl('docx')}
                       >
                         {EXPORTS.word}
                       </Button>
                       <Button
                         size="small"
                         icon={<FilePdfOutlined />}
-                        href={exportsApi.cardResultUrl(project.project_id, record.run_id, 'pdf')}
+                        href={resultUrl('pdf')}
                       >
                         {EXPORTS.pdf}
                       </Button>

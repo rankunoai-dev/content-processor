@@ -273,3 +273,16 @@ def test_a_line_break_inside_marks_keeps_the_marks() -> None:
     assert _spans_of("**a<br>b**") == [("a\nb", True, False, False, "")]
     assert _spans_of("[a<br>b](https://x.io)") == [("a\nb", False, False, False, "https://x.io")]
     assert _spans_of("`<h1>Foo<br>Bar</h1>`") == [("<h1>Foo<br>Bar</h1>", False, False, True, "")]
+
+
+def test_code_and_links_in_a_word_header_stay_readable(tmp_path: Path) -> None:
+    table = "| `title` | [Page](https://example.com/p) |\n|---|---|\n| a | b |\n"
+    doc = Document(str(markdown_to_docx(table, tmp_path / "head", "Head")))
+    header = doc.tables[0].rows[0]
+    code_run = header.cells[0].paragraphs[0].runs[0]
+    assert code_run.font.name == "Consolas" and code_run._r.rPr.find(qn("w:shd")) is None
+    assert str(code_run.font.color.rgb) == "FFFFFF"
+    link_colour = header.cells[1].paragraphs[0]._p.find(".//" + qn("w:color"))
+    assert link_colour.get(qn("w:val")) == "FFFFFF"
+    body_code = doc.tables[0].rows[1].cells[0].paragraphs[0].runs[0]
+    assert body_code.text == "a"

@@ -32,8 +32,15 @@ export const exportsApi = {
   url: (projectId: string, key: string, format: ExportFormat) =>
     `/api/projects/${enc(projectId)}/exports/${enc(key)}.${format}`,
   allUrl: (projectId: string) => `/api/projects/${enc(projectId)}/exports/all.zip`,
-  cardResultUrl: (projectId: string, runId: string, format: 'md' | 'xlsx' | 'docx' | 'pdf') =>
-    `/api/projects/${enc(projectId)}/analyst/runs/${enc(runId)}/result/result.${format}`,
+  /** A card result as a file; `version` picks the saved version shown on screen. */
+  cardResultUrl: (
+    projectId: string,
+    runId: string,
+    format: 'md' | 'xlsx' | 'docx' | 'pdf',
+    version?: number,
+  ) =>
+    `/api/projects/${enc(projectId)}/analyst/runs/${enc(runId)}/result/result.${format}` +
+    (version === undefined ? '' : `?version=${version}`),
 };
 
 export function useExportCatalog(projectId: string) {

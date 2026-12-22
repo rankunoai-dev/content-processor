@@ -191,6 +191,15 @@ def test_a_saved_answer_becomes_a_run_and_a_second_save_is_a_new_version(
         == 404
     )
     assert (folder / "deliverable.v1.md").exists() and (folder / "deliverable.v2.md").exists()
+    # downloads follow the version on screen; the latest when none is picked
+    result = f"/api/projects/{pid}/analyst/runs/{run_id}/result/result"
+    old_md = client.get(f"{result}.md", params={"version": 1})
+    assert old_md.status_code == 200 and b"A second paragraph" not in old_md.content
+    assert "_v1" in old_md.headers["content-disposition"]
+    old_word = client.get(f"{result}.docx", params={"version": 1})
+    assert old_word.status_code == 200 and "A second paragraph" not in _doc_text(old_word.content)
+    assert b"A second paragraph" in client.get(f"{result}.md").content
+    assert client.get(f"{result}.md", params={"version": 9}).status_code == 404
 
     # another title is another run; a card can be named
     other, is_error = _call(
@@ -369,3 +378,25 @@ def test_over_the_protocol_the_tool_is_not_read_only(themed: World, tmp_path: Pa
     assert all(v is True for n, v in hints.items() if n != "save_deliverable")
     assert body["saved"] is True and body["status"] == "passed"
     assert runner.runs.get(body["run_id"]).title == "Over the wire"
+
+
+def test_several_codes_in_one_bracket_are_saved_with_their_sources(
+    themed: World, tmp_path: Path
+) -> None:
+    app, runner = _app(themed, tmp_path)
+    client = TestClient(app, base_url="http://127.0.0.1")
+    pid = themed.project_id
+    found, is_error = _call(client, "search_knowledge", project_id=pid, query="term life")
+    assert not is_error
+    refs = [p["ref"] for p in found["data"]["passages"][:2]]
+    assert len(refs) == 2
+    text = f"## Findings\n\nBoth pages say so [{refs[0]}, {refs[1]}]. Also `{refs[1]}`.\n"
+    saved, is_error = _call(client, "save_deliverable", project_id=pid, title="Two", markdown=text)
+    assert not is_error and saved["unknown_refs"] == []
+    record = runner.runs.get(saved["run_id"])
+    ledger = json.loads((runner.runs.folder(record.run_id) / "ledger.json").read_text("utf-8"))
+    assert set(refs) <= set(json.dumps(ledger).split('"'))
+    md = client.get(f"/api/projects/{pid}/analyst/runs/{record.run_id}/result/result.md")
+    body = md.content.decode("utf-8")
+    assert "did not record" not in body and "chunk:" not in body and "fact:" not in body
+    assert "Both pages say so [1" in body and body.count("## Sources") == 1

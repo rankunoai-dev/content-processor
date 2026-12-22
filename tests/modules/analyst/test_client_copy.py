@@ -299,3 +299,14 @@ def test_values_that_only_look_like_ids_stay() -> None:
 def test_a_recorded_evidence_hash_is_removed() -> None:
     out = client_copy("Proof (3b4f7174eb28d969e550) holds.\n", ledger().entries)
     assert out == "Proof holds.\n"
+
+
+def test_plain_numbers_keep_the_model_s_list_when_codes_are_mixed_in() -> None:
+    text = (
+        "Claim [1]. Other [fact:issue-9f8e7d6c5b4a].\n\n**Sources**\n\n"
+        "1. Analyst report [fact:page-2736e96a7a1c]\n2. H1 issue [fact:issue-9f8e7d6c5b4a]\n"
+    )
+    out = client_copy(text, ledger().entries)
+    assert "Claim [1]. Other [3]." in out and out.count("## Sources") == 1
+    assert "1. Analyst report ([Analyst report 2026" in out
+    assert "\n3. More than one main heading" in out and not leaks(out)

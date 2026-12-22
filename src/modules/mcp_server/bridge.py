@@ -44,7 +44,12 @@ from src.modules.analyst.playground import EvidenceLedger, LedgerEntry, Playgrou
 from src.modules.analyst.policy import DataPolicy
 from src.modules.analyst.runs import RunStore
 from src.modules.analyst.tools import run_tool
-from src.modules.analyst.verify import readable_version, sources_section, verify_deliverable
+from src.modules.analyst.verify import (
+    normalize_citations,
+    readable_version,
+    sources_section,
+    verify_deliverable,
+)
 from src.modules.content_processor.projects.store import ProjectNotFoundError, ProjectStore
 from src.modules.content_processor.webapi.projects_api import KnowledgeAccess
 from src.modules.mcp_server.catalog import (
@@ -310,6 +315,7 @@ class McpBridge:
         if len(text) > MAX_DELIVERABLE_CHARS:
             return _error(f"text is longer than {MAX_DELIVERABLE_CHARS} characters")
         ledger = self.ledger(project_id)
+        text = normalize_citations(text, ledger.entries)  # as save_deliverable reads it
         result = verify_deliverable(text, ledger)
         payload = {
             "status": "passed" if result.passed else "needs review",
@@ -405,7 +411,9 @@ class McpBridge:
             "saved_at": record.finished_at.isoformat() if record.finished_at else None,
             **check.model_dump(),
             "readable_markdown": readable,
-            "sources_markdown": sources_section(markdown, ledger, check),
+            "sources_markdown": sources_section(
+                normalize_citations(markdown, ledger.entries), ledger, check
+            ),
             "how_to_present": (
                 f"Tell the user in one plain line that the answer is saved in {where} and that "
                 f"the check {status}. Show readable_markdown, never the reference codes."

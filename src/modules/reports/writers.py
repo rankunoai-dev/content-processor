@@ -588,6 +588,7 @@ _LIST_LEVELS: Final = 3
 _HEADER_FILL: Final = "1F4E78"
 _CODE_FILL: Final = "F2F2F2"
 _LINK_COLOUR: Final = "0563C1"
+_HEADER_TEXT: Final = "FFFFFF"
 
 BlockKind = Literal["heading", "bullet", "numbered", "quote", "paragraph", "code", "table"]
 
@@ -823,7 +824,9 @@ def _word_text(run: Any, text: str) -> None:
             run.add_text(part)
 
 
-def _word_hyperlink(para: Any, span: _Span, text: str, size: Any) -> None:
+def _word_hyperlink(
+    para: Any, span: _Span, text: str, size: Any, colour_hex: str = _LINK_COLOUR
+) -> None:
     from docx.opc.constants import RELATIONSHIP_TYPE
     from docx.oxml import OxmlElement
     from docx.oxml.ns import qn
@@ -836,7 +839,7 @@ def _word_hyperlink(para: Any, span: _Span, text: str, size: Any) -> None:
         if on:
             props.append(OxmlElement(tag))
     colour = OxmlElement("w:color")
-    colour.set(qn("w:val"), _LINK_COLOUR)
+    colour.set(qn("w:val"), colour_hex)
     underline = OxmlElement("w:u")
     underline.set(qn("w:val"), "single")
     props.extend([colour, underline])
@@ -853,16 +856,17 @@ def _word_hyperlink(para: Any, span: _Span, text: str, size: Any) -> None:
     para._p.append(link)
 
 
-def _word_runs(para: Any, text: str, *, size: Any = None) -> None:
+def _word_runs(para: Any, text: str, *, size: Any = None, header: bool = False) -> None:
     """Inline Markdown into a Word paragraph; text is written as it is, with no hidden marks.
 
-    Long addresses wrap at the cell edge, since table columns have fixed widths.
+    Long addresses wrap at the cell edge, since table columns have fixed widths. In a
+    `header` cell (white on dark blue) links are white and code gets no grey shading.
     """
     spans = _spans(text)
     for span, target in zip(spans, _link_ends(spans, clickable=False), strict=True):
         shown = span.text + (f" ({target})" if target else "")
         if span.url and _SAFE_URL.match(span.url):
-            _word_hyperlink(para, span, shown, size)
+            _word_hyperlink(para, span, shown, size, _HEADER_TEXT if header else _LINK_COLOUR)
             continue
         run = para.add_run()
         _word_text(run, shown)
@@ -874,7 +878,8 @@ def _word_runs(para: Any, text: str, *, size: Any = None) -> None:
             run.font.size = size
         if span.code:
             run.font.name = "Consolas"
-            _shade(run._r.get_or_add_rPr(), _CODE_FILL)
+            if not header:
+                _shade(run._r.get_or_add_rPr(), _CODE_FILL)
 
 
 class _WordLists:
@@ -935,7 +940,7 @@ def _md_table(doc: Any, rows: Sequence[Sequence[str]]) -> None:
             cell.width = width
             para = cell.paragraphs[0]
             para.paragraph_format.space_after = Pt(0)
-            _word_runs(para, text, size=Pt(9))
+            _word_runs(para, text, size=Pt(9), header=i == 0)
             if i == 0:
                 _shade(cell._tc.get_or_add_tcPr(), _HEADER_FILL)
                 for run in para.runs:

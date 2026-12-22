@@ -228,16 +228,24 @@ def register_analyst_routes(
         )
 
     @app.get("/api/projects/{project_id}/analyst/runs/{run_id}/result/{file_name}")
-    def run_result(project_id: str, run_id: str, file_name: str) -> FileResponse:
+    def run_result(
+        project_id: str, run_id: str, file_name: str, version: int | None = None
+    ) -> FileResponse:
+        """A run's result as a file; `version` picks a saved version (as on screen)."""
         record = run_of(project_id, run_id)
         folder = runner.runs.folder(run_id)
         name = record.files.get("deliverable") or record.files.get("context_pack")
+        if version is not None:
+            found = next((v for v in record.versions if v.version == version), None)
+            if found is None:
+                raise HTTPException(status_code=404, detail="This run has no such version.")
+            name = found.file
         if not name or not (folder / name).exists():
             raise HTTPException(status_code=404, detail="This run has no result to download yet.")
         source = folder / name
         title = run_title(record)  # no run id: the title shows in the PDF footer
         if record.backend == "claude_desktop":
-            stem = f"{file_slug(run_title(record))}_{run_id}_v{record.version}"
+            stem = f"{file_slug(run_title(record))}_{run_id}_v{version or record.version}"
         else:
             stem = f"{record.card_id}_{run_id}_{name.removesuffix('.md')}"
         raw_text = source.read_text(encoding="utf-8")
@@ -257,7 +265,7 @@ def register_analyst_routes(
                 background=BackgroundTask(shutil.rmtree, out, ignore_errors=True),
             )
         clean_text = (
-            client_copy(raw_text, ledger) if record.files.get("deliverable") == name else raw_text
+            raw_text if name == record.files.get("context_pack") else client_copy(raw_text, ledger)
         )
         clean_text += url_appendix(raw_text, problems)
         if file_name == "result.md":

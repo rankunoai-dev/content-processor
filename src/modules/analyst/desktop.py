@@ -25,7 +25,13 @@ from typing import Final
 from src.modules.analyst.models import ActionCard, DeliverableVersion, RunRecord, Verification
 from src.modules.analyst.playground import EvidenceLedger
 from src.modules.analyst.runs import RunStore
-from src.modules.analyst.verify import REF, readable_version, sources_section, verify_deliverable
+from src.modules.analyst.verify import (
+    REF,
+    normalize_citations,
+    readable_version,
+    sources_section,
+    verify_deliverable,
+)
 
 __all__ = [
     "DESKTOP_AUTHOR",
@@ -89,6 +95,9 @@ def save_deliverable(
     if not title:
         msg = "title is required"
         raise ValueError(msg)
+    draft = markdown
+    # `[fact:a, fact:b]`, `fact:a` in backticks or bare count as citations, like `[fact:a]`.
+    markdown = normalize_citations(markdown, ledger.entries)
     check = verify_deliverable(markdown, ledger)
     readable = readable_version(markdown, ledger)
     deliverable = readable.rstrip() + "\n" + sources_section(markdown, ledger, check)
@@ -107,7 +116,7 @@ def save_deliverable(
         file_name = f"deliverable.v{version}.md"
         draft_name = f"draft.v{version}.md"
         (folder / file_name).write_text(deliverable, encoding="utf-8")
-        (folder / draft_name).write_text(markdown, encoding="utf-8")
+        (folder / draft_name).write_text(draft, encoding="utf-8")
         (folder / "ledger.json").write_text(cited.to_json(), encoding="utf-8")
         saved = DeliverableVersion(
             version=version, saved_at=now, passed=check.passed, file=file_name, draft=draft_name

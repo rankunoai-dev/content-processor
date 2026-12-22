@@ -30,19 +30,27 @@ from src.modules.analyst.desktop import deliverable_text
 from src.modules.analyst.models import RunRecord
 from src.modules.analyst.playground import EvidenceLedger, LedgerEntry
 from src.modules.analyst.runs import RunStore
-from src.modules.analyst.verify import REF, UNRECORDED_SOURCE, readable_version
+from src.modules.analyst.verify import (
+    CODE_PATTERN as _CODE,
+)
+from src.modules.analyst.verify import (
+    FACT_KINDS as _KINDS,
+)
+from src.modules.analyst.verify import (
+    HEX12 as _HEX12,
+)
+from src.modules.analyst.verify import (
+    REF,
+    UNRECORDED_SOURCE,
+    normalize_citations,
+    readable_version,
+)
 
 __all__ = ["client_copy", "client_text"]
 
-_CODE: Final = r"(?:fact|chunk):[A-Za-z0-9_.:\-]+"
 _VERIFICATION = re.compile(r"\n(?:-{3,}[ \t]*\n\s*)?## Verification \(by code\)[ \t]*\n")
 _INTERNAL_SOURCES = re.compile(r"\n(?:-{3,}[ \t]*\n\s*)?## Sources[ \t]*\n\s*\| Ref \|")
-_CODE_LIST = re.compile(rf"\[\s*((?>{_CODE})(?:\s*[,;]\s*(?>{_CODE}))+)\s*\]")
-_TICKED = re.compile(rf"`\[?((?>{_CODE})(?:\s*[,;]\s*(?>{_CODE}))*)\]?`")
-# Atomic, so a code followed by "]" is skipped whole, never cut short at a "-" inside it.
-_BARE = re.compile(rf"(?<![\[\w:`/])((?>{_CODE}))(?![\]\w])")
-_MIXED = re.compile(rf"\[([^\[\]\n]*?(?>{_CODE})[^\[\]\n]*)\]")
-_NUMBERS_ONLY = re.compile(r"^\d+(?:\s*,\s*\d+)*$")
+_PLAIN_NUMBERS = re.compile(r"\[\d+(?:\s*,\s*\d+)*\]")
 _OLD_UNKNOWN = re.compile(rf"unknown source \({_CODE}\)")
 _SOURCES_LIST = re.compile(
     r"\n\*\*Sources\*\*[ \t]*\n(?:[ \t]*\n)*(?P<items>(?:\d+\.[^\n]*(?:\n|$))+)\s*$"
@@ -57,13 +65,6 @@ _GAP_BEFORE_REF = re.compile(r"\([ \t]+(?=\[\d)")
 # a bare hash of 16+ hex characters, removed only when it is a recorded evidence hash. Each
 # hash holds a letter and a digit. Never inside a path or a word, so "/news/launch-20250101",
 # "sku-1a2b3c4d5e6f" and "report-20240115" stay.
-_KINDS: Final = (
-    "alert|analytics|backlinks|change|competitor|core_web_vitals|demand|gap|geo_brief|issue"
-    "|keyword|link_audit|live_page|new-page|offering|page_report|page|pair|project|ranking"
-    "|readiness|run|search|serp|theme|topical_map|topic|website"
-)
-_HEX12: Final = r"(?=[0-9a-f]{0,11}\d)(?=[0-9a-f]{0,11}[a-f])[0-9a-f]{12}"
-_ENGINE_CODE = re.compile(rf"fact:(?:{_KINDS})-{_HEX12}|chunk:chk-[0-9a-f]{{20}}")
 _BARE_HASH = re.compile(r"[0-9a-f]{16,}")
 _ID: Final = (
     rf"(?:(?:{_KINDS})-{_HEX12}"
@@ -73,7 +74,6 @@ _ID: Final = (
 )
 _IDS: Final = rf"{_ID}(?:\s*[,;]\s*{_ID})*"
 _ONE_ID = re.compile(_ID)
-_FENCE = re.compile(r"^[ \t]*(?:```|~~~)[^\n]*\n.*?^[ \t]*(?:```|~~~)[ \t]*$", re.M | re.S)
 _EDGE: Final = r"(?<![\w/.\-:#])"
 _END: Final = r"(?![\w/\-])"
 _LABEL: Final = r"(?:(?i:evidence|run|ref|id)s?\s*:?\s*)?"
@@ -130,56 +130,6 @@ def _table_entries(tail: str) -> dict[str, LedgerEntry]:
     return found
 
 
-def _codes_as_refs(text: str, known: Mapping[str, LedgerEntry]) -> str:
-    """Every citation code as `[code]`: lists split, backticks and bare codes bracketed.
-
-    Outside a bracket only a real code counts (one the run recorded, or of the engine's own
-    shape), so "fact:72%" stays text. Code blocks are left as written.
-    """
-
-    def real(code: str) -> bool:
-        return code in known or bool(_ENGINE_CODE.fullmatch(code))
-
-    def ticked(match: re.Match[str]) -> str:
-        codes = [c.strip().rstrip(".:-") for c in re.split(r"[,;]", match.group(1))]
-        return "".join(f"[{c}]" for c in codes) if all(map(real, codes)) else match.group(0)
-
-    def unmixed(match: re.Match[str]) -> str:
-        inner = match.group(1)
-        codes = [c.rstrip(".:-") for c in re.findall(rf"(?>{_CODE})", inner)]
-        if inner.strip() in codes or not all(map(real, codes)):
-            return match.group(0)
-        rest = re.sub(rf"(?>{_CODE})", "", inner)
-        rest = re.sub(r"\s*[,;]\s*(?=[,;]|$)|^\s*[,;]\s*", "", rest).strip(" ,;")
-        words = f"[{rest}]" if _NUMBERS_ONLY.match(rest) else rest
-        refs = "".join(f"[{c}]" for c in codes)
-        return f"{words} {refs}" if words else refs
-
-    def bare(match: re.Match[str]) -> str:
-        code = match.group(1)
-        core = code.rstrip(".:-")
-        return f"[{core}]{code[len(core) :]}" if real(core) else code
-
-    def convert(part: str) -> str:
-        part = _CODE_LIST.sub(_split_codes, part)
-        part = _TICKED.sub(ticked, part)
-        part = _MIXED.sub(unmixed, part)  # while the bracket is whole, before bare codes
-        return _BARE.sub(bare, part)
-
-    out: list[str] = []
-    pos = 0
-    for fence in _FENCE.finditer(text):
-        out += [convert(text[pos : fence.start()]), fence.group(0)]
-        pos = fence.end()
-    out.append(convert(text[pos:]))
-    return "".join(out)
-
-
-def _split_codes(match: re.Match[str]) -> str:
-    """`fact:a, fact:b` -> `[fact:a][fact:b]`."""
-    return "".join(f"[{c.strip()}]" for c in re.split(r"[,;]", match.group(1)))
-
-
 def _scrub(text: str, hashes: frozenset[str]) -> str:
     """Internal ids out of the text; code blocks, addresses and other code untouched.
 
@@ -214,9 +164,9 @@ def client_copy(text: str, ledger: Mapping[str, LedgerEntry] | None = None) -> s
     listed = _SOURCES_LIST.search(body)
     main = body[: listed.start()] if listed else body
     items = listed.group("items").rstrip() if listed else ""
-    main = _codes_as_refs(main, known.entries)
+    main = normalize_citations(main, known.entries)
     if re.search(_CODE, items):
-        if REF.search(main):
+        if REF.search(main) and not _PLAIN_NUMBERS.search(main):
             items = ""  # a list the model wrote with codes: the generated list replaces it
         else:
             # The text cites by its own numbers: keep its list, codes named in words.

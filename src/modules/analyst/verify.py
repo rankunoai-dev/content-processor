@@ -19,6 +19,7 @@ the deliverable always come from the store, never from the model.
 from __future__ import annotations
 
 import re
+from collections.abc import Mapping
 from typing import Final
 
 from src.modules.analyst.models import Verification
@@ -28,7 +29,11 @@ from src.modules.content_processor.knowledge.assist import quote_in
 __all__ = [
     "MAX_UNCITED",
     "REF",
+    "CODE_PATTERN",
+    "FACT_KINDS",
+    "HEX12",
     "UNRECORDED_SOURCE",
+    "normalize_citations",
     "readable_version",
     "sources_section",
     "verify_deliverable",
@@ -36,6 +41,23 @@ __all__ = [
 
 REF = re.compile(r"\[((?:chunk|fact):[A-Za-z0-9_.:\-]+)\]")
 MAX_UNCITED = 3
+
+# Citation codes as the analyst tools hand them out, and the shapes they take.
+CODE_PATTERN: Final = r"(?:fact|chunk):[A-Za-z0-9_.:\-]+"
+FACT_KINDS: Final = (
+    "alert|analytics|backlinks|change|competitor|core_web_vitals|demand|gap|geo_brief|issue"
+    "|keyword|link_audit|live_page|new-page|offering|page_report|page|pair|project|ranking"
+    "|readiness|run|search|serp|theme|topical_map|topic|website"
+)
+HEX12: Final = r"(?=[0-9a-f]{0,11}\d)(?=[0-9a-f]{0,11}[a-f])[0-9a-f]{12}"
+# Atomic, so a code followed by "]" is skipped whole, never cut short at a "-".
+_CODE_LIST = re.compile(rf"\[\s*((?>{CODE_PATTERN})(?:\s*[,;]\s*(?>{CODE_PATTERN}))+)\s*\]")
+_TICKED = re.compile(rf"`\[?((?>{CODE_PATTERN})(?:\s*[,;]\s*(?>{CODE_PATTERN}))*)\]?`")
+_BARE = re.compile(rf"(?<![\[\w:`/])((?>{CODE_PATTERN}))(?![\]\w])")
+_MIXED = re.compile(rf"\[([^\[\]\n]*?(?>{CODE_PATTERN})[^\[\]\n]*)\]")
+_NUMBERS_ONLY = re.compile(r"^\d+(?:\s*,\s*\d+)*$")
+_ENGINE_CODE = re.compile(rf"fact:(?:{FACT_KINDS})-{HEX12}|chunk:chk-[0-9a-f]{{20}}")
+_FENCE = re.compile(r"^[ \t]*(?:```|~~~)[^\n]*\n.*?^[ \t]*(?:```|~~~)[ \t]*$", re.M | re.S)
 _QUOTED = re.compile(r"[\"“]([^\"“”]{12,600})[\"”][^\[\n]{0,40}\[(chunk:[A-Za-z0-9_.:\-]+)\]")
 _NUMBER = re.compile(r"\d")
 _EXEMPT_SECTIONS = re.compile(
@@ -217,3 +239,56 @@ def readable_version(text: str, ledger: EvidenceLedger, *, first: int = 1) -> st
         else:
             lines.append(f"{n}. {name}")
     return "\n".join(lines) + "\n"
+
+
+def normalize_citations(text: str, known: Mapping[str, LedgerEntry]) -> str:
+    """Every citation code as `[code]`: lists split, backticks and bare codes bracketed.
+
+    Used before a deliverable is checked and saved, and for its client copy, so
+    `[fact:a, fact:b]`, `` `fact:a` `` and a bare `fact:a` count as citations everywhere.
+
+    Outside a bracket only a real code counts (one the run recorded, or of the engine's own
+    shape), so "fact:72%" stays text. Code blocks are left as written.
+    """
+
+    def real(code: str) -> bool:
+        return code in known or bool(_ENGINE_CODE.fullmatch(code))
+
+    def ticked(match: re.Match[str]) -> str:
+        codes = [c.strip().rstrip(".:-") for c in re.split(r"[,;]", match.group(1))]
+        return "".join(f"[{c}]" for c in codes) if all(map(real, codes)) else match.group(0)
+
+    def unmixed(match: re.Match[str]) -> str:
+        inner = match.group(1)
+        codes = [c.rstrip(".:-") for c in re.findall(rf"(?>{CODE_PATTERN})", inner)]
+        if inner.strip() in codes or not all(map(real, codes)):
+            return match.group(0)
+        rest = re.sub(rf"(?>{CODE_PATTERN})", "", inner)
+        rest = re.sub(r"\s*[,;]\s*(?=[,;]|$)|^\s*[,;]\s*", "", rest).strip(" ,;")
+        words = f"[{rest}]" if _NUMBERS_ONLY.match(rest) else rest
+        refs = "".join(f"[{c}]" for c in codes)
+        return f"{words} {refs}" if words else refs
+
+    def bare(match: re.Match[str]) -> str:
+        code = match.group(1)
+        core = code.rstrip(".:-")
+        return f"[{core}]{code[len(core) :]}" if real(core) else code
+
+    def convert(part: str) -> str:
+        part = _CODE_LIST.sub(_split_codes, part)
+        part = _TICKED.sub(ticked, part)
+        part = _MIXED.sub(unmixed, part)  # while the bracket is whole, before bare codes
+        return _BARE.sub(bare, part)
+
+    out: list[str] = []
+    pos = 0
+    for fence in _FENCE.finditer(text):
+        out += [convert(text[pos : fence.start()]), fence.group(0)]
+        pos = fence.end()
+    out.append(convert(text[pos:]))
+    return "".join(out)
+
+
+def _split_codes(match: re.Match[str]) -> str:
+    """`fact:a, fact:b` -> `[fact:a][fact:b]`."""
+    return "".join(f"[{c.strip()}]" for c in re.split(r"[,;]", match.group(1)))
