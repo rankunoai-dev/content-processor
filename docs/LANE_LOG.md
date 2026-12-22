@@ -1589,3 +1589,17 @@ git worktree add ../content-processor-lane4 -b lane/L4-verify
 - **For every lane:** run `git config core.hooksPath .githooks` once per clone (worktrees share it), and merge `origin/main` into every branch made before this change: without `.githooks/` in the folder git checks nothing and says nothing. New data files are refused outside `fixtures/` and `tests/`. `python -m scripts.guard.gate check` runs everything without pushing.
 - **Owner still has to:** merge, import the two rulesets, set `guard.owner`, and choose whether the reviewers also run on GitHub (`docs/TEAM_WORKFLOW.md`, "For the owner").
 - **Open contract requests:** none.
+
+## [2026-12-15] Local Project Definition Report (`docs/PDR.md`)
+
+- **Why (user):** Requested a local copy of the Project Definition Report (PDR) covering business requirements, scope, technical architecture, non-functional requirements, status/risks, and team/glossary.
+- **What landed:** Added `docs/PDR.md` generated from verified repository docs (`docs/ARCHITECTURE.md`, `docs/WORK_BREAKDOWN.md`, `docs/guide/GUIDE.md`, `docs/LANE_LOG.md`, `deploy/README.md`, `Dockerfile`, `pyproject.toml`).
+- **Open contract requests:** none.
+
+## [2026-12-22] Whole-codebase bug audit (read-only, `main` at `99e6523`)
+
+- **Why (user):** "audit the whole app codebase and find all the bugs".
+- **What landed:** no code change. A findings report, kept outside the repository because it describes security problems that are still open (ask the owner for it). 13 slices, nearly every file read in full, about 225 findings, most reproduced with scripts on synthetic data. Not covered: `scripts/guard/`, `.githooks/`, `.github/`, the tests themselves, Postgres, live sites, Docker, paid APIs.
+- **Gate:** ruff, mypy, tsc, eslint clean. Tests: 3 failures from tests reading the machine's real settings (analytics, backlinks, research), 1 consistent timing failure (`test_runner.py::test_documents_are_read_while_a_render_is_still_in_progress`), 1 flaky under load.
+- **Fix order (owner):** access and security before the interns and Railway; then paid-API pulls and stability; then report accuracy; then memory for 20,000-page sites. First fixes are on `fix/pre-launch-security`.
+- **Open contract requests:** none.
