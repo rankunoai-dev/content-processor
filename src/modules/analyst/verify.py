@@ -196,7 +196,9 @@ def readable_version(text: str, ledger: EvidenceLedger, *, first: int = 1) -> st
         key = entry.url if page and entry is not None and entry.url else ref
         if key not in numbers:
             numbers[key] = len(numbers) + first
-            sources.append((numbers[key], _source_name(entry, ref), entry.url if entry else None))
+            # A page pair names both addresses, each a link of its own: no outer link.
+            url = entry.url if entry is not None and entry.kind != "pair" else None
+            sources.append((numbers[key], _source_name(entry, ref), url))
         return numbers[key]
 
     def replace(match: re.Match[str]) -> str:

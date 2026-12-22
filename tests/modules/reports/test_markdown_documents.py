@@ -246,3 +246,24 @@ def test_double_underscores_inside_words_are_left_alone() -> None:
     for text in ("card__title and card__body", "the __utma and __utmz cookies", "__init__."):
         assert _plain(text) == text, text
     assert _spans_of("a __bold words__ here")[1] == ("bold words", True, False, False, "")
+
+
+def test_a_bare_address_keeps_its_brackets() -> None:
+    wiki = "https://en.wikipedia.org/wiki/Bond_(finance)"
+    query = "https://example.com/list?filter[x]=1"
+    assert [(x.text, x.url) for x in _spans(f"- see {wiki}, and {query}.") if x.url] == [
+        (wiki, wiki),
+        (query, query),
+    ]
+    assert [(x.text, x.url) for x in _spans(f"({wiki})") if x.url] == [(wiki, wiki)]
+
+
+def test_a_relative_link_keeps_its_target_in_word_and_pdf(tmp_path: Path) -> None:
+    text = "Add a link to [our pricing page](/pricing) and [the FAQ](#faq).\n"
+    assert _plain(text.strip()) == "Add a link to our pricing page (/pricing) and the FAQ (#faq)."
+    word = _doc_text(markdown_to_docx(text, tmp_path / "rel", "Rel").read_bytes())
+    assert "our pricing page (/pricing)" in word and "the FAQ (#faq)" in word
+    pytest.importorskip("reportlab")
+    pdf = "\n".join(_pdf_pages(markdown_to_pdf(text, tmp_path / "rel", "Rel").read_bytes()))
+    if pdf.strip():
+        assert "our pricing page (/pricing)" in pdf and "(#faq)" in pdf

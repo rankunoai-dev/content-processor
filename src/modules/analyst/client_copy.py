@@ -38,7 +38,7 @@ _CODE: Final = r"(?:fact|chunk):[A-Za-z0-9_.:\-]+"
 _VERIFICATION = re.compile(r"\n(?:-{3,}[ \t]*\n\s*)?## Verification \(by code\)[ \t]*\n")
 _INTERNAL_SOURCES = re.compile(r"\n(?:-{3,}[ \t]*\n\s*)?## Sources[ \t]*\n\s*\| Ref \|")
 _CODE_LIST = re.compile(rf"\[\s*((?>{_CODE})(?:\s*[,;]\s*(?>{_CODE}))+)\s*\]")
-_TICKED = re.compile(rf"`\[?((?>{_CODE}))\]?`")
+_TICKED = re.compile(rf"`\[?((?>{_CODE})(?:\s*[,;]\s*(?>{_CODE}))*)\]?`")
 # Atomic, so a code followed by "]" is skipped whole, never cut short at a "-" inside it.
 _BARE = re.compile(rf"(?<![\[\w:`/])((?>{_CODE}))(?![\]\w])")
 _MIXED = re.compile(rf"\[([^\[\]\n]*?(?>{_CODE})[^\[\]\n]*)\]")
@@ -121,12 +121,15 @@ def _bracketed(match: re.Match[str]) -> str:
 
 def _codes_as_refs(text: str) -> str:
     """Every citation code as `[code]`: lists split, backticks and bare codes bracketed."""
-    text = _CODE_LIST.sub(
-        lambda m: "".join(f"[{c.strip()}]" for c in re.split(r"[,;]", m.group(1))), text
-    )
-    text = _TICKED.sub(r"[\1]", text)
-    text = _BARE.sub(_bracketed, text)
-    return _MIXED.sub(_unmixed, text)
+    text = _CODE_LIST.sub(_split_codes, text)
+    text = _TICKED.sub(_split_codes, text)
+    text = _MIXED.sub(_unmixed, text)  # while the bracket is whole, before bare codes
+    return _BARE.sub(_bracketed, text)
+
+
+def _split_codes(match: re.Match[str]) -> str:
+    """`fact:a, fact:b` -> `[fact:a][fact:b]`."""
+    return "".join(f"[{c.strip()}]" for c in re.split(r"[,;]", match.group(1)))
 
 
 def _unmixed(match: re.Match[str]) -> str:
@@ -160,10 +163,10 @@ def client_copy(text: str, ledger: Mapping[str, LedgerEntry] | None = None) -> s
     known.entries.update(ledger or {})
     body = _OLD_UNKNOWN.sub(UNRECORDED_SOURCE, body).rstrip() + "\n"
     listed = _SOURCES_LIST.search(body)
-    if listed and re.search(_CODE, listed.group("items")):
-        listed = None  # a list the model wrote with codes: its codes are numbered too
     main = body[: listed.start()] if listed else body
     items = listed.group("items").rstrip() if listed else ""
+    if re.search(_CODE, items):
+        items = ""  # a list the model wrote with codes: the numbered list below replaces it
     numbers = [int(n) for n in _ITEM_NUMBER.findall(items)]
     readable = readable_version(
         _codes_as_refs(main).rstrip(), known, first=max(numbers, default=0) + 1

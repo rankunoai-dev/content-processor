@@ -570,7 +570,7 @@ _TOKEN = re.compile(
     (?P<code>`+)(?P<code_text>.+?)(?P=code)
   | \[(?P<link_text>(?:\\.|[^\]\\\n])+)\]\((?P<link_url>(?:[^()\s]|\([^()\s]*\))+)(?:\s+"[^"]*")?\)
   | <(?P<auto>https?://[^>\s]+)>
-  | (?P<bare>https?://[^\s<>()\[\]|]+[^\s<>()\[\]|.,;:!?'"])
+  | (?P<bare>https?://(?:[^\s<>()\[\]|]|\([^()\s]*\)|\[[^\[\]\s]*\])+(?<![.,;:!?'"]))
   | \*\*\*(?P<both>[^*\n]+?)\*\*\*
   | \*\*(?P<strong_text>.+?)\*\*(?![*_])
   | (?<![\w\\])__(?P<strong_u>[^\s_][^\n]*?\s[^\n]*?[^\s_])__(?!\w)
@@ -743,7 +743,8 @@ def _spans(
                 url=m.group("link_url"),
             )
         elif address := (m.group("auto") or m.group("bare")):
-            out.append(_Span(address, bold, italic, False, strike, address))
+            # Inside a link, an address in its words stays part of that link.
+            out.append(_Span(address, bold, italic, False, strike, url or address))
         elif m.group("both") is not None:
             out += _spans(m.group("both"), bold=True, italic=True, strike=strike, url=url)
         elif (strong := m.group("strong_text") or m.group("strong_u")) is not None:
@@ -767,20 +768,23 @@ def _plain(text: str, *, addresses: bool = False) -> str:
     parts = []
     for span, address in zip(spans, _link_ends(spans), strict=True):
         parts.append(span.text)
-        if addresses and address:
+        if address and (addresses or not _SAFE_URL.match(address)):
             parts.append(f" ({address})")
     return "".join(parts).replace("\n", " ")
 
 
-def _link_ends(spans: Sequence[_Span]) -> list[str]:
+def _link_ends(spans: Sequence[_Span], *, clickable: bool = True) -> list[str]:
     """For each span, the address to print after it (or "").
 
     Only after the last span of a link, and only when the link's words are not the address.
+    A target that cannot be a clickable link (`/pricing`, `#faq`) is always printed, so the
+    reader still sees where it points; with `clickable=False` only those are.
     """
     ends: list[str] = []
     for i, span in enumerate(spans):
         last = i + 1 == len(spans) or spans[i + 1].url != span.url
-        if not (span.url and last and _SAFE_URL.match(span.url)):
+        safe = bool(_SAFE_URL.match(span.url))
+        if not (span.url and last and (clickable or not safe)):
             ends.append("")
             continue
         start = i
@@ -852,8 +856,9 @@ def _word_runs(para: Any, text: str, *, size: Any = None) -> None:
 
     Long addresses wrap at the cell edge, since table columns have fixed widths.
     """
-    for span in _spans(text):
-        shown = span.text
+    spans = _spans(text)
+    for span, target in zip(spans, _link_ends(spans, clickable=False), strict=True):
+        shown = span.text + (f" ({target})" if target else "")
         if span.url and _SAFE_URL.match(span.url):
             _word_hyperlink(para, span, shown, size)
             continue
@@ -997,10 +1002,10 @@ def _pdf_inline(text: str, font: _PdfFont) -> tuple[str, int]:
         if span.url and _SAFE_URL.match(span.url):
             href = escape(span.url, {'"': "&quot;"})
             safe = f'<link href="{href}" color="#{_LINK_COLOUR}">{safe}</link>'
-            if address_after:
-                address, missing = _pdf_text(address_after, font)
-                replaced += missing
-                safe += f" ({address})"
+        if address_after:
+            address, missing = _pdf_text(address_after, font)
+            replaced += missing
+            safe += f" ({address})"
         if span.strike:
             safe = f"<strike>{safe}</strike>"
         if span.italic:

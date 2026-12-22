@@ -243,5 +243,34 @@ def test_a_sources_list_the_model_wrote_with_codes_is_numbered_too() -> None:
     text = "Claim [fact:page-2736e96a7a1c].\n\n**Sources**\n\n"
     text += "1. Analyst report [fact:page-2736e96a7a1c]\n"
     out = client_copy(text, ledger().entries)
-    assert "Claim [1]." in out and "1. Analyst report [1]" in out
+    assert "Claim [1]." in out and out.count("## Sources") == 1
+    assert "Analyst report [1]" not in out, "the generated list replaces the model's"
     assert not leaks(out)
+
+
+def test_several_codes_with_words_or_in_one_code_span_are_numbered() -> None:
+    out = client_copy(
+        "A [see fact:page-2736e96a7a1c, fact:issue-9f8e7d6c5b4a]. "
+        "B [1, fact:page-2736e96a7a1c, fact:search-0a1b2c3d4e5f]. "
+        "C `fact:issue-9f8e7d6c5b4a, fact:search-0a1b2c3d4e5f`.\n",
+        ledger().entries,
+    )
+    assert "A see [1, 2]." in out and "B [1] [1, 3]." in out and "C [2, 3]." in out
+    assert not leaks(out)
+
+
+def test_a_page_pair_source_has_no_outer_link() -> None:
+    led = ledger()
+    ref = "fact:pair-aaaaaaaaaaa1"
+    led.entries[ref] = LedgerEntry(
+        ref=ref,
+        kind="pair",
+        website="example.com",
+        url="https://example.com/a",
+        title="https://example.com/a ~ https://example.com/b",
+    )
+    out = client_copy(f"Twins [{ref}].\n", led.entries)
+    line = "1. Pages compared: https://example.com/a and https://example.com/b (example.com)"
+    assert line in out
+    spans = _spans(line.removeprefix("1. "))
+    assert [s.url for s in spans if s.url] == ["https://example.com/a", "https://example.com/b"]

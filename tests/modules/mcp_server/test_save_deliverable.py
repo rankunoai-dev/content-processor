@@ -163,6 +163,12 @@ def test_a_saved_answer_becomes_a_run_and_a_second_save_is_a_new_version(
     assert "Term_life_review" in word.headers["content-disposition"]
     md = client.get(f"/api/projects/{pid}/analyst/runs/{run_id}/result/result.md")
     assert md.status_code == 200 and b"[1]" in md.content
+    # downloads are the client copy: the stored file's check and codes stay in the app
+    assert "Verification (by code)" in detail["text"] and "chunk:" in detail["text"]
+    for download in (md.content.decode("utf-8"), _doc_text(word.content)):
+        assert "Verification (by code)" not in download
+        assert "chunk:" not in download and "fact:" not in download
+        assert download.count("Sources") == 1
 
     # the same title again (case and spacing aside): the same run, one more version
     better = good + "\nA second paragraph with the same source [" + ref + "].\n"
@@ -324,6 +330,8 @@ def test_saved_deliverables_are_in_the_downloads_report(themed: World, tmp_path:
     doc_text = _doc_text(word.content)
     assert "Report A (version 2" in doc_text and "Report B (version 1" in doc_text
     assert "Sources" in doc_text and words.split()[0] in doc_text
+    assert "Verification (by code)" not in doc_text, "the report carries the client copy"
+    assert "chunk:" not in doc_text and "fact:" not in doc_text
     excel = client.get(f"/api/projects/{pid}/exports/analyst.xlsx")
     assert excel.status_code == 200 and excel.content[:2] == b"PK"
 
