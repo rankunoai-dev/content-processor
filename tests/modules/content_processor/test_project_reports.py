@@ -571,6 +571,10 @@ def test_the_build_runs_in_its_own_process(tmp_path: Path):
     def fake_run(argv: list[str], **kwargs: object) -> subprocess.CompletedProcess[bytes]:
         calls.append(argv)
         assert kwargs["timeout"] == 123.0 and kwargs["cwd"] == REPO_ROOT
+        # The child is handed this process's settings, empty values included (Windows
+        # drops them otherwise); conftest sets this one to "" for every test.
+        env = kwargs["env"]
+        assert isinstance(env, dict) and env["CP_FALLBACK_EMBED_MODEL"] == ""
         return subprocess.CompletedProcess(argv, 0, stdout=b'{"stamp": "x"}\n', stderr=b"")
 
     with mock.patch.object(subprocess, "run", fake_run):
