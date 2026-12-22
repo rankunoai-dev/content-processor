@@ -282,6 +282,11 @@ def _fake_ocr(_img: bytes, *, packs: Any = None, psm: int = 6) -> OcrResult:
     return OcrResult(text="SALE 50% OFF", confidence=0.9, packs_used=list(packs or ["eng"]))
 
 
+def _fake_osd(_img: bytes) -> str:
+    """Script detection without the engine: no Tesseract process per image."""
+    return "Script: Latin"
+
+
 class _SlowRender:
     """A render stage whose one page takes a while: documents must not wait for it."""
 
@@ -352,6 +357,7 @@ def _docs_run(tmp_path: Path, name: str, images: int) -> tuple[MemoryLedger, Any
         worker_id="docs",
         isolate=False,
         ocr_runner=_fake_ocr,
+        osd_runner=_fake_osd,
         parallel_tasks=2,
     )
     return ledger, evidence, docs

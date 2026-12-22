@@ -1589,3 +1589,15 @@ git worktree add ../content-processor-lane4 -b lane/L4-verify
 - **For every lane:** run `git config core.hooksPath .githooks` once per clone (worktrees share it), and merge `origin/main` into every branch made before this change: without `.githooks/` in the folder git checks nothing and says nothing. New data files are refused outside `fixtures/` and `tests/`. `python -m scripts.guard.gate check` runs everything without pushing.
 - **Owner still has to:** merge, import the two rulesets, set `guard.owner`, and choose whether the reviewers also run on GitHub (`docs/TEAM_WORKFLOW.md`, "For the owner").
 - **Open contract requests:** none.
+
+# [2026-12-23] Three tests that failed the push guard on Windows (`fix/guard-test-stability`)
+
+- **Branch / worktree:** `fix/guard-test-stability` at `../content-processor-teststab`, from main `60e7000`.
+- **Why (user):** a documentation-only push was refused: three tests failed in the guard's full run.
+- **What landed:**
+  - `DocWorker._do_image` now hands its script detector (`osd_runner`) to the image path, as the PDF-region path already did. Without it a test that faked OCR still started one real Tesseract process per image wherever Tesseract is installed. `test_runner.py` fakes script detection too; new test in `test_doc_worker.py`.
+  - `report_command.build_subprocess` passes its own environment to the child. Windows drops a variable set to an empty string, so the child of a test lost `CP_FALLBACK_EMBED_MODEL=`, loaded the CPU model (or tried to download it in the guard's clean copy, about 99 s against the test's 60 s) and wrote a vector cache into the developer's real `knowledge_store/semantic/`. New assertion in `test_the_build_runs_in_its_own_process`.
+  - `test_settle_window.py` runs on a faked clock, so a busy machine cannot move a poll; the original assertions are kept and three cases added (one sample at window close gets no extension, slow probes, the stable-poll count).
+- **Not done:** `BrowserRenderer._settle` can lose a confirmation when one poll in the extension takes over two poll intervals (the deadline is checked before the probe). A fix and two tests are drafted, not applied: it changes render behaviour and is a separate decision. The two `subprocess.Popen` calls in `projects/runner.py` also pass no `env`.
+- **For every lane:** merge this branch (or main once it is in) before pushing from Windows. Files named `insurer-audit-*.sqlite` in `knowledge_store/semantic/` are leftovers of earlier local test runs.
+- **Open contract requests:** none.
