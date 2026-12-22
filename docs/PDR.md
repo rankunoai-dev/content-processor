@@ -139,7 +139,7 @@ flowchart LR
 
 ### 6.2 Open Items & Risks
 * **No per-project access:** every signed-in account sees every project; needed before more people get accounts.
-* **Repository visibility & history:** Team guardrails memory notes the repository was public with evaluation workbooks (`docs/eval/`) and that git-history secret scanning (`gitleaks`) is still pending owner approval.
+* **Repository visibility & history:** Who can read the repository, and a scan of its history for secrets, are owner decisions still open (`docs/TEAM_WORKFLOW.md`, "For the owner").
 * **Open audit items from Dec 2026 (`docs/LANE_LOG.md`):** FAQ accordions in Content Auditor, two conflicting meta-description length rules, slow GEP `/links` endpoint, offering-catalog noise, all-pair exact duplicates, and news flag in the semantic verdict.
 * **Audit of 22 December 2026:** a whole-codebase bug audit was run; its fixes are in progress in the order the owner set (`docs/LANE_LOG.md`).
 * **Container memory ceiling:** PDF/OCR-heavy scrapes can reach 2.5 GB peak; 1–2 GB containers risk OOM unless batch sizes are lowered or upgraded to 4 GB.
