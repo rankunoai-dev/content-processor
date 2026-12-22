@@ -310,3 +310,19 @@ def test_plain_numbers_keep_the_model_s_list_when_codes_are_mixed_in() -> None:
     assert "Claim [1]. Other [3]." in out and out.count("## Sources") == 1
     assert "1. Analyst report ([Analyst report 2026" in out
     assert "\n3. More than one main heading" in out and not leaks(out)
+
+
+def test_a_replaced_model_list_keeps_its_sources_without_a_code() -> None:
+    text = (
+        "Claim [fact:page-2736e96a7a1c].\n\n**Sources**\n\n"
+        "1. Analyst report [fact:page-2736e96a7a1c]\n2. Gartner Magic Quadrant 2025\n"
+    )
+    out = client_copy(text, ledger().entries)
+    assert "Claim [1]." in out and out.count("## Sources") == 1
+    assert "\n2. Gartner Magic Quadrant 2025" in out and not leaks(out)
+
+
+def test_code_blocks_are_not_tidied() -> None:
+    sample = "```python\nprint( [1, 2])\n**Sources**\n```\n"
+    out = client_copy("Claim [fact:page-2736e96a7a1c].\n\n" + sample, ledger().entries)
+    assert sample in out and out.count("## Sources") == 1

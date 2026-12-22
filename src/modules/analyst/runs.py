@@ -32,7 +32,7 @@ from src.modules.analyst.models import ActionCard, Backend, Preflight, RunRecord
 from src.modules.analyst.playground import Playground, ScopeError
 from src.modules.analyst.policy import Budget, DataPolicy, FileLock, SpendLog
 from src.modules.analyst.tools import TOOLS, anthropic_tools, run_tool
-from src.modules.analyst.verify import sources_section, verify_deliverable
+from src.modules.analyst.verify import normalize_citations, sources_section, verify_deliverable
 from src.modules.content_processor.projects.store import ProjectStore
 from src.modules.content_processor.projects.websites import Website
 from src.modules.content_processor.scope.normalize import normalize_url
@@ -780,8 +780,11 @@ class CardRunner:
                 "files": {**files, "ledger": "ledger.json"},
             }
             return self._end(record.model_copy(update=update), "failed", str(exc))
-        check = verify_deliverable(result.text, play.ledger)
-        deliverable = result.text + "\n" + sources_section(result.text, play.ledger, check)
+        # `[fact:a, fact:b]`, backticked and bare codes are checked like `[fact:a]`, as the
+        # client copy and a Claude Desktop save read them.
+        text = normalize_citations(result.text, play.ledger.entries)
+        check = verify_deliverable(text, play.ledger)
+        deliverable = text + "\n" + sources_section(text, play.ledger, check)
         if result.truncated:
             deliverable = (
                 "> This deliverable was cut short (output or budget limit); it may be "

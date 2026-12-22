@@ -551,6 +551,17 @@ def test_a_claude_run_is_verified_and_sourced(world: World) -> None:
     flagged = runner.execute(card("eeat-trust-audit"), record)
     assert flagged.status == "finished" and "needs review" in flagged.message
 
+    # one real and one invented code in the same bracket: the invented one is caught
+    record = runner.start(card("eeat-trust-audit"), {"project": world.project_id}, "claude")
+    world.clients.append(
+        FakeClaude(
+            [reply([text_block("# X\nRated A+ [chunk:c-proof, chunk:nope].\n")], "end_turn")]
+        )
+    )
+    mixed = runner.execute(card("eeat-trust-audit"), record)
+    assert mixed.verification is not None and mixed.verification.unknown_refs == ["chunk:nope"]
+    assert mixed.status == "finished" and "needs review" in mixed.message
+
     record = runner.start(card("eeat-trust-audit"), {"project": world.project_id}, "claude")
     world.clients.append(FakeClaude([reply([], "refusal")]))
     failed = runner.execute(card("eeat-trust-audit"), record)

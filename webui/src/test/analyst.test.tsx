@@ -247,6 +247,8 @@ describe('analyst cards', () => {
       expect(await within(viewer).findByText(/The brief and the data/)).toBeInTheDocument();
       expect(within(viewer).getByText('Gathered data: search knowledge')).toBeInTheDocument();
       expect(within(viewer).getByText('Download (.md)')).toBeInTheDocument();
+      // a context pack downloads as shown, not from the server's client copy
+      expect(within(viewer).getByText('Download (.md)').closest('a')).toBeNull();
       // a context pack can be opened in claude.ai: copied first, then a new chat
       const order: string[] = [];
       const writeText = vi.fn(async (value: string) => {
@@ -365,6 +367,23 @@ describe('analyst cards', () => {
       expect(within(viewer).getByText('Saved version 2 (check: passed)')).toBeInTheDocument();
       expect(within(viewer).getByText(/The page says so \[1\]/)).toBeInTheDocument();
       expect(within(viewer).queryByText(/Claude turn/)).toBeNull();
+      // every download is the client copy of the version on screen: the latest at first
+      const links = () =>
+        ['Download (.md)', 'Excel with every URL', 'Word', 'PDF'].map((label) =>
+          within(viewer).getByText(label).closest('a')?.getAttribute('href'),
+        );
+      const base = '/api/projects/p1/analyst/runs/run-cccccccccccc/result/result';
+      expect(links()).toEqual([`${base}.md`, `${base}.xlsx`, `${base}.docx`, `${base}.pdf`]);
+      await user.click(within(viewer).getByRole('combobox', { name: 'Version' }));
+      await user.click(await screen.findByTitle(/^Version 1 · /));
+      await waitFor(() =>
+        expect(links()).toEqual([
+          `${base}.md?version=1`,
+          `${base}.xlsx?version=1`,
+          `${base}.docx?version=1`,
+          `${base}.pdf?version=1`,
+        ]),
+      );
     },
     TIMEOUT,
   );

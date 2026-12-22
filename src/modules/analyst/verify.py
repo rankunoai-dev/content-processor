@@ -31,6 +31,7 @@ __all__ = [
     "REF",
     "CODE_PATTERN",
     "FACT_KINDS",
+    "FENCE",
     "HEX12",
     "UNRECORDED_SOURCE",
     "normalize_citations",
@@ -57,7 +58,7 @@ _BARE = re.compile(rf"(?<![\[\w:`/])((?>{CODE_PATTERN}))(?![\]\w])")
 _MIXED = re.compile(rf"\[([^\[\]\n]*?(?>{CODE_PATTERN})[^\[\]\n]*)\]")
 _NUMBERS_ONLY = re.compile(r"^\d+(?:\s*,\s*\d+)*$")
 _ENGINE_CODE = re.compile(rf"fact:(?:{FACT_KINDS})-{HEX12}|chunk:chk-[0-9a-f]{{20}}")
-_FENCE = re.compile(r"^[ \t]*(?:```|~~~)[^\n]*\n.*?^[ \t]*(?:```|~~~)[ \t]*$", re.M | re.S)
+FENCE = re.compile(r"^[ \t]*(?:```|~~~)[^\n]*\n.*?^[ \t]*(?:```|~~~)[ \t]*$", re.M | re.S)
 _QUOTED = re.compile(r"[\"“]([^\"“”]{12,600})[\"”][^\[\n]{0,40}\[(chunk:[A-Za-z0-9_.:\-]+)\]")
 _NUMBER = re.compile(r"\d")
 _EXEMPT_SECTIONS = re.compile(
@@ -282,7 +283,7 @@ def normalize_citations(text: str, known: Mapping[str, LedgerEntry]) -> str:
 
     out: list[str] = []
     pos = 0
-    for fence in _FENCE.finditer(text):
+    for fence in FENCE.finditer(text):
         out += [convert(text[pos : fence.start()]), fence.group(0)]
         pos = fence.end()
     out.append(convert(text[pos:]))

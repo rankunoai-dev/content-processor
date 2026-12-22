@@ -581,3 +581,19 @@ def test_prompts_in_the_menu_follow_the_connection(themed: World, tmp_path: Path
     assert "Life cover" in text and "present_answer" in text
     gaps_only, text = anyio.run(scenario, parse_scope("gaps"))
     assert gaps_only == ["gap-report"] and "type findings" in text
+
+
+def test_check_deliverable_reads_code_lists_and_backticked_codes(
+    themed: World, tmp_path: Path
+) -> None:
+    client = TestClient(_app(themed, tmp_path), base_url="http://127.0.0.1")
+    found, _ = _call(client, "search_knowledge", project_id=themed.project_id, query="term life")
+    refs = [p["ref"] for p in found["data"]["passages"][:2]]
+    assert len(refs) == 2
+    text = f"Term life is sold [{refs[0]}, {refs[1]}]. It is cheaper `{refs[1]}`."
+    checked, is_error = _call(client, "check_deliverable", project_id=themed.project_id, text=text)
+    assert not is_error
+    assert checked["references"] == 3 and checked["resolved"] == 3
+    assert checked["status"] == "passed" and checked["unknown_refs"] == []
+    readable = checked["readable_markdown"]
+    assert "chunk:" not in readable and "fact:" not in readable and "**Sources**" in readable

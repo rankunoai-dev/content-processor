@@ -22,7 +22,7 @@ that numbering instead of starting again at 1.
 from __future__ import annotations
 
 import re
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from typing import Final
 
 from src.modules.analyst.affected import load_ledger
@@ -31,15 +31,10 @@ from src.modules.analyst.models import RunRecord
 from src.modules.analyst.playground import EvidenceLedger, LedgerEntry
 from src.modules.analyst.runs import RunStore
 from src.modules.analyst.verify import (
-    CODE_PATTERN as _CODE,
-)
-from src.modules.analyst.verify import (
-    FACT_KINDS as _KINDS,
-)
-from src.modules.analyst.verify import (
-    HEX12 as _HEX12,
-)
-from src.modules.analyst.verify import (
+    CODE_PATTERN,
+    FACT_KINDS,
+    FENCE,
+    HEX12,
     REF,
     UNRECORDED_SOURCE,
     normalize_citations,
@@ -51,7 +46,7 @@ __all__ = ["client_copy", "client_text"]
 _VERIFICATION = re.compile(r"\n(?:-{3,}[ \t]*\n\s*)?## Verification \(by code\)[ \t]*\n")
 _INTERNAL_SOURCES = re.compile(r"\n(?:-{3,}[ \t]*\n\s*)?## Sources[ \t]*\n\s*\| Ref \|")
 _PLAIN_NUMBERS = re.compile(r"\[\d+(?:\s*,\s*\d+)*\]")
-_OLD_UNKNOWN = re.compile(rf"unknown source \({_CODE}\)")
+_OLD_UNKNOWN = re.compile(rf"unknown source \({CODE_PATTERN}\)")
 _SOURCES_LIST = re.compile(
     r"\n\*\*Sources\*\*[ \t]*\n(?:[ \t]*\n)*(?P<items>(?:\d+\.[^\n]*(?:\n|$))+)\s*$"
 )
@@ -67,7 +62,7 @@ _GAP_BEFORE_REF = re.compile(r"\([ \t]+(?=\[\d)")
 # "sku-1a2b3c4d5e6f" and "report-20240115" stay.
 _BARE_HASH = re.compile(r"[0-9a-f]{16,}")
 _ID: Final = (
-    rf"(?:(?:{_KINDS})-{_HEX12}"
+    rf"(?:(?:{FACT_KINDS})-{HEX12}"
     r"|chk-[0-9a-f]{20}"
     r"|evidence:[0-9a-f]{12,64}"
     r"|(?=[0-9a-f]*\d)(?=[0-9a-f]*[a-f])[0-9a-f]{16,})"
@@ -165,13 +160,21 @@ def client_copy(text: str, ledger: Mapping[str, LedgerEntry] | None = None) -> s
     main = body[: listed.start()] if listed else body
     items = listed.group("items").rstrip() if listed else ""
     main = normalize_citations(main, known.entries)
-    if re.search(_CODE, items):
+    extra: list[str] = []
+    if re.search(CODE_PATTERN, items):
         if REF.search(main) and not _PLAIN_NUMBERS.search(main):
-            items = ""  # a list the model wrote with codes: the generated list replaces it
+            # A list the model wrote with codes: the generated list replaces it; its sources
+            # without a code (a report, a study) are kept after the generated ones.
+            extra = [
+                _ITEM_NUMBER.sub("", line).strip()
+                for line in items.splitlines()
+                if line.strip() and not re.search(CODE_PATTERN, line)
+            ]
+            items = ""
         else:
             # The text cites by its own numbers: keep its list, codes named in words.
             items = re.sub(
-                rf"\s*`?\[?(?>{_CODE})\]?`?",
+                rf"\s*`?\[?(?>{CODE_PATTERN})\]?`?",
                 lambda m: _name_of(m.group(0), known),
                 items,
             )
@@ -183,9 +186,37 @@ def client_copy(text: str, ledger: Mapping[str, LedgerEntry] | None = None) -> s
         main_text, more = (head, added.strip()) if found else (readable, "")
         readable = main_text.rstrip() + "\n\n## Sources\n\n" + items
         readable += ("\n" + more if more else "") + "\n"
-    readable = _SOURCES_TITLE.sub("## Sources", readable)
-    readable = _GAP_BEFORE_REF.sub("(", readable)
+    if extra:
+        readable = _with_more_sources(readable, extra)
+    readable = _outside_code(readable, _tidy)
     return _scrub(readable, hashes).rstrip() + "\n"
+
+
+def _tidy(text: str) -> str:
+    """The Sources heading as a heading, and no gap in "( [1])"; never inside code."""
+    return _GAP_BEFORE_REF.sub("(", _SOURCES_TITLE.sub("## Sources", text))
+
+
+def _outside_code(text: str, change: Callable[[str], str]) -> str:
+    """`change` applied to the text between fenced code blocks only."""
+    out: list[str] = []
+    pos = 0
+    for fence in FENCE.finditer(text):
+        out += [change(text[pos : fence.start()]), fence.group(0)]
+        pos = fence.end()
+    out.append(change(text[pos:]))
+    return "".join(out)
+
+
+def _with_more_sources(readable: str, extra: list[str]) -> str:
+    """Sources the model listed without a code, numbered after the generated ones."""
+    head, found, listed = readable.rpartition("\n**Sources**\n")
+    numbers = [int(n) for n in _ITEM_NUMBER.findall(listed)] if found else []
+    start = max(numbers, default=0) + 1
+    lines = [f"{start + i}. {item}" for i, item in enumerate(extra)]
+    if found:
+        return readable.rstrip() + "\n" + "\n".join(lines) + "\n"
+    return readable.rstrip() + "\n\n**Sources**\n\n" + "\n".join(lines) + "\n"
 
 
 def _name_of(found: str, known: EvidenceLedger) -> str:
