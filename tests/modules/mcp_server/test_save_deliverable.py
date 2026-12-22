@@ -226,7 +226,9 @@ def test_a_bad_citation_needs_review_but_is_still_saved(themed: World, tmp_path:
     stored = (runner.runs.folder(record.run_id) / record.files["deliverable"]).read_text(
         encoding="utf-8"
     )
-    assert "Unknown citations" in stored and "unknown source (chunk:invented-1)" in stored
+    # The code stays in the internal Verification block; the readable list never shows it.
+    assert "Unknown citations (not from this run): chunk:invented-1" in stored
+    assert "a source this run did not record" in stored
 
 
 def test_a_confidential_project_cannot_save_either(themed: World, tmp_path: Path) -> None:

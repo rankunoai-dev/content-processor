@@ -1,0 +1,164 @@
+"""Markdown into Word and PDF: sized and styled tables, nested renumbered lists, inline marks."""
+
+from __future__ import annotations
+
+from pathlib import Path
+
+import pytest
+from docx import Document
+from docx.enum.section import WD_ORIENT
+from docx.oxml.ns import qn
+
+from src.modules.reports.writers import (
+    _breakable,
+    _cells,
+    _markdown_blocks,
+    _spans,
+    markdown_to_docx,
+    markdown_to_pdf,
+)
+from tests.modules.reports.test_reports import _doc_text, _pdf_pages
+
+LONG = "https://example.com/research-reports/a-very-long-report-address-indeed"
+SAMPLE = """# Briefing with **bold** title
+
+Text with *italic*, _under_, ***both***, ~~gone~~, `code`, \\*not italic\\* and a [link](https://example.com/a).
+
+1. First **step**
+   - sub point
+2. Second step
+   continued here
+
+Between the lists.
+
+1. Restarted list
+2. Again
+
+| Area | Evidence | Page |
+|---|---|---|
+| Analyst \\| recognition | **Win.** Proof [1, 6] | {LONG} |
+| Short | x | y |
+
+```mermaid
+graph TD
+```
+""".replace("{LONG}", LONG)
+
+
+def _spans_of(text: str) -> list[tuple[str, bool, bool, bool, str]]:
+    return [(s.text, s.bold, s.italic, s.code, s.url) for s in _spans(text)]
+
+
+def test_inline_marks_become_spans() -> None:
+    assert _spans_of("**a** *b* _c_ `d` [e](https://x.io) \\*f\\*") == [
+        ("a", True, False, False, ""),
+        (" ", False, False, False, ""),
+        ("b", False, True, False, ""),
+        (" ", False, False, False, ""),
+        ("c", False, True, False, ""),
+        (" ", False, False, False, ""),
+        ("d", False, False, True, ""),
+        (" ", False, False, False, ""),
+        ("e", False, False, False, "https://x.io"),
+        (" ", False, False, False, ""),
+        ("*", False, False, False, ""),
+        ("f", False, False, False, ""),
+        ("*", False, False, False, ""),
+    ]
+    assert _spans_of("**c *d***") == [("c ", True, False, False, ""), ("d", True, True, False, "")]
+    assert _spans_of("snake_case_name and 2*3*4") == [
+        ("snake_case_name and 2*3*4", False, False, False, "")
+    ]
+    assert _spans_of("see https://x.io/a.") == [
+        ("see ", False, False, False, ""),
+        ("https://x.io/a", False, False, False, "https://x.io/a"),
+        (".", False, False, False, ""),
+    ]
+
+
+def test_escaped_pipes_stay_in_their_cell() -> None:
+    assert _cells("| a \\| b | `c\\|d` | e |") == ["a | b", "`c|d`", "e"]
+
+
+def test_lists_nest_by_indentation_and_continue_on_indented_lines() -> None:
+    blocks = list(_markdown_blocks("1. one\n   - sub\n     more\n2. two\n    deeper text\n"))
+    assert [(b.kind, b.level, b.text) for b in blocks] == [
+        ("numbered", 0, "one"),
+        ("bullet", 1, "sub more"),
+        ("numbered", 0, "two deeper text"),
+    ]
+
+
+def test_long_tokens_get_break_points() -> None:
+    assert _breakable("short") == "short"
+    broken = _breakable("https://example.com/a-very-long-address")
+    assert broken.replace("\u200b", "") == "https://example.com/a-very-long-address"
+    assert broken.count("\u200b") > 3
+
+
+def test_word_document_is_client_ready(tmp_path: Path) -> None:
+    path = markdown_to_docx(SAMPLE, tmp_path / "brief", "Briefing")
+    doc = Document(str(path))
+    text = _doc_text(path.read_bytes()).replace("\u200b", "")
+    for raw in ("**", "`", "~~", "\\|", "](", "_under_"):
+        assert raw not in text, raw
+    assert "Briefing with bold title" in text and "*not italic*" in text
+    assert "Analyst | recognition" in text
+
+    heading = doc.paragraphs[0]
+    assert heading.style.name == "Heading 1"
+    assert [r.bold for r in heading.runs if r.text == "bold"] == [True]
+
+    links = [r.target_ref for r in doc.part.rels.values() if r.reltype.endswith("/hyperlink")]
+    assert "https://example.com/a" in links
+    assert LONG in links
+
+    styles = [p.style.name for p in doc.paragraphs]
+    assert "List Bullet 2" in styles
+    numbered = [p for p in doc.paragraphs if p.style.name == "List Number"]
+    ids = [p._p.pPr.numPr.numId.val for p in numbered]
+    assert len(ids) == 4 and ids[0] == ids[1] != ids[2] == ids[3], "each list restarts"
+    numbering = doc.part.numbering_part.element
+    for num_id in {ids[0], ids[2]}:
+        override = numbering.num_having_numId(num_id).lvlOverride_lst[0]
+        assert override.startOverride.val == 1
+
+    table = doc.tables[0]
+    widths = [c.width for c in table.columns]
+    assert len(set(widths)) == 3, "columns are sized by their content"
+    assert widths[2] == max(widths)
+    section = doc.sections[0]
+    usable = section.page_width - section.left_margin - section.right_margin
+    assert abs(sum(widths) - usable) < usable * 0.01
+    header = table.rows[0]
+    assert header._tr.trPr.find(qn("w:tblHeader")) is not None, "header repeats on each page"
+    for cell in header.cells:
+        assert cell._tc.tcPr.find(qn("w:shd")).get(qn("w:fill")) == "1F4E78"
+        assert all(r.bold for r in cell.paragraphs[0].runs)
+    sizes = {r.font.size.pt for c in table.rows[2].cells for r in c.paragraphs[0].runs}
+    assert sizes == {9.0}
+
+    code = [p for p in doc.paragraphs if p.text == "graph TD"]
+    assert code and code[0].runs[0].font.name == "Consolas"
+    assert section.orientation == WD_ORIENT.PORTRAIT
+
+
+def test_a_wide_table_turns_the_page_landscape(tmp_path: Path) -> None:
+    head = "| " + " | ".join(f"C{n}" for n in range(6)) + " |"
+    wide = f"{head}\n|{'---|' * 6}\n| " + " | ".join("x" * 6) + " |\n"
+    doc = Document(str(markdown_to_docx(wide, tmp_path / "wide", "Wide")))
+    assert doc.sections[0].orientation == WD_ORIENT.LANDSCAPE
+
+
+def test_pdf_gets_the_same_marks_lists_and_links(tmp_path: Path) -> None:
+    pytest.importorskip("reportlab")
+    pdf = markdown_to_pdf(SAMPLE, tmp_path / "brief", "Briefing")
+    text = "\n".join(_pdf_pages(pdf.read_bytes()))
+    if not text.strip():
+        pytest.skip("pypdf is not installed")
+    for raw in ("**", "`", "~~", "\\|"):
+        assert raw not in text, raw
+    assert "link (https://example.com/a)" in text
+    assert "1. First step" in text and "1. Restarted list" in text
+    assert "Analyst | recognition" in text
+    assert "Briefing" in text and "run-" not in text

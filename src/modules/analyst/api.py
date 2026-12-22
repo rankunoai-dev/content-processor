@@ -36,6 +36,7 @@ from starlette.background import BackgroundTask
 
 from src.core.schemas import StrictModel
 from src.modules.analyst.affected import load_ledger, read_affected
+from src.modules.analyst.client_copy import client_copy
 from src.modules.analyst.desktop import deliverable_text
 from src.modules.analyst.library import CARDS, card
 from src.modules.analyst.models import ActionCard, Backend, Preflight, RunRecord
@@ -143,65 +144,6 @@ class AnalystWorker:
         self._pool.shutdown(wait=False, cancel_futures=True)
 
 
-def _humanize_deliverable(markdown: str) -> str:
-    """Turn internal `[fact:...]` / `[chunk:...]` IDs into clean `[1]` footnotes for humans."""
-    import re
-
-    markdown = markdown.replace("\r\n", "\n")
-    ref_pat = re.compile(r"\[((?:fact|chunk):[a-z0-9-]+)\]")
-    order: dict[str, int] = {}
-
-    def _num(ref: str) -> int:
-        if ref not in order:
-            order[ref] = len(order) + 1
-        return order[ref]
-
-    # Split off the Sources / Verification tail if present.
-    sources_idx = markdown.find("\n## Sources\n")
-    ver_idx = markdown.find("\n## Verification (by code)\n")
-    cut = min(i for i in (sources_idx, ver_idx, len(markdown)) if i >= 0)
-    body = markdown[:cut]
-    tail = markdown[cut:]
-
-    # Replace runs of adjacent `[fact:...][chunk:...]` with `[1, 2]`.
-    group_pat = re.compile(r"(?:\[(?:fact|chunk):[a-z0-9-]+\](?:\s*)){1,}")
-
-    def _replace_group(m: re.Match[str]) -> str:
-        refs = ref_pat.findall(m.group(0))
-        nums = ", ".join(str(_num(r)) for r in refs)
-        trailing = " " if m.group(0).endswith(" ") else ""
-        return f"[{nums}]{trailing}"
-
-    clean_body = group_pat.sub(_replace_group, body).rstrip()
-
-    if sources_idx < 0:
-        return clean_body + "\n"
-
-    # Rebuild the Sources table with `#` instead of raw hash IDs.
-    rows_by_ref: dict[str, tuple[str, str, str]] = {}
-    for line in tail.splitlines():
-        if not line.startswith("|") or line.startswith("| Ref ") or line.startswith("|---"):
-            continue
-        parts = [c.strip() for c in line.strip("|").split("|")]
-        if len(parts) < 4:
-            continue
-        raw_ref = parts[0].strip("`").strip()
-        if raw_ref.startswith(("fact:", "chunk:")):
-            rows_by_ref[raw_ref] = (parts[1], parts[2], parts[3])
-
-    source_lines = [
-        "",
-        "## Sources",
-        "",
-        "| # | Website | Page | Details |",
-        "|---|---|---|---|",
-    ]
-    for ref, num in order.items():
-        site, page_url, what = rows_by_ref.get(ref, ("-", "-", ref))
-        source_lines.append(f"| {num} | {site} | {page_url} | {what} |")
-    return clean_body + "\n" + "\n".join(source_lines) + "\n"
-
-
 def register_analyst_routes(
     app: FastAPI, *, runner: CardRunner, signer: TokenSigner, worker: AnalystWorker | None = None
 ) -> AnalystWorker:
@@ -293,7 +235,7 @@ def register_analyst_routes(
         if not name or not (folder / name).exists():
             raise HTTPException(status_code=404, detail="This run has no result to download yet.")
         source = folder / name
-        title = f"{run_title(record)} ({run_id})"
+        title = run_title(record)  # no run id: the title shows in the PDF footer
         if record.backend == "claude_desktop":
             stem = f"{file_slug(run_title(record))}_{run_id}_v{record.version}"
         else:
@@ -315,7 +257,7 @@ def register_analyst_routes(
                 background=BackgroundTask(shutil.rmtree, out, ignore_errors=True),
             )
         clean_text = (
-            _humanize_deliverable(raw_text) if record.files.get("deliverable") == name else raw_text
+            client_copy(raw_text, ledger) if record.files.get("deliverable") == name else raw_text
         )
         clean_text += url_appendix(raw_text, problems)
         if file_name == "result.md":

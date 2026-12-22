@@ -135,16 +135,25 @@ def sources_section(text: str, ledger: EvidenceLedger, check: Verification) -> s
 
 
 _REF_RUN = re.compile(r"(?:[ \t]*\[(?:chunk|fact):[A-Za-z0-9_.:\-]+\])+")
-_KIND_PREFIX = re.compile(r"^[a-z_ ]{2,20}:\s+")
+_KIND_PREFIX = re.compile(r"^[a-z0-9_ ]{2,48}:\s+")
+_LEADING_MARKS = re.compile(r"^[\s•·*\-–—>]+")
+_SEARCH = re.compile(r'^search\s+"([^"]+)"')
 
 
 def _source_name(entry: LedgerEntry | None, ref: str) -> str:
+    """A source as a reader names it: a page heading, a finding, a search; never a code."""
     if entry is None:
-        return f"unknown source ({ref})"
+        return "a source this run did not record"
     if entry.kind == "chunk":
-        heading = entry.title.split(" > ")[0].strip() if entry.title else ""
+        heading = entry.title.split(" > ")[0] if entry.title else ""
+        heading = _LEADING_MARKS.sub("", heading).strip()
         return f"{heading} ({entry.website})" if heading else entry.website
-    title = _KIND_PREFIX.sub("", entry.title).strip() or entry.kind
+    if entry.kind == "search" and (query := _SEARCH.match(entry.title)):
+        title = f'Search results for "{query.group(1)}"'
+    elif entry.kind == "pair":
+        title = "Pages compared: " + " and ".join(p.strip() for p in entry.title.split(" ~ "))
+    else:
+        title = _KIND_PREFIX.sub("", entry.title).strip() or entry.kind
     return f"{title} ({entry.website})" if entry.website else title
 
 

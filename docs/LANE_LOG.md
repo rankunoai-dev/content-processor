@@ -1589,3 +1589,12 @@ git worktree add ../content-processor-lane4 -b lane/L4-verify
 - **For every lane:** run `git config core.hooksPath .githooks` once per clone (worktrees share it), and merge `origin/main` into every branch made before this change: without `.githooks/` in the folder git checks nothing and says nothing. New data files are refused outside `fixtures/` and `tests/`. `python -m scripts.guard.gate check` runs everything without pushing.
 - **Owner still has to:** merge, import the two rulesets, set `guard.owner`, and choose whether the reviewers also run on GitHub (`docs/TEAM_WORKFLOW.md`, "For the owner").
 - **Open contract requests:** none.
+
+## [2026-12-22] Client-ready Word and PDF exports of analyst card results (`fix/client-ready-exports`)
+
+- **Branch / worktree:** `fix/client-ready-exports` at `../content-processor-exports`, from main `60e7000`.
+- **Why (user):** a read-only investigation of the Action Card Word/PDF downloads found citation codes, run IDs, raw Markdown and the internal Verification block reaching clients, plus weak table and list layout; the user asked for the fix.
+- **What landed:** `analyst/client_copy.py` (one cleaner for every client download: `client_copy(text, ledger)` and `client_text(runs, record)`, built on `verify.readable_version` and the run's `ledger.json`, with the internal Sources table as fallback; drops the Verification block and internal IDs, keeps one Sources list). `analyst/api.py` uses it (`_humanize_deliverable` removed, no run ID in the title); `webapi/app.py` `_analyst_text` uses it for the multi-report download. `verify._source_name` names sources in words (no codes, no tool prefixes). `reports/writers.py`: a new Markdown to Word/PDF section (full inline marks, links as real hyperlinks, nested and restarting lists, content-based column widths, shaded repeating header rows, 9 pt tables, landscape above 5 columns, wrapping of long addresses; no run ID in the PDF footer). Tests: `tests/modules/analyst/test_client_copy.py`, `tests/modules/reports/test_markdown_documents.py`; `test_reports.py` and `test_save_deliverable.py` updated to the new wording.
+- **Merge note:** `feat/technical-assessment` adds `_report_workbook` right after the removed `_humanize_deliverable` in `analyst/api.py`: a small conflict at that boundary.
+- **Still open:** the multi-card report only includes Claude Desktop runs; whether to add finished in-app runs is a product decision.
+- **Open contract requests:** none.

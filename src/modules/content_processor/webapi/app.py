@@ -449,11 +449,11 @@ def _analyst_text(analyst: CardRunner | None) -> Callable[[object], str | None] 
     """The reports' reader of a run's result text (None without the analyst module)."""
     if analyst is None:
         return None
-    from src.modules.analyst.desktop import deliverable_text
+    from src.modules.analyst.client_copy import client_text
     from src.modules.analyst.models import RunRecord
 
     def read(record: object) -> str | None:
-        return deliverable_text(analyst.runs, record) if isinstance(record, RunRecord) else None
+        return client_text(analyst.runs, record) if isinstance(record, RunRecord) else None
 
     return read
 

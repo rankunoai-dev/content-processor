@@ -192,8 +192,10 @@ def test_markdown_becomes_a_word_document(tmp_path: Path) -> None:
     styles = [p.style.name for p in doc.paragraphs]
     assert "Heading 1" in styles and "List Bullet" in styles and "List Number" in styles
     text = _doc_text(path.read_bytes())
-    assert "link (https://example.com/pet)" in text and "Pet" in text and "3" in text
-    assert "**" not in text and "|" not in text
+    assert "a link and code." in text and "Pet" in text and "3" in text
+    assert "**" not in text and "`" not in text and "|" not in text
+    links = [r.target_ref for r in doc.part.rels.values() if r.reltype.endswith("/hyperlink")]
+    assert links == ["https://example.com/pet"], "the link is a real hyperlink"
 
     pdf = markdown_to_pdf(md + "```\nx = 1 < 2\n```\n", tmp_path / "brief", "Briefing")
     text = "\n".join(_pdf_pages(pdf.read_bytes()))

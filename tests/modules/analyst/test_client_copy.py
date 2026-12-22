@@ -1,0 +1,151 @@
+"""The client copy: numbered sources, no citation codes, ids or internal checks."""
+
+from __future__ import annotations
+
+import re
+from datetime import UTC, datetime
+from pathlib import Path
+
+from src.modules.analyst.client_copy import client_copy, client_text
+from src.modules.analyst.models import RunRecord, Verification
+from src.modules.analyst.playground import EvidenceLedger, LedgerEntry
+from src.modules.analyst.runs import RunStore
+from src.modules.analyst.verify import readable_version, sources_section
+
+_ADDRESS = re.compile(r"https?://\S+")
+_LEAKS = re.compile(
+    r"(?:fact|chunk):|\b(?:run|page|offering|evidence)[-:][0-9a-f]{6,}|\b[0-9a-f]{16,}\b"
+    r"|Verification \(by code\)|Uncited:|\| Ref \|"
+)
+
+
+def leaks(text: str) -> list[str]:
+    """Codes, ids and internal sections a client would see (web addresses aside)."""
+    return _LEAKS.findall(_ADDRESS.sub("", text))
+
+
+def ledger() -> EvidenceLedger:
+    led = EvidenceLedger()
+    led.entries = {
+        "fact:page-2736e96a7a1c": LedgerEntry(
+            ref="fact:page-2736e96a7a1c",
+            kind="page",
+            website="example.com",
+            url="https://example.com/report",
+            title="Analyst report 2026 | Example",
+            evidence_ids=["evidence:3b4f7174eb28d969e550"],
+        ),
+        "chunk:c-1a2b3c4d5e6f": LedgerEntry(
+            ref="chunk:c-1a2b3c4d5e6f",
+            kind="chunk",
+            website="example.com",
+            url="https://example.com/report",
+            title="• Why it matters > Details",
+        ),
+        "fact:issue-9f8e7d6c5b4a": LedgerEntry(
+            ref="fact:issue-9f8e7d6c5b4a",
+            kind="issue",
+            website="example.com",
+            title="h1_multiple: More than one main heading (h1).",
+        ),
+        "fact:search-0a1b2c3d4e5f": LedgerEntry(
+            ref="fact:search-0a1b2c3d4e5f",
+            kind="search",
+            website="example.com",
+            title='search "agentic procurement" (role proof_point)',
+        ),
+    }
+    return led
+
+
+DRAFT = (
+    "# Briefing\n\n"
+    "The report leads [fact:page-2736e96a7a1c][chunk:c-1a2b3c4d5e6f]. Pages repeat h1 "
+    "(`fact:issue-9f8e7d6c5b4a`), see also fact:search-0a1b2c3d4e5f.\n\n"
+    "Internal ids page-2736e96a7a1c and run-098e7f3814e4 (offering-bf63cb3271d3) leak.\n\n"
+    "| Area | Evidence |\n|---|---|\n| Proof | [fact:page-2736e96a7a1c] |\n\n"
+    "Unknown [fact:theme-aaaaaaaaaaa1].\n\n"
+    "```mermaid\ngraph TD\n```\n\n"
+    "Address https://example.com/files/a1b2c3d4e5f6a7b8c9d0 stays.\n"
+)
+
+
+def stored(draft: str = DRAFT) -> str:
+    """A card run's deliverable as stored: the draft plus the sections code appends."""
+    led = ledger()
+    check = Verification(
+        references=5,
+        resolved=4,
+        unknown_refs=["fact:theme-aaaaaaaaaaa1"],
+        quotes_checked=0,
+        quotes_failed=[],
+        uncited_lines=["Internal ids page-2736e96a7a1c leak."],
+        passed=False,
+    )
+    return draft.rstrip() + "\n" + sources_section(draft, led, check)
+
+
+def test_codes_become_numbers_one_per_page_with_linked_sources() -> None:
+    out = client_copy(stored(), ledger().entries)
+    assert not leaks(out), leaks(out)
+    assert "The report leads [1]." in out
+    assert "Pages repeat h1 ([2]), see also [3]." in out
+    assert "| Proof | [1] |" in out
+    assert "## Sources" in out
+    assert "1. [Analyst report 2026 | Example (example.com)](https://example.com/report)" in out
+    assert "2. More than one main heading (h1). (example.com)" in out
+    assert '3. Search results for "agentic procurement" (example.com)' in out
+    assert "4. a source this run did not record" in out
+
+
+def test_internal_ids_go_but_addresses_and_code_fences_stay() -> None:
+    out = client_copy(stored(), ledger().entries)
+    assert "Internal ids and leak." in out
+    assert "https://example.com/files/a1b2c3d4e5f6a7b8c9d0 stays." in out
+    assert "```mermaid\ngraph TD\n```" in out
+
+
+def test_without_a_ledger_the_internal_table_names_the_sources() -> None:
+    draft = "Claim [fact:page-2736e96a7a1c].\n"
+    led = ledger()
+    led.entries["fact:page-2736e96a7a1c"].title = "Suites | Example"
+    check = Verification(references=1, resolved=1, quotes_checked=0, passed=True)
+    out = client_copy(draft + sources_section(draft, led, check))
+    assert "Claim [1]." in out
+    assert "1. [Suites | Example (example.com)](https://example.com/report)" in out
+    assert not leaks(out)
+
+
+def test_a_desktop_deliverable_keeps_one_source_list() -> None:
+    draft = "Claim [fact:page-2736e96a7a1c].\n"
+    led = ledger()
+    check = Verification(references=1, resolved=1, quotes_checked=0, passed=True)
+    saved = readable_version(draft, led).rstrip() + "\n" + sources_section(draft, led, check)
+    out = client_copy(saved, led.entries)
+    assert out.count("Sources") == 1 and "## Sources" in out
+    assert "---" not in out and not leaks(out)
+
+
+def test_text_without_citations_is_left_alone() -> None:
+    assert client_copy("# Plain\r\n\r\nNothing cited.") == "# Plain\n\nNothing cited.\n"
+
+
+def test_client_text_reads_the_run_and_its_ledger(tmp_path: Path) -> None:
+    runs = RunStore(tmp_path)
+    record = RunRecord(
+        run_id="run-0123456789ab",
+        card_id="executive-briefing",
+        card_version=1,
+        backend="claude",
+        status="finished",
+        created_at=datetime.now(UTC),
+        files={"deliverable": "deliverable.md", "ledger": "ledger.json"},
+    )
+    runs.save(record)
+    folder = runs.folder(record.run_id)
+    (folder / "deliverable.md").write_text(stored(), encoding="utf-8")
+    (folder / "ledger.json").write_text(ledger().to_json(), encoding="utf-8")
+    text = client_text(runs, record)
+    assert text is not None and "The report leads [1]." in text and not leaks(text)
+    pack = record.model_copy(update={"files": {"context_pack": "deliverable.md"}})
+    assert client_text(runs, pack) == stored(), "a context pack is not a client deliverable"

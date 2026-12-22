@@ -212,7 +212,9 @@ def _word_table(doc: Any, table: Table) -> None:
 def _write_docx(report: Report, path: Path) -> Path:
     target = path.with_suffix(".docx")
     doc = _document(report.title)
-    if any(len(_readable_columns(t)) > _WIDE for t in report.tables):
+    if any(len(_readable_columns(t)) > _WIDE for t in report.tables) or any(
+        _wide_markdown(markdown) for _, markdown in report.documents
+    ):
         _landscape(doc)
     doc.add_heading(report.title, level=0)
     _note(doc, report.subtitle)
@@ -460,11 +462,13 @@ def _pdf_grid(
     width: float,
     *,
     cells_are_markup: bool = False,
+    measure: Sequence[Sequence[str]] | None = None,
 ) -> tuple[Any, int]:
     """A table that splits over pages with its header row repeated; and the glyphs replaced.
 
     Rows are laid out one by one: each cell becomes its own small paragraph, so the
-    document is never built as one string.
+    document is never built as one string. `measure` is the cells' plain text when the
+    cells are markup, so the column widths follow what a reader sees.
     """
     from reportlab.platypus import LongTable, Paragraph
 
@@ -481,7 +485,11 @@ def _pdf_grid(
     data: list[list[Any]] = [[cell(name, styles["head"]) for name in header]]
     for row in rows:
         data.append([cell(text, styles["cell"]) for text in row])
-    grid = LongTable(data, colWidths=_column_widths(header, rows, width), repeatRows=1)
+    if measure:
+        widths = _column_widths(measure[0], measure[1:], width)
+    else:
+        widths = _column_widths(header, rows, width)
+    grid = LongTable(data, colWidths=widths, repeatRows=1)
     grid.setStyle(_grid_style())
     return grid, replaced
 
@@ -543,20 +551,54 @@ def _write_pdf(report: Report, path: Path) -> Path:
 
 
 # -- Markdown to Word and PDF (analyst card results) ---------------------------------------
+#
+# One parser for both writers: blocks (headings, paragraphs, nested lists, tables, quotes,
+# code) and inline spans (bold, italic, strike, code, links, bare addresses, backslash
+# escapes). Word gets real hyperlinks, tables sized by their content with a shaded header
+# row repeated on every page, and lists whose numbering restarts for each list. PDF gets
+# the same spans as reportlab markup; its links also print their address.
 
-_HEADING = re.compile(r"^(#{1,6})\s+(.*)$")
-_BULLET = re.compile(r"^\s*[-*+]\s+(.*)$")
-_NUMBERED = re.compile(r"^\s*\d+[.)]\s+(.*)$")
-_INLINE = re.compile(r"(\*\*[^*]+\*\*|\[[^\]]+\]\([^)]+\)|`[^`]+`)")
-_LINK = re.compile(r"^\[([^\]]+)\]\(([^)]+)\)$")
+_HEADING = re.compile(r"^(#{1,6})\s+(.*?)\s*#*\s*$")
+_BULLET = re.compile(r"^(\s*)[-*+]\s+(.*)$")
+_NUMBERED = re.compile(r"^(\s*)\d+[.)]\s+(.*)$")
 _RULE = re.compile(r"^\s*\|?\s*:?-{2,}")
+_PIPE = re.compile(r"(?<!\\)\|")
+_BREAK = re.compile(r"<br\s*/?>", re.IGNORECASE)
+_TOKEN = re.compile(
+    r"""
+    (?P<code>`+)(?P<code_text>.+?)(?P=code)
+  | \[(?P<link_text>[^\]\n]+)\]\((?P<link_url>[^)\s]+)(?:\s+"[^"]*")?\)
+  | <(?P<auto>https?://[^>\s]+)>
+  | (?P<bare>https?://[^\s<>()\[\]|]+[^\s<>()\[\]|.,;:!?'"])
+  | \*\*\*(?P<both>[^*\n]+?)\*\*\*
+  | (?P<strong>\*\*|__)(?P<strong_text>.+?)(?P=strong)(?![*_])
+  | (?<![\w*\\])\*(?P<em>[^*\s](?:[^*\n]*?[^*\s])?)\*(?![\w*])
+  | (?<![\w_\\])_(?P<em_u>[^_\s](?:[^_\n]*?[^_\s])?)_(?![\w_])
+  | ~~(?P<strike>.+?)~~
+  | \\(?P<escape>[\\`*_{}\[\]()\#+\-.!|<>~])
+    """,
+    re.VERBOSE,
+)
+_SAFE_URL = re.compile(r"^(?:https?://|mailto:)", re.IGNORECASE)
+_LONG_TOKEN: Final = 25
+_BREAK_AFTER: Final = "/-_.?&=:"
+_ZERO_WIDTH_SPACE: Final = "\u200b"
+_MD_WIDE: Final = 5
+"""A Markdown table with more columns than this turns the page landscape."""
+_LIST_LEVELS: Final = 3
+_HEADER_FILL: Final = "1F4E78"
+_CODE_FILL: Final = "F2F2F2"
+_LINK_COLOUR: Final = "0563C1"
 
 BlockKind = Literal["heading", "bullet", "numbered", "quote", "paragraph", "code", "table"]
 
 
 @dataclass(frozen=True)
 class _Block:
-    """One piece of a Markdown document, as both writers see it."""
+    """One piece of a Markdown document, as both writers see it.
+
+    `level` is the heading level for headings and the nesting depth (0, 1, 2) for list items.
+    """
 
     kind: BlockKind
     text: str = ""
@@ -564,8 +606,26 @@ class _Block:
     rows: tuple[tuple[str, ...], ...] = ()
 
 
+@dataclass(frozen=True)
+class _Span:
+    """A run of inline text with its marks."""
+
+    text: str
+    bold: bool = False
+    italic: bool = False
+    code: bool = False
+    strike: bool = False
+    url: str = ""
+
+
 def _cells(line: str) -> list[str]:
-    return [c.strip() for c in line.strip().strip("|").split("|")]
+    r"""A table row's cells; an escaped pipe (`\|`) stays inside its cell."""
+    body = line.strip()
+    if body.startswith("|"):
+        body = body[1:]
+    if body.endswith("|") and not body.endswith("\\|"):
+        body = body[:-1]
+    return [c.strip().replace("\\|", "|") for c in _PIPE.split(body)]
 
 
 def _table_rows(lines: Sequence[str]) -> tuple[tuple[str, ...], ...]:
@@ -577,20 +637,30 @@ def _table_rows(lines: Sequence[str]) -> tuple[tuple[str, ...], ...]:
 
 
 def _markdown_blocks(markdown: str) -> Iterator[_Block]:
-    """Headings, paragraphs, lists, tables, quotes and code, in order."""
-    lines = markdown.splitlines()
+    """Headings, paragraphs, nested lists, tables, quotes and code, in order.
+
+    An indented line right under a list item continues that item. A list's depth follows
+    its indentation (any consistent indent), up to three levels.
+    """
+    lines = markdown.replace("\r\n", "\n").splitlines()
     i = 0
     paragraph: list[str] = []
+    item: list[_Block] = []
+    indents: list[int] = []
 
     def flush() -> Iterator[_Block]:
+        yield from item
+        item.clear()
         if paragraph:
             yield _Block("paragraph", " ".join(p.strip() for p in paragraph))
             paragraph.clear()
 
     while i < len(lines):
         line = lines[i]
-        if line.strip().startswith("|"):
+        stripped = line.strip()
+        if stripped.startswith("|"):
             yield from flush()
+            indents.clear()
             block = []
             while i < len(lines) and lines[i].strip().startswith("|"):
                 block.append(lines[i])
@@ -598,8 +668,9 @@ def _markdown_blocks(markdown: str) -> Iterator[_Block]:
             if rows := _table_rows(block):
                 yield _Block("table", rows=rows)
             continue
-        if line.strip().startswith("```"):
+        if stripped.startswith("```"):
             yield from flush()
+            indents.clear()
             i += 1
             code = []
             while i < len(lines) and not lines[i].strip().startswith("```"):
@@ -608,56 +679,252 @@ def _markdown_blocks(markdown: str) -> Iterator[_Block]:
             yield _Block("code", "\n".join(code))
             i += 1
             continue
+        marker = _BULLET.match(line) or _NUMBERED.match(line)
         if heading := _HEADING.match(line):
             yield from flush()
+            indents.clear()
             yield _Block("heading", heading.group(2).strip(), min(len(heading.group(1)), 4))
-        elif bullet := _BULLET.match(line):
+        elif marker and stripped not in ("---", "***", "___"):
             yield from flush()
-            yield _Block("bullet", bullet.group(1))
-        elif numbered := _NUMBERED.match(line):
-            yield from flush()
-            yield _Block("numbered", numbered.group(1))
+            depth = len(marker.group(1).expandtabs(4))
+            while indents and depth < indents[-1]:
+                indents.pop()
+            if not indents or depth > indents[-1]:
+                indents.append(depth)
+            kind: BlockKind = "bullet" if marker.re is _BULLET else "numbered"
+            level = min(len(indents) - 1, _LIST_LEVELS - 1)
+            item.append(_Block(kind, marker.group(2).strip(), level))
         elif line.startswith(">"):
             yield from flush()
+            indents.clear()
             yield _Block("quote", line.lstrip("> ").strip())
-        elif line.strip() in ("---", "***") or not line.strip():
+        elif not stripped:
             yield from flush()
+        elif stripped in ("---", "***", "___"):
+            yield from flush()
+            indents.clear()
+        elif item and line[:1] in (" ", "\t"):
+            last = item[-1]
+            item[-1] = _Block(last.kind, f"{last.text} {stripped}", last.level)
         else:
+            if item:
+                yield from flush()
+            indents.clear()
             paragraph.append(line)
         i += 1
     yield from flush()
 
 
-def _inline(para: Any, text: str) -> None:
-    for part in _INLINE.split(text):
-        if not part:
-            continue
-        if part.startswith("**") and part.endswith("**"):
-            para.add_run(part[2:-2]).bold = True
-        elif link := _LINK.match(part):
-            para.add_run(f"{link.group(1)} ({link.group(2)})")
-        elif part.startswith("`") and part.endswith("`"):
-            para.add_run(part[1:-1]).font.name = "Consolas"
+def _spans(
+    text: str, *, bold: bool = False, italic: bool = False, strike: bool = False, url: str = ""
+) -> list[_Span]:
+    """Inline Markdown as spans; `<br>` becomes a line break."""
+    text = _BREAK.sub("\n", text)
+    out: list[_Span] = []
+    pos = 0
+
+    def plain(chunk: str) -> None:
+        if chunk:
+            out.append(_Span(chunk, bold, italic, False, strike, url))
+
+    for m in _TOKEN.finditer(text):
+        plain(text[pos : m.start()])
+        pos = m.end()
+        if m.group("code_text") is not None:
+            out.append(_Span(m.group("code_text").strip(), bold, italic, True, strike, url))
+        elif m.group("link_text") is not None:
+            out += _spans(
+                m.group("link_text"),
+                bold=bold,
+                italic=italic,
+                strike=strike,
+                url=m.group("link_url"),
+            )
+        elif address := (m.group("auto") or m.group("bare")):
+            out.append(_Span(address, bold, italic, False, strike, address))
+        elif m.group("both") is not None:
+            out += _spans(m.group("both"), bold=True, italic=True, strike=strike, url=url)
+        elif m.group("strong_text") is not None:
+            out += _spans(m.group("strong_text"), bold=True, italic=italic, strike=strike, url=url)
+        elif (emphasis := m.group("em") or m.group("em_u")) is not None:
+            out += _spans(emphasis, bold=bold, italic=True, strike=strike, url=url)
+        elif m.group("strike") is not None:
+            out += _spans(m.group("strike"), bold=bold, italic=italic, strike=True, url=url)
         else:
-            para.add_run(part)
+            plain(m.group("escape"))
+    plain(text[pos:])
+    return out
+
+
+def _plain(text: str) -> str:
+    """Inline Markdown without its marks (what a reader sees)."""
+    return "".join(span.text for span in _spans(text)).replace("\n", " ")
+
+
+def _breakable(text: str) -> str:
+    """Long unbroken tokens (addresses, ids) get invisible break points, so cells can wrap."""
+
+    def token(word: str) -> str:
+        if len(word) <= _LONG_TOKEN:
+            return word
+        return "".join(
+            ch + _ZERO_WIDTH_SPACE if ch in _BREAK_AFTER and n < len(word) - 1 else ch
+            for n, ch in enumerate(word)
+        )
+
+    return re.sub(r"\S+", lambda m: token(m.group(0)), text)
+
+
+def _wide_markdown(markdown: str) -> bool:
+    return any(b.kind == "table" and len(b.rows[0]) > _MD_WIDE for b in _markdown_blocks(markdown))
+
+
+# -- Word
+
+
+def _shade(properties: Any, fill: str) -> None:
+    from docx.oxml import OxmlElement
+    from docx.oxml.ns import qn
+
+    shading = OxmlElement("w:shd")
+    shading.set(qn("w:val"), "clear")
+    shading.set(qn("w:color"), "auto")
+    shading.set(qn("w:fill"), fill)
+    properties.append(shading)
+
+
+def _word_text(run: Any, text: str) -> None:
+    for n, part in enumerate(text.split("\n")):
+        if n:
+            run.add_break()
+        if part:
+            run.add_text(part)
+
+
+def _word_hyperlink(para: Any, span: _Span, text: str, size: Any) -> None:
+    from docx.opc.constants import RELATIONSHIP_TYPE
+    from docx.oxml import OxmlElement
+    from docx.oxml.ns import qn
+
+    link = OxmlElement("w:hyperlink")
+    link.set(qn("r:id"), para.part.relate_to(span.url, RELATIONSHIP_TYPE.HYPERLINK, True))
+    run = OxmlElement("w:r")
+    props = OxmlElement("w:rPr")
+    for tag, on in (("w:b", span.bold), ("w:i", span.italic), ("w:strike", span.strike)):
+        if on:
+            props.append(OxmlElement(tag))
+    colour = OxmlElement("w:color")
+    colour.set(qn("w:val"), _LINK_COLOUR)
+    underline = OxmlElement("w:u")
+    underline.set(qn("w:val"), "single")
+    props.extend([colour, underline])
+    if size is not None:
+        half_points = OxmlElement("w:sz")
+        half_points.set(qn("w:val"), str(round(size.pt * 2)))
+        props.append(half_points)
+    run.append(props)
+    words = OxmlElement("w:t")
+    words.set(qn("xml:space"), "preserve")
+    words.text = text.replace("\n", " ")
+    run.append(words)
+    link.append(run)
+    para._p.append(link)
+
+
+def _word_runs(para: Any, text: str, *, size: Any = None, wrap: bool = False) -> None:
+    """Inline Markdown into a Word paragraph."""
+    for span in _spans(text):
+        shown = _breakable(span.text) if wrap else span.text
+        if span.url and _SAFE_URL.match(span.url):
+            _word_hyperlink(para, span, shown, size)
+            continue
+        run = para.add_run()
+        _word_text(run, shown)
+        run.bold = span.bold or None
+        run.italic = span.italic or None
+        if span.strike:
+            run.font.strike = True
+        if size is not None:
+            run.font.size = size
+        if span.code:
+            run.font.name = "Consolas"
+            _shade(run._r.get_or_add_rPr(), _CODE_FILL)
+
+
+class _WordLists:
+    """List styles by depth, and numbering that restarts for each numbered list."""
+
+    def __init__(self, doc: Any) -> None:
+        self.doc = doc
+        self.numbers: dict[int, int] = {}
+
+    def end(self) -> None:
+        """A block that is not a list item ends every open list."""
+        self.numbers.clear()
+
+    def add(self, block: _Block) -> Any:
+        depth = block.level
+        for level in [lv for lv in self.numbers if lv > depth]:
+            del self.numbers[level]
+        suffix = f" {depth + 1}" if depth else ""
+        if block.kind == "bullet":
+            self.numbers.pop(depth, None)
+            return self.doc.add_paragraph(style=f"List Bullet{suffix}")
+        para = self.doc.add_paragraph(style=f"List Number{suffix}")
+        if depth not in self.numbers:
+            self.numbers[depth] = self._restart(para.style)
+        num_pr = para._p.get_or_add_pPr().get_or_add_numPr()
+        num_pr.get_or_add_ilvl().val = 0
+        num_pr.get_or_add_numId().val = self.numbers[depth]
+        return para
+
+    def _restart(self, style: Any) -> int:
+        numbering = self.doc.part.numbering_part.element
+        style_num = style.element.pPr.numPr.numId.val
+        abstract = numbering.num_having_numId(style_num).abstractNumId.val
+        num = numbering.add_num(abstract)
+        num.add_lvlOverride(ilvl=0).add_startOverride(1)
+        return int(num.numId)
 
 
 def _md_table(doc: Any, rows: Sequence[Sequence[str]]) -> None:
+    from docx.oxml import OxmlElement
+    from docx.oxml.ns import qn
+    from docx.shared import Emu, Pt, RGBColor
+
+    section = doc.sections[-1]
+    usable = section.page_width - section.left_margin - section.right_margin
+    plain = [[_plain(text) for text in row] for row in rows]
+    widths = [Emu(int(w)) for w in _column_widths(plain[0], plain[1:], float(usable))]
     grid = doc.add_table(rows=0, cols=len(rows[0]))
     grid.style = "Table Grid"
+    grid.autofit = False
     for i, row in enumerate(rows):
-        cells = grid.add_row().cells
-        for j, text in enumerate(row):
-            cells[j].text = ""
-            _inline(cells[j].paragraphs[0], text)
+        line = grid.add_row()
+        if i == 0:
+            repeat = OxmlElement("w:tblHeader")
+            repeat.set(qn("w:val"), "true")
+            line._tr.get_or_add_trPr().append(repeat)
+        for cell, text, width in zip(line.cells, row, widths, strict=True):
+            cell.width = width
+            para = cell.paragraphs[0]
+            para.paragraph_format.space_after = Pt(0)
+            _word_runs(para, text, size=Pt(9), wrap=True)
             if i == 0:
-                for run in cells[j].paragraphs[0].runs:
+                _shade(cell._tc.get_or_add_tcPr(), _HEADER_FILL)
+                for run in para.runs:
                     run.bold = True
+                    run.font.color.rgb = RGBColor(0xFF, 0xFF, 0xFF)
+    for column, width in zip(grid.columns, widths, strict=True):
+        column.width = width
+    doc.add_paragraph()
 
 
 def markdown_to_docx(markdown: str, path: Path, title: str) -> Path:
-    """A Word document from Markdown: headings, paragraphs, lists, tables, quotes, bold, links."""
+    """A Word document from Markdown: headings, paragraphs, lists, tables, quotes, links."""
     doc = _document(title)
+    if _wide_markdown(markdown):
+        _landscape(doc)
     _markdown_into(doc, markdown)
     target = path.with_suffix(".docx")
     target.parent.mkdir(parents=True, exist_ok=True)
@@ -667,61 +934,88 @@ def markdown_to_docx(markdown: str, path: Path, title: str) -> Path:
 
 def _markdown_into(doc: Any, markdown: str, *, shift: int = 0) -> None:
     """Append Markdown to an open document; `shift` moves every heading down that many levels."""
+    from docx.shared import Pt
+
+    lists = _WordLists(doc)
     for block in _markdown_blocks(markdown):
+        if block.kind in ("bullet", "numbered"):
+            _word_runs(lists.add(block), block.text)
+            continue
+        lists.end()
         if block.kind == "table":
             _md_table(doc, block.rows)
         elif block.kind == "code":
-            doc.add_paragraph().add_run(block.text).font.name = "Consolas"
+            para = doc.add_paragraph()
+            _shade(para._p.get_or_add_pPr(), _CODE_FILL)
+            run = para.add_run()
+            _word_text(run, block.text)
+            run.font.name = "Consolas"
+            run.font.size = Pt(9)
         elif block.kind == "heading":
-            doc.add_heading(block.text, level=min(block.level + shift, 4))
-        elif block.kind == "bullet":
-            _inline(doc.add_paragraph(style="List Bullet"), block.text)
-        elif block.kind == "numbered":
-            _inline(doc.add_paragraph(style="List Number"), block.text)
+            _word_runs(doc.add_heading("", level=min(block.level + shift, 4)), block.text)
         elif block.kind == "quote":
-            _inline(doc.add_paragraph(style="Intense Quote"), block.text)
+            _word_runs(doc.add_paragraph(style="Intense Quote"), block.text)
         else:
-            _inline(doc.add_paragraph(), block.text)
+            _word_runs(doc.add_paragraph(), block.text)
+
+
+# -- PDF
 
 
 def _pdf_inline(text: str, font: _PdfFont) -> tuple[str, int]:
-    """Markdown inline marks as reportlab paragraph markup; and the glyphs replaced."""
+    """Inline Markdown as reportlab paragraph markup; and the glyphs replaced.
+
+    A link shows its words and its address, so a printed page keeps where it points.
+    """
     out: list[str] = []
     replaced = 0
-    for part in _INLINE.split(text):
-        if not part:
-            continue
-        if part.startswith("**") and part.endswith("**"):
-            safe, missing = _pdf_text(part[2:-2], font)
-            out.append(f"<b>{safe}</b>")
-        elif link := _LINK.match(part):
-            safe, missing = _pdf_text(f"{link.group(1)} ({link.group(2)})", font)
-            out.append(safe)
-        elif part.startswith("`") and part.endswith("`"):
-            safe, missing = _pdf_text(part[1:-1], font)
-            out.append(f'<font face="Courier">{safe}</font>')
-        else:
-            safe, missing = _pdf_text(part, font)
-            out.append(safe)
+    for span in _spans(text):
+        safe, missing = _pdf_text(span.text, font)
         replaced += missing
+        if span.code:
+            safe = f'<font face="Courier">{safe}</font>'
+        if span.url and _SAFE_URL.match(span.url):
+            href = escape(span.url, {'"': "&quot;"})
+            safe = f'<link href="{href}" color="#{_LINK_COLOUR}">{safe}</link>'
+            if span.text != span.url:
+                address, missing = _pdf_text(span.url, font)
+                replaced += missing
+                safe += f" ({address})"
+        if span.strike:
+            safe = f"<strike>{safe}</strike>"
+        if span.italic:
+            safe = f"<i>{safe}</i>"
+        if span.bold:
+            safe = f"<b>{safe}</b>"
+        out.append(safe)
     return "".join(out), replaced
 
 
 def markdown_to_pdf(markdown: str, path: Path, title: str) -> Path:
     """A PDF from Markdown, laid out like `markdown_to_docx` (needs reportlab)."""
+    from reportlab.lib.styles import ParagraphStyle
     from reportlab.platypus import Paragraph, Spacer, XPreformatted
 
     font = _pdf_font()
     styles = _pdf_styles(font)
     target = path.with_suffix(".pdf")
     target.parent.mkdir(parents=True, exist_ok=True)
-    doc = _pdf_document(target, title, font, wide=False)
+    doc = _pdf_document(target, title, font, wide=_wide_markdown(markdown))
     story: list[Any] = []
     replaced = 0
-    number = 0
+    numbers: dict[int, int] = {}
+    indent = [
+        ParagraphStyle(
+            f"bullet{depth}",
+            parent=styles["bullet"],
+            leftIndent=14 + 14 * depth,
+            bulletIndent=2 + 14 * depth,
+        )
+        for depth in range(_LIST_LEVELS)
+    ]
     for block in _markdown_blocks(markdown):
         if block.kind not in ("numbered", "bullet"):
-            number = 0
+            numbers.clear()
         if block.kind == "table":
             cells: list[list[str]] = []
             for row in block.rows:
@@ -731,7 +1025,10 @@ def markdown_to_pdf(markdown: str, path: Path, title: str) -> Path:
                     replaced += missing
                     marked.append(safe)
                 cells.append(marked)
-            grid, _ = _pdf_grid(cells[0], cells[1:], font, styles, doc.width, cells_are_markup=True)
+            plain = [[_plain(text) for text in row] for row in block.rows]
+            grid, _ = _pdf_grid(
+                cells[0], cells[1:], font, styles, doc.width, cells_are_markup=True, measure=plain
+            )
             story += [grid, Spacer(1, 6)]
             continue
         if block.kind == "code":
@@ -743,11 +1040,16 @@ def markdown_to_pdf(markdown: str, path: Path, title: str) -> Path:
         replaced += missing
         if block.kind == "heading":
             story.append(Paragraph(safe, styles[f"h{block.level}"]))
-        elif block.kind == "bullet":
-            story.append(Paragraph(safe, styles["bullet"], bulletText="•"))
-        elif block.kind == "numbered":
-            number += 1
-            story.append(Paragraph(safe, styles["bullet"], bulletText=f"{number}."))
+        elif block.kind in ("bullet", "numbered"):
+            for level in [lv for lv in numbers if lv > block.level]:
+                del numbers[level]
+            if block.kind == "bullet":
+                numbers.pop(block.level, None)
+                story.append(Paragraph(safe, indent[block.level], bulletText="•"))
+            else:
+                numbers[block.level] = numbers.get(block.level, 0) + 1
+                label = f"{numbers[block.level]}."
+                story.append(Paragraph(safe, indent[block.level], bulletText=label))
         elif block.kind == "quote":
             story.append(Paragraph(safe, styles["quote"]))
         else:
