@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import subprocess
 import sys
 from collections.abc import Callable
@@ -100,6 +101,10 @@ def build_subprocess(
         done = subprocess.run(  # noqa: S603 - fixed argv, no shell
             argv,
             cwd=REPO_ROOT,
+            # This process's settings, exactly. Windows drops a variable that was set to an
+            # empty string (CP_FALLBACK_EMBED_MODEL= switches the CPU model off) unless the
+            # environment is handed over; the child would then load or download the model.
+            env=dict(os.environ),
             capture_output=True,
             check=False,
             timeout=seconds,

@@ -593,5 +593,8 @@ def test_the_build_runs_in_its_own_process(tmp_path: Path):
     assert real.ok, real.stderr
     assert [r.stamp for r in project_reports(store, project_id)] == [real.stamp]
     assert project_reports(store, project_id)[0].manifest["built_by"] == "G"
+    assert "skipped" in project_reports(store, project_id)[0].manifest["semantic"], (
+        "the child keeps this process's settings: a test never loads the CPU model"
+    )
     missing = build_subprocess(tmp_path, "no-such-project", False, "")
     assert not missing.ok and missing.returncode == 2 and "no-such-project" in missing.reason

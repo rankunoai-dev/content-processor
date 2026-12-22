@@ -160,6 +160,19 @@ def test_image_with_text_is_extracted(tmp_path: Path) -> None:
     assert any("SALE 50% OFF" in b.normalized_text for b in env.ledger.get_blocks(RES))
 
 
+def test_image_script_detection_uses_the_injected_runner(tmp_path: Path) -> None:
+    # The worker hands its script detector to the image path, as it does for PDF regions.
+    env = Env(
+        tmp_path,
+        ocr_runner=_fake_ocr("SALE 50% OFF"),
+        osd_runner=lambda _img: "Script: Tamil",
+        ocr_languages=["eng"],
+    )
+    env.worker.process(env.submit(_png((200, 100)), "image/png", TaskKind.EXTRACT_IMAGE))
+    assert env.resource.status is EntityStatus.UNSUPPORTED
+    assert any(g.reason.startswith("ocr_lang:TAMIL") for g in env.ledger.get_gaps(RES))
+
+
 def test_textless_image_is_verified_noncontent(tmp_path: Path) -> None:
     env = Env(tmp_path, ocr_runner=_fake_ocr(""))
     env.worker.process(env.submit(_png((200, 100)), "image/png", TaskKind.EXTRACT_IMAGE))

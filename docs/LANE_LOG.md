@@ -1602,4 +1602,15 @@ git worktree add ../content-processor-lane4 -b lane/L4-verify
 - **What landed:** no code change. A findings report, kept outside the repository because it describes security problems that are still open (ask the owner for it). 13 slices, nearly every file read in full, about 225 findings, most reproduced with scripts on synthetic data. Not covered: `scripts/guard/`, `.githooks/`, `.github/`, the tests themselves, Postgres, live sites, Docker, paid APIs.
 - **Gate:** ruff, mypy, tsc, eslint clean. Tests: 3 failures from tests reading the machine's real settings (analytics, backlinks, research), 1 consistent timing failure (`test_runner.py::test_documents_are_read_while_a_render_is_still_in_progress`), 1 flaky under load.
 - **Fix order (owner):** access and security before the interns and Railway; then paid-API pulls and stability; then report accuracy; then memory for 20,000-page sites. First fixes are on `fix/pre-launch-security`.
+
+# [2026-12-23] Three tests that failed the push guard on Windows (`fix/guard-test-stability`)
+
+- **Branch / worktree:** `fix/guard-test-stability` at `../content-processor-teststab`, from main `60e7000`.
+- **Why (user):** a documentation-only push was refused: three tests failed in the guard's full run.
+- **What landed:**
+  - `DocWorker._do_image` now hands its script detector (`osd_runner`) to the image path, as the PDF-region path already did. Without it a test that faked OCR still started one real Tesseract process per image wherever Tesseract is installed. `test_runner.py` fakes script detection too; new test in `test_doc_worker.py`.
+  - `report_command.build_subprocess` passes its own environment to the child. Windows drops a variable set to an empty string, so the child of a test lost `CP_FALLBACK_EMBED_MODEL=`, loaded the CPU model (or tried to download it in the guard's clean copy, about 99 s against the test's 60 s) and wrote a vector cache into the developer's real `knowledge_store/semantic/`. New assertion in `test_the_build_runs_in_its_own_process`.
+  - `test_settle_window.py` runs on a faked clock, so a busy machine cannot move a poll; the original assertions are kept and three cases added (one sample at window close gets no extension, slow probes, the stable-poll count).
+- **Not done:** `BrowserRenderer._settle` can lose a confirmation when one poll in the extension takes over two poll intervals (the deadline is checked before the probe). A fix and two tests are drafted, not applied: it changes render behaviour and is a separate decision. The two `subprocess.Popen` calls in `projects/runner.py` also pass no `env`.
+- **For every lane:** merge this branch (or main once it is in) before pushing from Windows. Files named `insurer-audit-*.sqlite` in `knowledge_store/semantic/` are leftovers of earlier local test runs.
 - **Open contract requests:** none.

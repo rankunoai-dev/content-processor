@@ -457,6 +457,7 @@ class DocWorker:
             media_type=resource.sniffed_mime or "image/png",
             ocr_languages=self._ocr_languages,
             ocr_runner=self._ocr_runner if not self._isolate else None,
+            osd_runner=self._osd_runner if not self._isolate else None,
             locale=self._locale,
         )
         self._ledger.upsert_blocks(resource.resource_id, stamp_blocks(extraction.blocks, resource))
