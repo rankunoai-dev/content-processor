@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import io
 import json
+from dataclasses import asdict
+from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
 
@@ -13,8 +15,11 @@ from docx import Document
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from mcp import Client
+from openpyxl import load_workbook
 
 from src.modules.analyst.desktop import DESKTOP_CARD_ID
+from src.modules.analyst.models import RunRecord
+from src.modules.analyst.playground import LedgerEntry
 from src.modules.analyst.runs import CardRunner
 from src.modules.content_processor.projects.runner import ScrapeRunner
 from src.modules.content_processor.projects.security import TokenSigner
@@ -416,3 +421,47 @@ def test_several_codes_in_one_bracket_are_saved_with_their_sources(
     body = md.content.decode("utf-8")
     assert "did not record" not in body and "chunk:" not in body and "fact:" not in body
     assert "Both pages say so [1" in body and body.count("## Sources") == 1
+
+
+def test_an_in_app_run_keeps_every_page_it_was_shown_for_the_excel_addresses(
+    themed: World, tmp_path: Path
+) -> None:
+    app, runner = _app(themed, tmp_path)
+    client = TestClient(app, base_url="http://127.0.0.1")
+    pid = themed.project_id
+    cited = LedgerEntry(
+        ref="fact:page-aaaaaaaaaaaa",
+        kind="page",
+        website="acme.com",
+        url="https://acme.com/contact",
+    )
+    shown = LedgerEntry(
+        ref="fact:page-bbbbbbbbbbbb",
+        kind="page",
+        website="acme.com",
+        url="https://acme.com/pricing",
+    )
+    record = RunRecord(
+        run_id="run-0123456789ab",
+        card_id="eeat-trust-audit",
+        card_version=1,
+        backend="claude",
+        status="finished",
+        created_at=datetime.now(UTC),
+        project_ids=[pid],
+        files={"deliverable": "deliverable.md", "ledger": "ledger.json"},
+    )
+    runner.runs.save(record)
+    folder = runner.runs.folder(record.run_id)
+    text = (
+        "# Fixes\n\n## Fix checklist\n\n| # | Fix | Evidence |\n|---|---|---|\n"
+        f"| 1 | Rewrite /pricing | [{cited.ref}] |\n"
+    )
+    (folder / "deliverable.md").write_text(text, encoding="utf-8")
+    entries = {e.ref: asdict(e) for e in (cited, shown)}
+    (folder / "ledger.json").write_text(json.dumps(entries), encoding="utf-8")
+    excel = client.get(f"/api/projects/{pid}/analyst/runs/{record.run_id}/result/result.xlsx")
+    assert excel.status_code == 200
+    sheet = load_workbook(io.BytesIO(excel.content))["Fix checklist"]
+    urls = [str(c.value) for row in sheet.iter_rows(min_row=2) for c in row if c.value]
+    assert any("https://acme.com/pricing" in u for u in urls), "a page named by its path only"

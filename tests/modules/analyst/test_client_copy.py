@@ -156,6 +156,11 @@ def test_client_text_reads_the_run_and_its_ledger(tmp_path: Path) -> None:
     assert text is not None and "The report leads [1]." in text and not leaks(text)
     pack = record.model_copy(update={"files": {"context_pack": "deliverable.md"}})
     assert client_text(runs, pack) == stored(), "a context pack is not a client deliverable"
+    # a damaged ledger does not stop the report: the text's own Sources table names them
+    (folder / "ledger.json").write_text('{"cut sh', encoding="utf-8")
+    damaged = client_text(runs, record)
+    assert damaged is not None and "The report leads [1" in damaged and not leaks(damaged)
+    assert damaged.count("## Sources") == 1
 
 
 def test_a_list_of_codes_in_one_bracket_becomes_numbers() -> None:

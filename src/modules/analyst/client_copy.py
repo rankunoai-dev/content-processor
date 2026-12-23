@@ -21,6 +21,7 @@ that numbering instead of starting again at 1.
 
 from __future__ import annotations
 
+import logging
 import re
 from collections.abc import Callable, Mapping
 from typing import Final
@@ -42,6 +43,8 @@ from src.modules.analyst.verify import (
 )
 
 __all__ = ["client_copy", "client_text"]
+
+_log = logging.getLogger(__name__)
 
 _VERIFICATION = re.compile(r"\n(?:-{3,}[ \t]*\n\s*)?## Verification \(by code\)[ \t]*\n")
 _INTERNAL_SOURCES = re.compile(r"\n(?:-{3,}[ \t]*\n\s*)?## Sources[ \t]*\n\s*\| Ref \|")
@@ -256,4 +259,11 @@ def client_text(runs: RunStore, record: RunRecord) -> str | None:
     if text is None or not record.files.get("deliverable"):
         return text
     path = runs.folder(record.run_id) / "ledger.json"
-    return client_copy(text, load_ledger(path) if path.exists() else None)
+    ledger = None
+    if path.exists():
+        try:
+            ledger = load_ledger(path)
+        except (ValueError, TypeError):
+            # A damaged ledger must not stop the report: the text names its own sources.
+            _log.warning("Run %s: ledger.json could not be read", record.run_id)
+    return client_copy(text, ledger)

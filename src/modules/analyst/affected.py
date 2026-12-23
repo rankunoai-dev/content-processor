@@ -6,7 +6,8 @@ an SEO issue from the inventory, a technical check from the scrape, a theme from
 map, an offering from the catalog. Nothing is asked of a model and nothing is fetched.
 
 The inventory of a large website is over a gigabyte, so it is read line by line, once, and
-the result is kept in the run's folder (`affected.json`).
+the result is kept in the run's folder (`affected.json`; a saved version of a Claude Desktop
+answer has its own `affected.<file>.json`, since each version cites its own problems).
 """
 
 from __future__ import annotations
@@ -187,10 +188,21 @@ def affected_pages(entries: Iterable[LedgerEntry], play: Playground) -> dict[str
 
 
 def read_affected(
-    folder: Path, entries: Iterable[LedgerEntry], play: Playground
+    folder: Path, entries: Iterable[LedgerEntry], play: Playground, *, source: str | None = None
 ) -> dict[str, Problem]:
-    """The run's affected pages: worked out once, then read from its folder."""
-    path = folder / FILE
+    """The run's affected pages: worked out once, then read from its folder.
+
+    Args:
+        folder: The run's folder.
+        entries: The cited ledger entries.
+        play: The run's playground, for the project's data.
+        source: The result file the entries come from, when a run has several (saved
+            versions): each file then keeps its own pages.
+
+    Returns:
+        The problems with their pages, by reference.
+    """
+    path = folder / (FILE if source is None else f"affected.{Path(source).stem}.json")
     if path.exists():
         data = json.loads(path.read_text(encoding="utf-8"))
         return {

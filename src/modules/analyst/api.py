@@ -251,10 +251,16 @@ def register_analyst_routes(
         raw_text = source.read_text(encoding="utf-8")
         ledger, problems = {}, {}
         if (folder / "ledger.json").exists():
-            # Only this file's sources: the ledger of a saved answer holds every version's.
-            ledger = {r: e for r, e in load_ledger(folder / "ledger.json").items() if r in raw_text}
+            ledger = load_ledger(folder / "ledger.json")
+            desktop = record.backend == "claude_desktop"
+            if desktop:
+                # Only this version's sources: a saved answer's ledger holds every version's.
+                # An in-app run keeps its whole ledger, every page it was shown, so the
+                # workbook can still give the address of a page a row names by its path.
+                ledger = {r: e for r, e in ledger.items() if r in raw_text}
             cited = [e for ref, e in ledger.items() if f"[{ref}]" in raw_text]
-            problems = read_affected(folder, cited, runner.playground(record.project_ids))
+            play = runner.playground(record.project_ids)
+            problems = read_affected(folder, cited, play, source=name if desktop else None)
         if file_name == "result.xlsx":
             out = Path(tempfile.mkdtemp(prefix="cp-card-"))
             book = card_workbook(raw_text, ledger, problems, out / f"{stem}.xlsx")

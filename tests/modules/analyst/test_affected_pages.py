@@ -91,8 +91,11 @@ def test_pages_come_from_the_inventory_once_each_and_are_kept(tmp_path: Path) ->
     found = affected_pages(ledger().values(), play)
     assert [p.url for p in found[H1].pages] == [f"{SITE}/a"], "an address listed twice counts once"
     first = read_affected(tmp_path, ledger().values(), play)
+    version = read_affected(tmp_path, [ledger()[PAGE]], play, source="deliverable.v1.md")
+    assert version == {} and (tmp_path / "affected.deliverable.v1.json").exists()
     inventory.unlink()
     assert read_affected(tmp_path, ledger().values(), play) == first
+    assert read_affected(tmp_path, [], play, source="deliverable.v1.md") == {}, "its own pages"
 
 
 def test_schema_dates_and_untranslated_descriptions_are_found_in_stored_inventories() -> None:
