@@ -55,6 +55,9 @@ HEX12: Final = r"(?=[0-9a-f]{0,11}\d)(?=[0-9a-f]{0,11}[a-f])[0-9a-f]{12}"
 _CODE_LIST = re.compile(rf"\[\s*((?>{CODE_PATTERN})(?:\s*[,;]\s*(?>{CODE_PATTERN}))+)\s*\]")
 _TICKED = re.compile(rf"`\[?((?>{CODE_PATTERN})(?:\s*[,;]\s*(?>{CODE_PATTERN}))*)\]?`")
 _BARE = re.compile(rf"(?<![\[\w:`/])((?>{CODE_PATTERN}))(?![\]\w])")
+_BARE_RUN = re.compile(
+    rf"(?<![\[\w:`/])((?>{CODE_PATTERN})(?:\s*[,;]\s*(?>{CODE_PATTERN}))+)(?![\]\w])"
+)
 _MIXED = re.compile(rf"\[([^\[\]\n]*?(?>{CODE_PATTERN})[^\[\]\n]*)\]")
 _TICKED_IN_BRACKET = re.compile(rf"\[[^\[\]\n]*`(?>{CODE_PATTERN})`[^\[\]\n]*\]")
 _RUN_OF_CODES = re.compile(rf"((?>{CODE_PATTERN})(?:\s*[,;]\s*(?>{CODE_PATTERN}))*)")
@@ -260,7 +263,8 @@ def normalize_citations(text: str, known: Mapping[str, LedgerEntry]) -> str:
 
     def ticked(match: re.Match[str]) -> str:
         codes = [c.strip().rstrip(".:-") for c in re.split(r"[,;]", match.group(1))]
-        return "".join(f"[{c}]" for c in codes) if all(map(real, codes)) else match.group(0)
+        # as inside a bracket: when any code is real, every one is checked
+        return "".join(f"[{c}]" for c in codes) if any(map(real, codes)) else match.group(0)
 
     def unmixed(match: re.Match[str]) -> str:
         """`[see fact:a]` -> `see [fact:a]`; `[A fact:a; B fact:b]` -> `A [fact:a]; B [fact:b]`.
@@ -285,11 +289,17 @@ def normalize_citations(text: str, known: Mapping[str, LedgerEntry]) -> str:
         core = code.rstrip(".:-")
         return f"[{core}]{code[len(core) :]}" if real(core) else code
 
+    def bare_run(match: re.Match[str]) -> str:
+        """`fact:a, fact:b` in running text: when one is real, both are citations."""
+        codes = [c.strip().rstrip(".:-") for c in re.split(r"[,;]", match.group(1))]
+        return _split_codes(match) if any(map(real, codes)) else match.group(0)
+
     def convert(part: str) -> str:
         part = _TICKED_IN_BRACKET.sub(_unticked, part)  # `[`fact:a`]` reads as `[fact:a]`
         part = _CODE_LIST.sub(_split_codes, part)
         part = _TICKED.sub(ticked, part)
         part = _MIXED.sub(unmixed, part)  # while the bracket is whole, before bare codes
+        part = _BARE_RUN.sub(bare_run, part)
         return _BARE.sub(bare, part)
 
     out: list[str] = []

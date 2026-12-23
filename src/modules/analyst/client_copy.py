@@ -166,23 +166,30 @@ def client_copy(text: str, ledger: Mapping[str, LedgerEntry] | None = None) -> s
     items = listed.group("items").rstrip() if listed else ""
     main = normalize_citations(main, known.entries)
     extra: list[str] = []
+
+    def in_words(line: str) -> str:
+        return re.sub(
+            rf"\s*`?\[?(?>{CODE_PATTERN})\]?`?", lambda m: _name_of(m.group(0), known), line
+        )
+
     if re.search(CODE_PATTERN, items):
         if REF.search(main) and not _PLAIN_NUMBERS.search(main):
-            # A list the model wrote with codes: the generated list replaces it; its sources
-            # without a code (a report, a study) are kept after the generated ones.
+            # A list the model wrote with codes: the generated list replaces it. Its sources
+            # the text never cites (a report, a study, a page named only here) are kept
+            # after the generated ones, their codes named in words.
+            cited = set(REF.findall(main))
             extra = [
-                _ITEM_MARK.sub("", line).strip()
+                in_words(_ITEM_MARK.sub("", line)).strip()
                 for line in items.splitlines()
-                if line.strip() and not re.search(CODE_PATTERN, line)
+                if line.strip()
+                and not any(
+                    c.rstrip(".:-") in cited for c in re.findall(rf"(?>{CODE_PATTERN})", line)
+                )
             ]
             items = ""
         else:
             # The text cites by its own numbers: keep its list, codes named in words.
-            items = re.sub(
-                rf"\s*`?\[?(?>{CODE_PATTERN})\]?`?",
-                lambda m: _name_of(m.group(0), known),
-                items,
-            )
+            items = in_words(items)
     numbers = [int(n) for n in _ITEM_NUMBER.findall(items)]
     readable = readable_version(main.rstrip(), known, first=max(numbers, default=0) + 1)
     if items:

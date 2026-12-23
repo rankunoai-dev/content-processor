@@ -405,6 +405,29 @@ def test_a_geo_brief_source_never_shows_the_project_id() -> None:
     assert "GEO brief A001" in out and "acme-1a2b3c" not in out and not leaks(out)
 
 
+def test_a_mistyped_code_beside_a_real_one_outside_brackets_is_reported() -> None:
+    led = ledger()
+    for text in (
+        "Rated A+ fact:page-2736e96a7a1c, fact:page-2736e96a7a1.\n",
+        "Rated A+ `fact:page-2736e96a7a1c, fact:page-2736e96a7a1`.\n",
+    ):
+        check = verify_deliverable(normalize_citations(text, led.entries), led)
+        assert check.unknown_refs == ["fact:page-2736e96a7a1"] and not check.passed
+        out = client_copy(text, led.entries)
+        assert "fact:" not in out and UNRECORDED_SOURCE in out
+    plain = "Growth fact:72%, fact:other.\n"
+    assert normalize_citations(plain, led.entries) == plain, "no real code: left as written"
+
+
+def test_a_source_only_the_model_list_names_is_kept() -> None:
+    text = "Claim [fact:page-2736e96a7a1c].\n\n**Sources**\n\n"
+    text += "1. Model note [fact:page-2736e96a7a1c]\n"
+    text += "2. Pricing comparison [fact:issue-9f8e7d6c5b4a]\n"
+    out = client_copy(text, ledger().entries)
+    assert "Claim [1]." in out and out.count("## Sources") == 1
+    assert "2. Pricing comparison (" in out and "Model note" not in out and not leaks(out)
+
+
 def test_a_bulleted_model_list_is_replaced_too() -> None:
     text = "Claim [fact:page-2736e96a7a1c].\n\n## Sources\n\n"
     text += "- Analyst report [fact:page-2736e96a7a1c]\n"
