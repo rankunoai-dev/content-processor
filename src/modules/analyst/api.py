@@ -251,7 +251,8 @@ def register_analyst_routes(
         raw_text = source.read_text(encoding="utf-8")
         ledger, problems = {}, {}
         if (folder / "ledger.json").exists():
-            ledger = load_ledger(folder / "ledger.json")
+            # Only this file's sources: the ledger of a saved answer holds every version's.
+            ledger = {r: e for r, e in load_ledger(folder / "ledger.json").items() if r in raw_text}
             cited = [e for ref, e in ledger.items() if f"[{ref}]" in raw_text]
             problems = read_affected(folder, cited, runner.playground(record.project_ids))
         if file_name == "result.xlsx":

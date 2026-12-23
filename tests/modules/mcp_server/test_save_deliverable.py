@@ -208,6 +208,14 @@ def test_a_saved_answer_becomes_a_run_and_a_second_save_is_a_new_version(
     _call(client, "save_deliverable", project_id=pid, title="Term life review", markdown=third)
     kept = json.loads((folder / "ledger.json").read_text(encoding="utf-8"))
     assert ref in kept and other_refs[0] in kept
+    # a damaged ledger is set aside, never a reason to refuse the next save
+    (folder / "ledger.json").write_text('{"cut sh', encoding="utf-8")
+    fourth, is_error = _call(
+        client, "save_deliverable", project_id=pid, title="Term life review", markdown=third
+    )
+    assert not is_error and fourth["saved"] is True
+    assert list(folder.glob("ledger.broken.*.json"))
+    assert other_refs[0] in json.loads((folder / "ledger.json").read_text(encoding="utf-8"))
 
     # another title is another run; a card can be named
     other, is_error = _call(

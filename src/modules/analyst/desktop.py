@@ -116,13 +116,19 @@ def save_deliverable(
         folder.mkdir(parents=True, exist_ok=True)
         file_name = f"deliverable.v{version}.md"
         draft_name = f"draft.v{version}.md"
+        # Earlier versions' sources stay: a download of version 1 still names its pages. A
+        # damaged file is set aside, never a reason to refuse the save.
+        ledger_path = folder / "ledger.json"
+        if ledger_path.exists():
+            try:
+                cited.entries = {**load_ledger(ledger_path), **cited.entries}
+            except (ValueError, TypeError):
+                ledger_path.replace(folder / f"ledger.broken.{now:%Y%m%dT%H%M%S}.json")
         (folder / file_name).write_text(deliverable, encoding="utf-8")
         (folder / draft_name).write_text(draft, encoding="utf-8")
-        # Earlier versions' sources stay: a download of version 1 still names its pages.
-        if (folder / "ledger.json").exists():
-            earlier = load_ledger(folder / "ledger.json")
-            cited.entries = {**earlier, **cited.entries}
-        (folder / "ledger.json").write_text(cited.to_json(), encoding="utf-8")
+        partial = folder / "ledger.json.tmp"
+        partial.write_text(cited.to_json(), encoding="utf-8")
+        partial.replace(ledger_path)  # whole or not at all
         saved = DeliverableVersion(
             version=version, saved_at=now, passed=check.passed, file=file_name, draft=draft_name
         )

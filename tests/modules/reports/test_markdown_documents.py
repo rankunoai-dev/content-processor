@@ -13,7 +13,6 @@ from docx.oxml.ns import qn
 from src.modules.reports import writers
 from src.modules.reports.writers import (
     _cells,
-    _column_widths,
     _markdown_blocks,
     _plain,
     _spans,
@@ -197,25 +196,20 @@ def test_pdf_sizes_a_link_column_by_the_address_it_prints(
     words = "A long sentence about the finding that fills the column. " * 6
     table = "| Finding | Detail | Notes | Link |\n|---|---|---|---|\n"
     table += f"| {words} | {words} | {words} | [Page]({address}) |\n" * 3
-    seen: list[Any] = []
-    grid = writers._pdf_grid
+    widths_from: list[Any] = []
+    measure = writers._column_widths
 
-    def spy(*args: Any, **kwargs: Any) -> Any:
-        seen.append(kwargs["measure"])
-        return grid(*args, **kwargs)
+    def spy(header: Any, rows: Any, width: float) -> Any:
+        widths_from.append([list(header), *[list(r) for r in rows]])
+        return measure(header, rows, width)
 
-    monkeypatch.setattr(writers, "_pdf_grid", spy)
+    monkeypatch.setattr(writers, "_column_widths", spy)
     pdf = markdown_to_pdf(table, tmp_path / "links", "Links")
-    assert pdf.exists() and len(seen) == 1
-    measured = seen[0]
-    assert measured[1][3] == f"Page ({address})", "the width counts the printed address"
-    words_only = [[_plain(c) for c in row] for row in measured]
-    words_only[0] = measured[0]
-    for row in words_only[1:]:
-        row[3] = "Page"
-    with_address = _column_widths(measured[0], measured[1:], 500.0)
-    without = _column_widths(words_only[0], words_only[1:], 500.0)
-    assert with_address[3] > without[3]
+    assert pdf.exists() and len(widths_from) == 1, "the PDF table is sized once"
+    used = widths_from[0]
+    assert used[1][3] == f"Page ({address})", "the widths count the printed address"
+    words_only = [row[:3] + ["Page"] for row in used[1:]]
+    assert measure(used[0], used[1:], 500.0)[3] > measure(used[0], words_only, 500.0)[3]
 
 
 def test_a_link_prints_its_address_once_whatever_its_marks() -> None:
@@ -286,3 +280,19 @@ def test_code_and_links_in_a_word_header_stay_readable(tmp_path: Path) -> None:
     assert link_colour.get(qn("w:val")) == "FFFFFF"
     body_code = doc.tables[0].rows[1].cells[0].paragraphs[0].runs[0]
     assert body_code.text == "a"
+
+
+def test_a_written_number_that_jumps_is_kept(tmp_path: Path) -> None:
+    text = "1. Report A\n3. Report C\n4. Report D\n"
+    doc = Document(str(markdown_to_docx(text, tmp_path / "jump", "Jump")))
+    numbering = doc.part.numbering_part.element
+    starts = [
+        numbering.num_having_numId(p._p.pPr.numPr.numId.val).lvlOverride_lst[0].startOverride.val
+        for p in doc.paragraphs
+        if p.style.name == "List Number"
+    ]
+    assert starts == [1, 3, 3], "Report C starts a numbering at 3; D follows it"
+    pytest.importorskip("reportlab")
+    pdf = "\n".join(_pdf_pages(markdown_to_pdf(text, tmp_path / "jump", "Jump").read_bytes()))
+    if pdf.strip():
+        assert "3. Report C" in pdf and "4. Report D" in pdf and "2. Report C" not in pdf

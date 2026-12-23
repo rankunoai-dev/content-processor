@@ -888,22 +888,30 @@ class _WordLists:
     def __init__(self, doc: Any) -> None:
         self.doc = doc
         self.numbers: dict[int, int] = {}
+        self.counts: dict[int, int] = {}
 
     def end(self) -> None:
         """A block that is not a list item ends every open list."""
         self.numbers.clear()
+        self.counts.clear()
 
     def add(self, block: _Block) -> Any:
         depth = block.level
         for level in [lv for lv in self.numbers if lv > depth]:
             del self.numbers[level]
+            self.counts.pop(level, None)
         suffix = f" {depth + 1}" if depth else ""
         if block.kind == "bullet":
             self.numbers.pop(depth, None)
+            self.counts.pop(depth, None)
             return self.doc.add_paragraph(style=f"List Bullet{suffix}")
         para = self.doc.add_paragraph(style=f"List Number{suffix}")
-        if depth not in self.numbers:
+        count = self.counts.get(depth, 0) + 1
+        if depth not in self.numbers or block.number > count:
+            # A new list, or a written number that jumps ("1., 3."): numbering from it.
             self.numbers[depth] = self._restart(para.style, block.number)
+            count = block.number
+        self.counts[depth] = count
         num_pr = para._p.get_or_add_pPr().get_or_add_numPr()
         num_pr.get_or_add_ilvl().val = 0
         num_pr.get_or_add_numId().val = self.numbers[depth]
@@ -1079,7 +1087,8 @@ def markdown_to_pdf(markdown: str, path: Path, title: str) -> Path:
                 numbers.pop(block.level, None)
                 story.append(Paragraph(safe, indent[block.level], bulletText="•"))
             else:
-                numbers[block.level] = numbers.get(block.level, block.number - 1) + 1
+                following = numbers.get(block.level, block.number - 1) + 1
+                numbers[block.level] = max(following, block.number)  # "1., 3." keeps its 3
                 label = f"{numbers[block.level]}."
                 story.append(Paragraph(safe, indent[block.level], bulletText=label))
         elif block.kind == "quote":

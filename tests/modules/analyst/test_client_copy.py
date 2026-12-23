@@ -10,7 +10,13 @@ from src.modules.analyst.client_copy import client_copy, client_text
 from src.modules.analyst.models import RunRecord, Verification
 from src.modules.analyst.playground import EvidenceLedger, LedgerEntry
 from src.modules.analyst.runs import RunStore
-from src.modules.analyst.verify import UNRECORDED_SOURCE, readable_version, sources_section
+from src.modules.analyst.verify import (
+    UNRECORDED_SOURCE,
+    normalize_citations,
+    readable_version,
+    sources_section,
+    verify_deliverable,
+)
 from src.modules.reports.writers import _spans
 
 _ADDRESS = re.compile(r"https?://\S+")
@@ -360,3 +366,19 @@ def test_backticked_codes_inside_brackets_and_codes_beside_their_words() -> None
     )
     assert "One [1]. Two [1, 2]." in out and "[ [" not in out
     assert "Three Revenue [1]; Headcount [2]." in out and not leaks(out)
+
+
+def test_an_invented_code_beside_a_real_one_in_words_is_reported() -> None:
+    led = ledger()
+    text = "Rated A+ [see chunk:c-1a2b3c4d5e6f, chunk:nope].\n"
+    check = verify_deliverable(normalize_citations(text, led.entries), led)
+    assert check.unknown_refs == ["chunk:nope"] and not check.passed
+    out = client_copy(text, led.entries)
+    assert "chunk:nope" not in out and UNRECORDED_SOURCE in out
+
+
+def test_a_bulleted_model_list_is_replaced_too() -> None:
+    text = "Claim [fact:page-2736e96a7a1c].\n\n## Sources\n\n"
+    text += "- Analyst report [fact:page-2736e96a7a1c]\n"
+    out = client_copy(text, ledger().entries)
+    assert out.count("## Sources") == 1 and "- Analyst report" not in out and not leaks(out)

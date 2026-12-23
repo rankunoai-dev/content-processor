@@ -269,7 +269,9 @@ def normalize_citations(text: str, known: Mapping[str, LedgerEntry]) -> str:
         """
         inner = match.group(1)
         codes = [c.rstrip(".:-") for c in re.findall(rf"(?>{CODE_PATTERN})", inner)]
-        if inner.strip() in codes or not all(map(real, codes)):
+        # Inside a bracket a code is a citation: when any is real, every one is checked, so an
+        # invented code beside a real one is reported, never left as text.
+        if inner.strip() in codes or not any(map(real, codes)):
             return match.group(0)
         rest = re.sub(rf"(?>{CODE_PATTERN})", "", inner)
         rest = re.sub(r"\s*[,;]\s*(?=[,;]|$)|^\s*[,;]\s*", "", rest).strip(" ,;")

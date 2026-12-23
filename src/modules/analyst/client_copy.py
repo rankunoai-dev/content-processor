@@ -49,9 +49,10 @@ _PLAIN_NUMBERS = re.compile(r"\[\d+(?:\s*,\s*\d+)*\]")
 _OLD_UNKNOWN = re.compile(rf"unknown source \({CODE_PATTERN}\)")
 _SOURCES_LIST = re.compile(
     r"\n(?:\*\*Sources\*\*|#{1,4} Sources)[ \t]*\n(?:[ \t]*\n)*"
-    r"(?P<items>(?:\d+\.[^\n]*(?:\n|$))+)\s*$"
+    r"(?P<items>(?:(?:\d+\.|[-*])[ \t][^\n]*(?:\n|$))+)\s*$"
 )
 _ITEM_NUMBER = re.compile(r"^(\d+)\.", re.MULTILINE)
+_ITEM_MARK = re.compile(r"^(?:\d+\.|[-*])[ \t]+", re.MULTILINE)
 _SOURCES_TITLE = re.compile(r"^\*\*Sources\*\*[ \t]*$", re.MULTILINE)
 _CELL_SPLIT = re.compile(r"(?<!\\)\|")
 _GAP_BEFORE_REF = re.compile(r"\([ \t]+(?=\[\d)")
@@ -167,7 +168,7 @@ def client_copy(text: str, ledger: Mapping[str, LedgerEntry] | None = None) -> s
             # A list the model wrote with codes: the generated list replaces it; its sources
             # without a code (a report, a study) are kept after the generated ones.
             extra = [
-                _ITEM_NUMBER.sub("", line).strip()
+                _ITEM_MARK.sub("", line).strip()
                 for line in items.splitlines()
                 if line.strip() and not re.search(CODE_PATTERN, line)
             ]
