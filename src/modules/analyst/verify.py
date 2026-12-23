@@ -200,7 +200,8 @@ def _source_name(entry: LedgerEntry | None, ref: str) -> str:
         title = _ISSUE_CODE.sub("", entry.title).strip() or entry.kind
     else:
         title = entry.title.removeprefix(_FIXED_PREFIX.get(entry.kind, "")).strip() or entry.kind
-    return f"{title} ({entry.website})" if entry.website else title
+    # a GEO brief records the project's internal id where others record a website
+    return f"{title} ({entry.website})" if entry.website and entry.kind != "geo_brief" else title
 
 
 def readable_version(text: str, ledger: EvidenceLedger, *, first: int = 1) -> str:
@@ -306,5 +307,10 @@ def _unticked(match: re.Match[str]) -> str:
 
 
 def _split_codes(match: re.Match[str]) -> str:
-    """`fact:a, fact:b` -> `[fact:a][fact:b]`."""
-    return "".join(f"[{c.strip()}]" for c in re.split(r"[,;]", match.group(1)))
+    """`fact:a, fact:b` -> `[fact:a][fact:b]`; punctuation after a code stays outside it."""
+    out = []
+    for code in re.split(r"[,;]", match.group(1)):
+        code = code.strip()
+        core = code.rstrip(".:-")
+        out.append(f"[{core}]{code[len(core) :]}")
+    return "".join(out)

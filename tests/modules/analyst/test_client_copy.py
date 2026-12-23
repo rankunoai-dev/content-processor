@@ -382,6 +382,29 @@ def test_an_invented_code_beside_a_real_one_in_words_is_reported() -> None:
     assert "chunk:nope" not in out and UNRECORDED_SOURCE in out
 
 
+def test_punctuation_after_a_code_in_words_is_not_part_of_the_code() -> None:
+    led = ledger()
+    text = "A [fact:page-2736e96a7a1c: pricing page]. B [see fact:page-2736e96a7a1c.]\n"
+    check = verify_deliverable(normalize_citations(text, led.entries), led)
+    assert check.unknown_refs == [] and check.passed
+    out = client_copy(text, led.entries)
+    assert "A [1]: pricing page." in out and "B see [1]." in out
+    assert UNRECORDED_SOURCE not in out and not leaks(out)
+
+
+def test_a_geo_brief_source_never_shows_the_project_id() -> None:
+    led = ledger()
+    brief = LedgerEntry(
+        ref="fact:geo_brief-0a0b0c0d0e0f",
+        kind="geo_brief",
+        website="acme-1a2b3c",
+        title="GEO brief A001",
+    )
+    led.entries[brief.ref] = brief
+    out = client_copy(f"Plan [{brief.ref}].\n", led.entries)
+    assert "GEO brief A001" in out and "acme-1a2b3c" not in out and not leaks(out)
+
+
 def test_a_bulleted_model_list_is_replaced_too() -> None:
     text = "Claim [fact:page-2736e96a7a1c].\n\n## Sources\n\n"
     text += "- Analyst report [fact:page-2736e96a7a1c]\n"
